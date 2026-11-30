@@ -28,6 +28,7 @@
 #include "dsp/channelsamplesink.h"
 #include "dsp/nco.h"
 #include "dsp/interpolator.h"
+#include "dsp/decimatorc.h"
 #include "dsp/firfilter.h"
 #include "dsp/fftfilt.h"
 #include "dsp/phaselock.h"
@@ -106,6 +107,8 @@ public:
     void setAudioFifoLabel(const QString& label) { m_audioFifo.setLabel(label); }
     void applyAudioSampleRate(int sampleRate);
     int getAudioSampleRate() const { return m_audioSampleRate; }
+    //! the rate the demodulator runs at (the multiplex spectrum's rate)
+    int getDemodSampleRate() const { return m_channelSampleRate; }
 
 private:
     struct MagSqLevelsStore
@@ -124,7 +127,9 @@ private:
 	};
 
     ChannelAPI *m_channel;
-    int m_channelSampleRate;
+    int m_channelSampleRate; //!< the demodulator's rate (the channel's after m_decimator)
+    int m_inputSampleRate;   //!< the channel's rate from the channelizer
+    DecimatorC m_decimator;  //!< half-band decimation to 1.2 x the RF bandwidth or more
     int m_channelFrequencyOffset;
 	BFMDemodSettings m_settings;
 

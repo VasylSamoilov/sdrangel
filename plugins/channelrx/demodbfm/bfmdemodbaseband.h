@@ -109,6 +109,8 @@ private:
     MessageQueue *m_messageQueueToGUI;
     SpectrumVis *m_spectrumVis;
 
+    void reportDemodSampleRate();
+
     MessageQueue *getMessageQueueToGUI() { return m_messageQueueToGUI; }
 
     bool handleMessage(const Message& cmd);

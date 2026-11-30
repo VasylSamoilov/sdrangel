@@ -203,6 +203,7 @@ void BFMDemodSink::initBlend()
 BFMDemodSink::BFMDemodSink() :
     m_channel(nullptr),
     m_channelSampleRate(48000),
+    m_inputSampleRate(48000),
     m_channelFrequencyOffset(0),
     m_audioSampleRate(48000),
     m_audioBufferFill(0),
@@ -280,6 +281,10 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 	{
 		Complex c(it->real() / SDR_RX_SCALEF, it->imag() / SDR_RX_SCALEF);
 		c *= m_nco.nextIQ();
+
+		if ((m_decimator.getDecim() > 1) && !m_decimator.decimate(c, c)) {
+			continue; // half-band decimation to the demodulator's rate
+		}
 
 		rf_out = m_rfFilter->runFilt(c, &rf); // filter RF before demod
 
@@ -528,10 +533,29 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
             << " channelFrequencyOffset: " << channelFrequencyOffset;
 
     if((channelFrequencyOffset != m_channelFrequencyOffset) ||
-        (channelSampleRate != m_channelSampleRate) || force)
+        (channelSampleRate != m_inputSampleRate) || force)
     {
         m_nco.setFreq(-channelFrequencyOffset, channelSampleRate);
     }
+
+    // The channelizer gives 2 to 4 times the rate the RF bandwidth needs (2.4 MS/s:
+    // 600 kHz or 1.2 MHz for 250 kHz). Half-band decimation down to the lowest rate
+    // that still holds 1.2 x the RF bandwidth: everything after it runs there
+    // (600 kHz -> 300 kHz: CPU 7.3 -> ~4 % of a core).
+    unsigned int log2Decim = 0;
+
+    while ((log2Decim < 3) && ((channelSampleRate >> (log2Decim + 1)) >= 1.2 * m_settings.m_rfBandwidth)) {
+        log2Decim++;
+    }
+
+    int demodSampleRate = channelSampleRate >> log2Decim;
+    m_inputSampleRate = channelSampleRate;
+
+    if ((1u << log2Decim) != m_decimator.getDecim()) {
+        m_decimator.setLog2Decim(log2Decim);
+    }
+
+    channelSampleRate = demodSampleRate; // below: the demodulator's rate
 
     if ((channelSampleRate != m_channelSampleRate) || force)
     {
@@ -609,9 +633,15 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
         m_squelchLevel = std::pow(10.0, settings.m_squelch / 10.0);
     }
 
+    bool rfBandwidthChanged = settingsKeys.contains("rfBandwidth") && (settings.m_rfBandwidth != m_settings.m_rfBandwidth);
+
     if (force) {
         m_settings = settings;
     } else {
         m_settings.applySettings(settingsKeys, settings);
+    }
+
+    if (rfBandwidthChanged || force) { // the decimation follows the RF bandwidth
+        applyChannelSettings(m_inputSampleRate, m_channelFrequencyOffset, true);
     }
 }
