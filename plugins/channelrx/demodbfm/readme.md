@@ -62,7 +62,9 @@ Use this button to mute or unmute audio
 
 This is the bandwidth in kHz of the channel signal before demodulation. It can be set in steps: 80, 100, 120, 140, 160, 180, 200, 220 and 250 kHz. Inspect the baseband spectrum (B) to adjust for best quality.
 
-The BFM demodulator requires a complex baseband sample rate greater than its RF bandwidth. For a 180 kHz broadcast-FM channel, use at least 240 kS/s; 256 kS/s is recommended.
+The default is 250 kHz: the stereo multiplex reaches 53 kHz and Carson's rule gives 2 x (75 + 53) = 256 kHz. Narrower settings cut into the stereo sidebands, which lowers the stereo separation (about 37 dB at 180 kHz against more than 60 dB at 250 kHz) and adds distortion on strongly modulated high frequencies. A narrower setting can still be better when a strong station on an adjacent channel interferes.
+
+The BFM demodulator requires a complex baseband sample rate greater than its RF bandwidth. For the 250 kHz default use at least 256 kS/s; for a 180 kHz channel at least 240 kS/s.
 
 <h3>A.11: AF bandwidth</h3>
 

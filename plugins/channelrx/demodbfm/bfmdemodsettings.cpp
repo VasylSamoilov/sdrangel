@@ -42,7 +42,7 @@ BFMDemodSettings::BFMDemodSettings() :
 void BFMDemodSettings::resetToDefaults()
 {
     m_inputFrequencyOffset = 0;
-    m_rfBandwidth = getRFBW(5);
+    m_rfBandwidth = getRFBW(8); // 250 kHz: the stereo multiplex reaches 53 kHz (Carson: 2 x (75 + 53) = 256 kHz)
     m_afBandwidth = 15000;
     m_volume = 2.0;
     m_squelch = -60.0;

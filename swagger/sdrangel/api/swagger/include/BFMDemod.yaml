@@ -12,8 +12,8 @@ BFMDemodSettings:
       maximum: 250000
       description: >
         RF channel bandwidth in Hz. The channel/baseband sample rate must be
-        greater than this bandwidth. For 180 kHz broadcast FM use at least
-        240 kS/s; 256 kS/s is recommended.
+        greater than this bandwidth. The default 250 kHz needs at least
+        256 kS/s; 180 kHz at least 240 kS/s.
     afBandwidth:
       type: number
       format: float
