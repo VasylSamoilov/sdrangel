@@ -180,10 +180,12 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 					m_sampleBuffer.push_back(Sample(m_pilotPLLSamples[1] * SDR_RX_SCALEF, 0.0)); // debug 38 kHz pilot
 				}
 
+				// The multiplex carries M = (L+R)/2 and S = (L-R)/2 on the 38 kHz subcarrier
+				// (ITU-R BS.450). The product with the unit 38 kHz reference gives S/2, so the
+				// matrix L = M + S, R = M - S needs it times 2.
 				if (m_settings.m_lsbStereo)
 				{
-					// 1.17 * 0.7 = 0.819
-					Complex s(demod * m_pilotPLLSamples[1], demod * m_pilotPLLSamples[2]);
+					Complex s(demod * 2.0 * m_pilotPLLSamples[1], demod * 2.0 * m_pilotPLLSamples[2]);
 
 					if (m_interpolatorStereo.decimate(&m_interpolatorStereoDistanceRemain, s, &cs))
 					{
@@ -193,7 +195,7 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 				}
 				else
 				{
-					Complex s(demod * 1.17 * m_pilotPLLSamples[1], 0);
+					Complex s(demod * 2.0 * m_pilotPLLSamples[1], 0);
 
 					if (m_interpolatorStereo.decimate(&m_interpolatorStereoDistanceRemain, s, &cs))
 					{
