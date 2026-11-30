@@ -49,7 +49,7 @@ void BFMDemodSettings::resetToDefaults()
     m_audioMute = false;
     m_audioStereo = false;
     m_lsbStereo = false;
-    m_stereoBlend = true;
+    m_stereoBlend = false; // off by default: on real signals the CNR estimate can read low (LimeSDR, 107.9 MHz: 16 dB for ~40)
     m_highBlend = true;
     m_softMute = true;
     m_showPilot = false;
@@ -191,7 +191,7 @@ bool BFMDemodSettings::deserialize(const QByteArray& data)
         d.readBool(25, &m_audioMute, false);
         d.readS32(26, &tmp, DeEmphasis50us);
         m_deEmphasis = static_cast<DeEmphasis>(tmp);
-        d.readBool(27, &m_stereoBlend, true);
+        d.readBool(27, &m_stereoBlend, false);
         d.readBool(28, &m_highBlend, true);
         d.readBool(29, &m_softMute, true);
 
