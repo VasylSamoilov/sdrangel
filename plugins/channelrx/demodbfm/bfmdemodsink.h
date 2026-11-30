@@ -161,6 +161,7 @@ private:
 
 	Real m_fmExcursion;
 	static const int default_excursion;
+	static const Real m_audioGain;
 
 	PhaseDiscriminators m_phaseDiscri;
 

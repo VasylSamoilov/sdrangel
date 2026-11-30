@@ -18,6 +18,7 @@
 
 #include <stdio.h>
 #include <complex.h>
+#include <algorithm>
 
 #include <QTime>
 #include <QDebug>
@@ -31,7 +32,12 @@
 #include "rdsparser.h"
 #include "bfmdemodsink.h"
 
-const int  BFMDemodSink::default_excursion = 750000; // +/- 75 kHz
+// Discriminator scaling: (phase step / pi) * channelSampleRate / default_excursion,
+// so the full deviation of +/- 75 kHz gives 2 * 75000 / 750000 = 0.2
+const int  BFMDemodSink::default_excursion = 750000;
+// Audio gain: the full deviation (75 kHz, discriminator 0.2) at the default
+// volume 2.0 is -6 dBFS (16384), headroom for over-modulating stations
+const Real BFMDemodSink::m_audioGain = 16384.0f / (0.2f * 2.0f);
 
 BFMDemodSink::BFMDemodSink() :
     m_channel(nullptr),
@@ -209,14 +215,14 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 					Real deemph_l, deemph_r; // Pre-emphasis is applied on each channel before multiplexing
 					m_deemphasisFilterX.process(ci.real() + sampleStereo, deemph_l);
 					m_deemphasisFilterY.process(ci.real() - sampleStereo, deemph_r);
-                    sample_l = (qint16)(deemph_l * (1<<12) * m_settings.m_volume);
-                    sample_r = (qint16)(deemph_r * (1<<12) * m_settings.m_volume);
+                    sample_l = (qint16) std::clamp(deemph_l * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f);
+                    sample_r = (qint16) std::clamp(deemph_r * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f);
 				}
 				else
 				{
 					Real deemph;
 					m_deemphasisFilterX.process(ci.real(), deemph);
-					quint16 sample = (qint16)(deemph * (1<<12) * m_settings.m_volume);
+					qint16 sample = (qint16) std::clamp(deemph * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f);
                     sample_l = sample;
                     sample_r = sample;
 				}
