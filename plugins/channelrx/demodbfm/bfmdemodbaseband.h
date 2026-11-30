@@ -89,6 +89,9 @@ public:
 	Real getSoftMuteDB() const { return m_sink.getSoftMuteDB(); }
 	Real getDecoderQua() const { return m_sink.getDecoderQua(); }
 	bool getDecoderSynced() const { return m_sink.getDecoderSynced(); }
+	int getDecoderCorrectedBlocks() const { return m_sink.getDecoderCorrectedBlocks(); }
+	int getDecoderBadBlocks() const { return m_sink.getDecoderBadBlocks(); }
+	float getDecoderBER() const { return m_sink.getDecoderBER(); }
 	Real getDemodAcc() const { return m_sink.getDemodAcc(); }
 	Real getDemodQua() const { return m_sink.getDemodQua(); }
 	Real getDemodFclk() const { return m_sink.getDemodFclk(); }

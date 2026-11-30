@@ -35,38 +35,37 @@ RDSDecoder::RDSDecoder()
 	m_blockBitCounter      = 0;
 	m_blockNumber          = 0;
 	m_groupAssemblyStarted = false;
-	m_sync                 = NO_SYNC; // was SYNC at block 0: the first group came after 1.2 s of lost sync
+	m_sync                 = NO_SYNC;
 	m_groupGoodBlocksCounter = 0;
 	m_wrongBlocksCounter   = 0;
 	m_goodBlock            = false;
 	m_qua                  = 0.0f;
 	memset(m_group, 0, 4*sizeof(int));
+	m_blockCorrected       = 0;
+	memset(m_window, 0, sizeof(m_window));
+	m_windowIndex          = 0;
+	m_windowCorrected      = 0;
+	m_windowCorrectedBits  = 0;
+	m_windowBad            = 0;
 
-	// Error correction (EN 50067 2.3, annex B: the code corrects any single burst of
-	// span 5 bits or less). Only short bursts are corrected, as a wrong correction gives
-	// a block with a wrong value: the syndromes of the bursts of span up to m_maxBurst
-	// over the 26 bits of a block. 2 bits: the differential decoding (1.6) turns one
-	// wrong channel bit into two adjacent wrong data bits, which 1 bit did not correct.
+	// Error syndromes of bursts up to m_maxBurst bits (EN 50067 annex B). 2 bits: one
+	// channel bit error gives two adjacent data bit errors after differential decoding.
 	memset(m_burstTable, 0, sizeof(m_burstTable));
+
+	const unsigned int bursts[2] = {0x1, 0x3}; // span 1 and 2
 
 	for (int span = 1; span <= m_maxBurst; span++)
 	{
-		for (unsigned int middle = 0; middle < (span > 2 ? (1u << (span - 2)) : 1u); middle++)
+		for (int shift = 0; shift + span <= 26; shift++)
 		{
-			unsigned int burst = (span == 1) ? 1u : (1u | (middle << 1) | (1u << (span - 1)));
-
-			for (int shift = 0; shift + span <= 26; shift++)
-			{
-				unsigned int pattern = burst << shift;
-				m_burstTable[calc_syndrome(pattern >> 10, 16) ^ (pattern & 0x3ff)] = pattern;
-			}
+			unsigned int pattern = bursts[span - 1] << shift;
+			m_burstTable[calc_syndrome(pattern >> 10, 16) ^ (pattern & 0x3ff)] = pattern;
 		}
 	}
 }
 
-// A block whose syndrome is not its offset word's: corrected when the difference is the
-// syndrome of a short burst, and the syndrome is not exactly another offset word's (a
-// block out of place, not an error). offsetIndex: 0 A, 1 B, 2 C, 3 D, 4 C'.
+// Burst correction toward offsetIndex (0 A, 1 B, 2 C, 3 D, 4 C'); not when the syndrome
+// is exactly another offset word
 bool RDSDecoder::correctBlock(unsigned int& dataword, unsigned int checkword, unsigned int offsetIndex)
 {
 	unsigned int s = calc_syndrome(dataword, 16) ^ checkword;
@@ -85,6 +84,7 @@ bool RDSDecoder::correctBlock(unsigned int& dataword, unsigned int checkword, un
 	}
 
 	dataword ^= pattern >> 10;
+	m_blockCorrected = (pattern & (pattern - 1)) ? 2 : 1; // bits corrected
 	return true;
 }
 
@@ -154,6 +154,7 @@ bool RDSDecoder::frameSync(bool bit)
 		else
 		{
 			m_goodBlock = false;
+			m_blockCorrected = 0;
 			dataword = (m_reg>>10) & 0xffff;
 			block_calculated_crc = calc_syndrome(dataword, 16);
 			checkword = m_reg & 0x3ff;
@@ -197,6 +198,18 @@ bool RDSDecoder::frameSync(bool bit)
 				}
 			}
 
+			// block quality over the last m_windowSize blocks: -1 bad, 0 exact, n bits corrected
+			int status = !m_goodBlock ? -1 : m_blockCorrected;
+			int old = m_window[m_windowIndex];
+			m_windowCorrected -= (old > 0) ? 1 : 0;
+			m_windowCorrectedBits -= (old > 0) ? old : 0;
+			m_windowBad -= (old < 0) ? 1 : 0;
+			m_window[m_windowIndex] = status;
+			m_windowCorrected += (status > 0) ? 1 : 0;
+			m_windowCorrectedBits += (status > 0) ? status : 0;
+			m_windowBad += (status < 0) ? 1 : 0;
+			m_windowIndex = (m_windowIndex + 1) % m_windowSize;
+
 			//done checking CRC
 			if (m_blockNumber == 0 && m_goodBlock)
 			{
@@ -215,8 +228,7 @@ bool RDSDecoder::frameSync(bool bit)
 					m_group[m_blockNumber] = dataword;
 					m_groupGoodBlocksCounter++;
 
-					// only after a good block: a bad block A after a complete group
-					// gave that group out a second time (the count was still 5)
+					// only on a good block (no repeated group)
 					if (m_groupGoodBlocksCounter == 5)
 					{
 						group_ready = true; //decode_group(group); pass on to the group parser
@@ -269,7 +281,7 @@ void RDSDecoder::enter_sync(unsigned int sync_block_number)
 	m_wrongBlocksCounter   = 0;
 	m_blocksCounter        = 0;
 	m_blockBitCounter      = 0;
-	// sync_block_number is the offset index (0 A, 1 B, 2 C, 3 D, 4 C'); C' is block 2
+	// offset index to block number (C' is block 2)
 	m_blockNumber          = (offset_pos[sync_block_number] + 1) % 4;
 	m_groupAssemblyStarted = false;
 	m_sync                 = SYNC;

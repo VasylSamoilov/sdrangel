@@ -80,17 +80,14 @@ bool RDSDemod::process(const Complex& rdsSample, bool& bit)
 
 	//m_udpDebug.write(m_parms.lo_clock * m_parms.subcarr_bb[0]); // UDP debug
 
-	// Subcarrier phase recovery: the square of the (I, Q) signal removes the data
-	// (biphase symbols of either sign), averaged over 20 ms its angle is twice the
-	// subcarrier's; of the two square roots the one nearest the last is taken, so the
-	// axis never jumps by 180 degrees (the differential coding would not care about a
-	// steady inversion, a jump costs a bit)
+	// Subcarrier phase: half the angle of the averaged (I + jQ)^2 (20 ms), the root
+	// nearest the previous one (no 180 degree jumps)
 	Real i = filter_lp_2400_iq(rdsSample.real(), 0);
 	Real q = filter_lp_2400_iq(rdsSample.imag(), 1);
 	const Real a = 1.0f / (0.02f * m_srate);
 	m_sqRe += a * ((i * i - q * q) - m_sqRe);
 	m_sqIm += a * ((2.0f * i * q) - m_sqIm);
-	if ((m_parms.numsamples & 63) == 0) // the average moves slowly: the angle every 64 samples (0.26 ms)
+	if ((m_parms.numsamples & 63) == 0) // every 64 samples
 	{
 		Real half = 0.5f * std::atan2(m_sqIm, m_sqRe);
 		Real rotRe = std::cos(half);

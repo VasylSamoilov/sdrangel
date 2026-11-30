@@ -124,8 +124,7 @@ void Interpolator::createKaiser(int phaseSteps, double sampleRate, double passba
 {
 	free();
 
-	// Kaiser window design (Kaiser's formulas): beta from the stop band attenuation,
-	// the length at the input rate from the transition width; made even (SSE path)
+	// Kaiser window: beta from the attenuation, length from the transition width (even for SSE)
 	double beta = attenuationdB > 50.0 ? 0.1102 * (attenuationdB - 8.7) : 0.5842 * std::pow(attenuationdB - 21.0, 0.4) + 0.07886 * (attenuationdB - 21.0);
 	int nTaps = (int) std::ceil((attenuationdB - 8.0) / (2.285 * 2.0 * M_PI * (stopband - passband) / sampleRate));
 
@@ -134,7 +133,7 @@ void Interpolator::createKaiser(int phaseSteps, double sampleRate, double passba
 	}
 
 	int ntaps = nTaps * phaseSteps;
-	double fc = 0.5 * (passband + stopband) / (phaseSteps * sampleRate); // cutoff in the middle of the transition, at the phase rate
+	double fc = 0.5 * (passband + stopband) / (phaseSteps * sampleRate);
 	double center = 0.5 * (ntaps - 1);
 	double i0beta = besselI0(beta);
 	std::vector<Real> taps(ntaps);

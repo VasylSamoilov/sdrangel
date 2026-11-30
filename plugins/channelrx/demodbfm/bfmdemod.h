@@ -120,6 +120,9 @@ public:
 
 	Real getDecoderQua() const { return m_running ? m_basebandSink->getDecoderQua() : 0.0f; }
 	bool getDecoderSynced() const { return m_running ? m_basebandSink->getDecoderSynced() : false; }
+	int getDecoderCorrectedBlocks() const { return m_running ? m_basebandSink->getDecoderCorrectedBlocks() : 0; }
+	int getDecoderBadBlocks() const { return m_running ? m_basebandSink->getDecoderBadBlocks() : 0; }
+	float getDecoderBER() const { return m_running ? m_basebandSink->getDecoderBER() : 0.0f; }
 	Real getDemodAcc() const { return m_running ? m_basebandSink->getDemodAcc() : 0.0f; }
 	Real getDemodQua() const { return m_running ? m_basebandSink->getDemodQua() : 0.0f; }
 	Real getDemodFclk() const { return m_running ? m_basebandSink->getDemodFclk() : 0.0f; }

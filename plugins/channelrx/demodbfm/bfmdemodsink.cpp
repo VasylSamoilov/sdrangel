@@ -32,20 +32,13 @@
 #include "rdsparser.h"
 #include "bfmdemodsink.h"
 
-// Discriminator scaling: (phase step / pi) * channelSampleRate / default_excursion,
-// so the full deviation of +/- 75 kHz gives 2 * 75000 / 750000 = 0.2
+// Discriminator output for 75 kHz deviation: 2 * 75000 / 750000 = 0.2
 const int  BFMDemodSink::default_excursion = 750000;
-// Audio gain: the full deviation (75 kHz, discriminator 0.2) at the default
-// volume 2.0 is -6 dBFS (16384), headroom for over-modulating stations
+// 75 kHz deviation at volume 2.0 gives -6 dBFS
 const Real BFMDemodSink::m_audioGain = 16384.0f / (0.2f * 2.0f);
 
-// The audio band filter of the sum and the difference, as they are decimated to the
-// audio rate: linear phase, flat to the AF bandwidth, 80 dB down 3.5 kHz above it
-// (15 kHz: from 18.5 kHz, before the 19 kHz pilot) and below half the audio rate.
-// Decimating the difference with a weaker filter folded its 38 kHz products into
-// the audio (stereo THD+N -41 dB). 128 phases: the interpolator takes the nearest
-// phase; with 16 a rate that is no multiple of the audio rate (256 kHz) had THD+N
-// -37 dB at 14 kHz, with 128 -53 dB.
+// Audio filter: flat to the AF bandwidth, 80 dB down 3.5 kHz above it (pilot rejection).
+// 128 phases for rates that are not a multiple of the audio rate.
 static void createAudioFilter(Interpolator& filter, int channelSampleRate, int audioSampleRate, Real afBandwidth)
 {
     double stop = std::min(afBandwidth + 3500.0, 0.5 * audioSampleRate);
@@ -53,24 +46,15 @@ static void createAudioFilter(Interpolator& filter, int channelSampleRate, int a
     filter.createKaiser(128, channelSampleRate, pass, stop, 80.0);
 }
 
-// Stereo blend from the measured CNR (BFMCNR). The weighted hiss (ITU-R 468) of
-// full stereo is 19.7 dB over mono at any CNR. Full stereo from 25 dB, mono at
-// 15 dB and below, linear in between (the whole difference); high blend: the
-// difference above 3 kHz, where most of the stereo hiss is, goes faster (gone at
-// 20 dB). Real stations received well read 24-28 dB (B210, good antenna, CNR from
-// the RF spectrum 26.2-28.2 dB), which osmoradio's 42 / 35 dB put in mono. The
-// timing (first order, attack toward a worse CNR, release toward a better one:
-// blend 1 s / 4 s, high blend 0.5 s / 2 s, soft mute 0.12 s / 0.5 s) is the NXP
-// TEF668X tuner's default.
+// Stereo blend from CNR: full stereo from 25 dB, mono at 15 dB, linear in between.
+// High blend: difference above 3 kHz gone at 20 dB.
+// Attack / release: blend 1 s / 4 s, high blend 0.5 s / 2 s, soft mute 0.12 s / 0.5 s.
 const Real BFMDemodSink::m_blendCNRStereo = 25.0f;
 const Real BFMDemodSink::m_blendCNRMono = 15.0f;
 const Real BFMDemodSink::m_hiBlendCNRMono = 20.0f;
 
-// Soft mute: below CNR 12 dB the audio goes down by as much as the weighted hiss
-// rose over its level at 12 dB (so the hiss stays there), at most 20 dB. The tables:
-// the rise over CNR 15 dB, measured on this demodulator (white noise at the CNR in
-// 200 kHz, mono output, ITU-R 468), RF bandwidth 250 kHz (wide) and 180 kHz
-// (narrow). It started at 15 dB: a station received at 16 dB pumped.
+// Soft mute below CNR 12 dB: attenuation = weighted hiss rise over its level at 12 dB,
+// max 20 dB. Tables: hiss rise over CNR 15 dB (ITU-R 468), RF BW 250 kHz / 180 kHz.
 static const float softMuteStart = 12.0f;
 static const int nbSoftMutePoints = 10;
 static const float softMuteWide[nbSoftMutePoints][2] = { // CNR (dB), attenuation (dB)
@@ -82,7 +66,7 @@ static const float softMuteNarrow[nbSoftMutePoints][2] = {
     { 9.0f, 6.3f }, { 8.0f, 8.2f }, { 7.0f, 10.8f }, { 6.0f, 14.5f }, { 5.0f, 18.9f }
 };
 
-// the hiss rise over CNR 15 dB at cnr, from the table
+// Hiss rise over CNR 15 dB
 static float hissRiseDB(float cnr, bool wide)
 {
     const float (*t)[2] = wide ? softMuteWide : softMuteNarrow;
@@ -93,7 +77,7 @@ static float hissRiseDB(float cnr, bool wide)
         return 0.0f;
     }
 
-    // below the last point: on with its slope
+    // below the last point: extrapolate
     db = t[last][1] + (t[last][0] - cnr) * (t[last][1] - t[last - 1][1]) / (t[last - 1][0] - t[last][0]);
 
     for (int k = 1; k < nbSoftMutePoints; k++)
@@ -117,8 +101,7 @@ static float softMuteDB(float cnr, bool wide)
     return std::min(hissRiseDB(cnr, wide) - hissRiseDB(softMuteStart, wide), 20.0f);
 }
 
-// An effective CNR following the estimate: toward a worse one with the attack time
-// constant, toward a better one with the release's (first order)
+// First order follower: attack toward a lower CNR, release toward a higher one
 static float cnrControl(float c, float cnr, float dt, float attack, float release)
 {
     float a = dt / ((cnr < c) ? attack : release);
@@ -132,8 +115,7 @@ void BFMDemodSink::updateBlendControls()
 
     if (!m_cnr.enabled())
     {
-        // RF bandwidth 140 kHz and less: no noise band inside the RF filter, no CNR;
-        // as without the blend: full stereo with the pilot locked, no soft mute
+        // no CNR at RF BW <= 140 kHz: full stereo with pilot lock, no soft mute
         m_blendLo = m_blendHi = m_pilotPLL.locked() ? 1.0f : 0.0f;
         m_muteTarget = 1.0f;
         return;
@@ -145,7 +127,7 @@ void BFMDemodSink::updateBlendControls()
         m_hiBlendCNR = cnrControl(m_hiBlendCNR, cnr, dt, 0.5f, 2.0f);
         m_blendLo = std::clamp((m_blendCNR - m_blendCNRMono) / (m_blendCNRStereo - m_blendCNRMono), 0.0f, 1.0f);
         m_blendHi = std::clamp((m_hiBlendCNR - m_hiBlendCNRMono) / (m_blendCNRStereo - m_hiBlendCNRMono), 0.0f, 1.0f);
-        // above 3 kHz never more stereo than below; without high blend the same
+        // above 3 kHz never more stereo than below
         m_blendHi = m_settings.m_highBlend ? std::min(m_blendHi, m_blendLo) : m_blendLo;
     }
     else
@@ -156,7 +138,7 @@ void BFMDemodSink::updateBlendControls()
 
     if (m_settings.m_softMute && m_cnr.valid())
     {
-        // above the start it does nothing: no need to follow higher
+        // no need to follow above the start
         m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f), softMuteStart);
         m_muteTarget = std::pow(10.0f, -softMuteDB(m_muteCNR, m_settings.m_rfBandwidth >= 220000) / 20.0f);
     }
@@ -168,9 +150,7 @@ void BFMDemodSink::updateBlendControls()
 
 void BFMDemodSink::processBlend(Real& sum, Real& diff)
 {
-    // the difference through a linear-phase 3 kHz low-pass, crossfaded with the
-    // unfiltered difference; sum and difference delayed by the filter's half length
-    // so that the matrix stays aligned
+    // difference split at 3 kHz (linear phase); sum and difference delayed to stay aligned
     Real low = m_hiBlendFilter.filter(diff);
     Real sumDelayed = m_blendDelaySum[m_blendDelayPtr];
     Real diffDelayed = m_blendDelayDiff[m_blendDelayPtr];
@@ -348,12 +328,8 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 			if (m_settings.m_rdsActive)
 			{
-				// The 57 kHz subcarrier is locked to the pilot's third harmonic in phase or in
-				// quadrature (EN 50067 1.2): mixed down to I and Q, RDSDemod recovers its phase.
-				// (Only the cosine product before: an in-phase subcarrier gave nothing.)
-				// Without pilot lock (a mono station with RDS) the PLL runs to the edge of its
-				// range (+-50 Hz: +-150 Hz at 57 kHz); a fixed 57 kHz is then within the
-				// receiver's clock error of the subcarrier, which the phase recovery follows.
+				// 57 kHz: 3 x pilot (in phase or quadrature, EN 50067 1.2), I and Q to RDSDemod.
+				// Without pilot lock: fixed 57 kHz.
 				m_rds57Phase += m_rds57Step;
 
 				if (m_rds57Phase > 2.0 * M_PI) {
@@ -389,25 +365,17 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 					m_sampleBuffer.push_back(Sample(m_pilotPLLSamples[1] * SDR_RX_SCALEF, 0.0)); // debug 38 kHz pilot
 				}
 
-				// The multiplex carries M = (L+R)/2 and S = (L-R)/2 on the 38 kHz subcarrier
-				// (ITU-R BS.450). The product with the unit 38 kHz reference gives S/2, so the
-				// matrix L = M + S, R = M - S needs it times 2. LSB: the sum of the in-phase
-				// and quadrature products (as their sum after decimation before).
-				// m_diffGain also undoes the discriminator's response at 38 kHz.
+				// Product with the 38 kHz reference gives S/2 (ITU-R BS.450): gain 2 for
+				// L = M + S, R = M - S, with the discriminator's 38 kHz response compensated
 				Real diff = m_settings.m_lsbStereo ?
 					demod * m_diffGain * (m_pilotPLLSamples[1] + m_pilotPLLSamples[2]) :
 					demod * m_diffGain * m_pilotPLLSamples[1];
-				// De-emphasis on the difference at the channel rate (as on the sum)
+				// de-emphasis at the channel rate
 				m_deemphasisFilterY.process(diff, diffDeemph);
 			}
 
-			// De-emphasis on the sum at the channel rate, before the audio filter: the RC
-			// filter at 48 kHz was 1.4 dB too high at 15 kHz, at the channel rate < 0.05 dB.
-			// Pre-emphasis is applied on L and R before multiplexing; being linear, it is
-			// the same on the sum and the difference.
-			// The sum (real part) and the difference (imaginary part) through one audio
-			// filter: its taps are real, so the two do not mix (two filters before, each
-			// with half of its work on a zero imaginary part)
+			// De-emphasis at the channel rate (RC response error < 0.05 dB at 15 kHz).
+			// Sum (real) and difference (imaginary) share one real-tap audio filter.
 			Real demodDeemph;
 			m_deemphasisFilterX.process(demod, demodDeemph);
 			Complex e(demodDeemph, diffDeemph);
@@ -428,10 +396,7 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 				if (m_settings.m_audioStereo)
 				{
-                    // The difference only with the pilot locked: without a pilot the free
-                    // running reference demodulated noise into the audio (a mono station at
-                    // CNR 35 dB: THD+N -50 dB instead of -70 dB). Faded in and out over
-                    // 100 ms so that a change of lock does not click.
+                    // difference only with pilot lock, 100 ms fade
                     Real target = m_pilotPLL.locked() ? 1.0f : 0.0f;
                     Real step = 1.0f / (0.1f * m_audioSampleRate);
                     m_stereoMix += std::clamp(target - m_stereoMix, -step, step);
@@ -551,10 +516,7 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         m_nco.setFreq(-channelFrequencyOffset, channelSampleRate);
     }
 
-    // The channelizer gives 2 to 4 times the rate the RF bandwidth needs (2.4 MS/s:
-    // 600 kHz or 1.2 MHz for 250 kHz). Half-band decimation down to the lowest rate
-    // that still holds 1.2 x the RF bandwidth: everything after it runs there
-    // (600 kHz -> 300 kHz: CPU 7.3 -> ~4 % of a core).
+    // Half-band decimation to the lowest rate >= 1.2 x RF bandwidth
     unsigned int log2Decim = 0;
 
     while ((log2Decim < 3) && ((channelSampleRate >> (log2Decim + 1)) >= 1.2 * m_settings.m_rfBandwidth)) {
@@ -591,10 +553,7 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         m_rfFilter->create_filter(lowCut, hiCut);
         m_phaseDiscri.setFMScaling(channelSampleRate / m_fmExcursion);
         m_cnr.configure(channelSampleRate, 0.45 * m_settings.m_rfBandwidth);
-        // The discriminator measures the phase step over one sample: a one-sample
-        // average of the frequency, response sinc(f / rate). The difference rides on
-        // 38 kHz (300 kHz: 0.974), the sum near 0 Hz (1.0); not compensated it limited
-        // the separation to 37.6 dB.
+        // discriminator response sinc(f / rate), compensated at 38 kHz
         double x = M_PI * 38000.0 / channelSampleRate;
         m_diffGain = 2.0 * x / std::sin(x);
     }
@@ -638,7 +597,7 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
         Real hiCut  = (settings.m_rfBandwidth / 2.0) / m_channelSampleRate;
         m_rfFilter->create_filter(lowCut, hiCut);
         m_phaseDiscri.setFMScaling(m_channelSampleRate / m_fmExcursion);
-        // the CNR bands only where the RF filter is flat (to 90 % of its half width)
+        // CNR bands within the flat part of the RF filter
         m_cnr.configure(m_channelSampleRate, 0.45 * settings.m_rfBandwidth);
     }
 

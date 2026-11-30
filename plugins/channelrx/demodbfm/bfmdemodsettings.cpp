@@ -42,14 +42,14 @@ BFMDemodSettings::BFMDemodSettings() :
 void BFMDemodSettings::resetToDefaults()
 {
     m_inputFrequencyOffset = 0;
-    m_rfBandwidth = getRFBW(8); // 250 kHz: the stereo multiplex reaches 53 kHz (Carson: 2 x (75 + 53) = 256 kHz)
+    m_rfBandwidth = getRFBW(8); // 250 kHz (stereo multiplex to 53 kHz)
     m_afBandwidth = 15000;
     m_volume = 2.0;
     m_squelch = -60.0;
     m_audioMute = false;
     m_audioStereo = false;
     m_lsbStereo = false;
-    m_stereoBlend = false; // off by default: on real signals the CNR estimate can read low (LimeSDR, 107.9 MHz: 16 dB for ~40)
+    m_stereoBlend = false;
     m_highBlend = true;
     m_softMute = true;
     m_showPilot = false;

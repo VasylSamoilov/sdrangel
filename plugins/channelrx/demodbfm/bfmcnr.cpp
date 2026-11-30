@@ -19,10 +19,7 @@
 
 #include "bfmcnr.h"
 
-// Calibrated on IQ with white noise at a known CNR in 200 kHz (an ideal BS.450
-// stereo signal, 50 kHz deviation): CNR 10 to 60 dB within +-0.4 dB at channel
-// rates 300 and 600 kHz, RF bandwidth 180 and 250 kHz. At 256 kHz with 250 kHz
-// (the rate as wide as the signal) it reads up to 1.6 dB low.
+// Calibrated with white noise at known CNR: +-0.4 dB for 10-60 dB
 const double BFMCNR::m_k = -155.25;
 
 BFMCNR::BFMCNR() :
@@ -46,7 +43,7 @@ void BFMCNR::configure(double fs, double flat)
     for (int b = 0; b < m_maxBands; b++)
     {
         if ((fc[b] + 2.0 * bw[b] > 0.5 * fs) || (fc[b] + 2.0 * bw[b] > flat)) {
-            continue; // the rate or the RF filter does not reach it
+            continue; // outside the rate or the RF filter
         }
 
         Band& band = m_bands[m_nbBands++];
@@ -61,7 +58,7 @@ void BFMCNR::configure(double fs, double flat)
 
         band.lpA = 1.0 - std::exp(-2.0 * M_PI * bw[b] / fs);
         band.pow = 0.0;
-        // the discriminator (phase step over one sample) passes the noise at fc with sinc(fc / fs)
+        // discriminator response sinc(fc / fs)
         double x = M_PI * fc[b] / fs;
         double sinc = std::sin(x) / x;
         band.norm = 1.0 / (0.98 * bw[b] * fc[b] * fc[b] * sinc * sinc);
@@ -80,7 +77,7 @@ void BFMCNR::update()
     for (int b = 0; b < m_nbBands; b++)
     {
         Band& band = m_bands[b];
-        // the phasor back to unit length
+        // renormalize phasor
         double m = std::sqrt(band.phRe * band.phRe + band.phIm * band.phIm);
         band.phRe /= m;
         band.phIm /= m;

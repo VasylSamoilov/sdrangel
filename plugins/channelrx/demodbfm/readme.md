@@ -30,7 +30,7 @@ Average total power in dB relative to a +/- 1.0 amplitude signal received in the
 
 <h3>A.3: Mono/Stereo</h3>
 
-Toggle between mono and stereo. The button lights in green if stereo is effectively active.
+Toggle between mono and stereo. In stereo the button is green with full stereo, yellow while the stereo blend (A.15) reduces stereo and grey without pilot lock (mono).
 
 <h3>A.4: Stereo DSB or LSB</h3>
 
@@ -62,9 +62,9 @@ Use this button to mute or unmute audio
 
 This is the bandwidth in kHz of the channel signal before demodulation. It can be set in steps: 80, 100, 120, 140, 160, 180, 200, 220 and 250 kHz. Inspect the baseband spectrum (B) to adjust for best quality.
 
-The default is 250 kHz: the stereo multiplex reaches 53 kHz and Carson's rule gives 2 x (75 + 53) = 256 kHz. Narrower settings cut into the stereo sidebands, which lowers the stereo separation (about 37 dB at 180 kHz against more than 60 dB at 250 kHz) and adds distortion on strongly modulated high frequencies. A narrower setting can still be better when a strong station on an adjacent channel interferes.
+The default is 250 kHz (stereo multiplex up to 53 kHz). Narrower settings reduce stereo separation (about 37 dB at 180 kHz, over 60 dB at 250 kHz) and add distortion; they help against strong adjacent stations.
 
-The BFM demodulator requires a complex baseband sample rate greater than its RF bandwidth. For the 250 kHz default use at least 256 kS/s; for a 180 kHz channel at least 240 kS/s.
+The baseband sample rate must exceed the RF bandwidth: at least 256 kS/s for 250 kHz, 240 kS/s for 180 kHz.
 
 <h3>A.11: AF bandwidth</h3>
 
@@ -79,11 +79,22 @@ Select the de-emphasis time constant:
 
 <h3>A.13: AF volume</h3>
 
-This is the relative AF volume from 0 to 10.
+This is the relative AF volume from 0 to 10. At the default 2.0 a 75 kHz deviation gives -6 dBFS.
 
 <h3>A.14: Squelch</h3>
 
 Adjust squelch in dB.
+
+<h3>A.15: Stereo blend</h3>
+
+With BL on, stereo is reduced toward mono as the carrier-to-noise ratio (CNR) drops: full stereo from 25 dB, mono at 15 dB and below. Off (default): full stereo whenever the pilot is locked. The tooltip shows the CNR, the stereo amount and the soft mute.
+
+Right click opens the options:
+
+  - **High blend**: the stereo above 3 kHz, where most of the stereo noise is, is reduced first
+  - **Soft mute**: below a CNR of 12 dB the audio is attenuated by the noise increase (at most 20 dB)
+
+The CNR is not measured with an RF bandwidth of 140 kHz or less: the blend then gives full stereo.
 
 <h2>B: Spectrum</h2>
 
@@ -100,11 +111,18 @@ DBPSK demodulator quality (0-100%)
 
 <h3>C.2: Decoder synchronization</h3>
 
-This indicator lights up (in green) when decoder acquires synchronization
+Block quality over the last 50 blocks:
+
+  - green: all blocks received without error
+  - yellow: some blocks corrected (bursts of up to 2 bits)
+  - red: some blocks with errors that could not be corrected
+  - grey: not synchronized
+
+The tooltip shows the corrected and bad blocks and the bit error rate (corrected bits).
 
 <h3>C.3: Decoder quality</h3>
 
-Decoder synchronization quality (0-100%)
+Good (error free or corrected) blocks in the last 50 blocks (0-100%)
 
 <h3>C.4: Sample symbol power</h3>
 
@@ -167,7 +185,7 @@ Music/Speech indicator
 
 <h3>C.16: Mono/Stereo</h3>
 
-Mono/Stereo indicator
+Mono/Stereo indicator (decoder identification bit d0)
 
 <h3>C.17: Alternate frequencies</h3>
 
@@ -195,7 +213,7 @@ Previous radio text line. The current line (C.20) is moved there when the messag
 
 <h3>C.23: Time</h3>
 
-Some stations send the clock time at regular intervals. The "TIM" indicator lights up when a time message is received. The date and time is displayed next with the time zone shift from GMT.
+Some stations send the clock time at regular intervals. The "TIM" indicator lights up when a time message is received. The local date and time is displayed next with its offset from UTC.
 
 <h3>C.24: Enhanced Other Networks</h3>
 

@@ -204,7 +204,7 @@ void BFMDemodBaseband::applySettings(const QStringList& settingsKeys, const BFMD
 
     m_sink.applySettings(settingsKeys, settings, force);
 
-    // after the sink's settings: its decimation follows the RF bandwidth
+    // demodulator rate depends on the RF bandwidth
     if ((settingsKeys.contains("rfBandwidth") && (settings.m_rfBandwidth != m_settings.m_rfBandwidth))
      || (settingsKeys.contains("inputFrequencyOffset") && (settings.m_inputFrequencyOffset != m_settings.m_inputFrequencyOffset)) || force)
     {
@@ -218,8 +218,7 @@ void BFMDemodBaseband::applySettings(const QStringList& settingsKeys, const BFMD
     }
 }
 
-// The multiplex spectrum and the GUI get the demodulator's rate (the channel's after
-// the sink's decimation)
+// Demodulator rate to the multiplex spectrum and the GUI
 void BFMDemodBaseband::reportDemodSampleRate()
 {
     if (getMessageQueueToGUI())

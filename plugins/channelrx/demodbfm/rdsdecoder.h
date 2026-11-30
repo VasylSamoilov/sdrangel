@@ -29,6 +29,15 @@ public:
 	bool frameSync(bool bit);
 	unsigned int *getGroup() { return m_group; }
 	bool synced() const { return m_sync == SYNC; }
+	//! blocks corrected / bad in the last m_windowSize blocks
+	int getCorrectedBlocks() const { return m_windowCorrected; }
+	int getBadBlocks() const { return m_windowBad; }
+	//! bit error rate: corrected bits over the bits of the good blocks (bad blocks not counted)
+	float getBER() const
+	{
+		int goodBits = (m_windowSize - m_windowBad) * 26;
+		return goodBits > 0 ? (float) m_windowCorrectedBits / goodBits : 0.0f;
+	}
 
 	float          m_qua;
 
@@ -39,8 +48,15 @@ protected:
 	bool correctBlock(unsigned int& dataword, unsigned int checkword, unsigned int offsetIndex);
 
 private:
-	static const int m_maxBurst = 2;   //!< error correction: bursts of up to this span (bits)
-	unsigned int   m_burstTable[1024]; //!< error syndrome -> 26-bit error pattern (0: none)
+	static const int m_maxBurst = 2;   //!< max corrected burst length (bits)
+	unsigned int   m_burstTable[1024]; //!< error syndrome -> error pattern (0: none)
+	int            m_blockCorrected;   //!< bits corrected in the current block
+	static const int m_windowSize = 50;
+	int            m_window[m_windowSize]; //!< -1 bad, 0 exact, n bits corrected
+	int            m_windowIndex;
+	int            m_windowCorrected;
+	int            m_windowCorrectedBits;
+	int            m_windowBad;
 	unsigned long m_reg;
 	enum { NO_SYNC, SYNC } m_sync;
 	bool m_presync;

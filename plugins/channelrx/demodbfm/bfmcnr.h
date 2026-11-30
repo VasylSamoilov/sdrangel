@@ -21,15 +21,9 @@
 #include "dsp/dsptypes.h"
 
 /**
- * Carrier-to-noise ratio of a broadcast FM signal, measured in the multiplex.
- *
- * The FM noise density in the demodulated multiplex rises with f^2; in bands that
- * carry no programme it gives the CNR. Two bands: 63.5 kHz +-0.8 kHz (between
- * RDS and 67 kHz SCA) and 100 kHz +-2 kHz. Each is mixed to 0 Hz and low-passed
- * by 4 cascaded one-poles (noise bandwidth 0.98 x corner), its power smoothed over
- * 0.2 s; the lower density of the two (the other may carry SCA) maps to the CNR
- * in 200 kHz. A band is used only inside the flat part of the RF filter: the
- * noise at f in the multiplex comes from the I/Q at +-f, a filter there lowers it.
+ * Broadcast FM carrier-to-noise ratio (in 200 kHz) from the f^2 noise density of the
+ * multiplex in two empty bands: 63.5 kHz +-0.8 kHz and 100 kHz +-2 kHz. The lower
+ * density is used. Bands only inside the flat part of the RF filter.
  */
 class BFMCNR
 {
@@ -71,7 +65,7 @@ public:
 private:
     static const int m_maxBands = 2;
     static const int m_nbPoles = 4;
-    static const double m_k; //!< calibration: density (per Hz, / f^2) to the CNR in 200 kHz
+    static const double m_k; //!< calibration: density / f^2 to CNR in 200 kHz
 
     struct Band
     {
@@ -80,7 +74,7 @@ private:
         double lpRe[m_nbPoles], lpIm[m_nbPoles];
         double lpA;
         double pow;
-        double norm;         //!< to a density / f^2
+        double norm;         //!< power to density / f^2
     };
 
     Band m_bands[m_maxBands];

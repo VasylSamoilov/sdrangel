@@ -62,18 +62,21 @@ public:
 	bool getPilotLock() const { return m_pilotPLL.locked(); }
 	//! the carrier-to-noise ratio in 200 kHz (dB), negative while there is no estimate
 	double getCNR() const { return m_cnr.valid() ? m_cnr.getCNRdB() : -1.0; }
-	//! false when no CNR band fits inside the RF filter (RF bandwidth 140 kHz and less)
+	//! false when no CNR band fits inside the RF filter
 	bool getCNRAvailable() const { return m_cnr.enabled(); }
-	//! the stereo blend: the difference below 3 kHz (0 mono .. 1 full stereo)
+	//! stereo blend below 3 kHz (0 mono .. 1 stereo)
 	Real getStereoBlend() const { return m_settings.m_stereoBlend ? m_blendLo * m_stereoMix : m_stereoMix; }
-	//! the stereo blend above 3 kHz (high blend)
+	//! stereo blend above 3 kHz
 	Real getHighBlend() const { return m_settings.m_stereoBlend ? m_blendHi * m_stereoMix : m_stereoMix; }
-	//! the soft mute's attenuation in dB (>= 0)
+	//! soft mute attenuation (dB)
 	Real getSoftMuteDB() const { return (m_settings.m_stereoBlend && m_settings.m_softMute) ? -20.0f * std::log10(std::max(m_muteGain, 1e-3f)) : 0.0f; }
 	Real getPilotLevel() const { return m_pilotPLL.get_pilot_level(); }
 
 	Real getDecoderQua() const { return m_rdsDecoder.m_qua; }
 	bool getDecoderSynced() const { return m_rdsDecoder.synced(); }
+	int getDecoderCorrectedBlocks() const { return m_rdsDecoder.getCorrectedBlocks(); }
+	int getDecoderBadBlocks() const { return m_rdsDecoder.getBadBlocks(); }
+	float getDecoderBER() const { return m_rdsDecoder.getBER(); }
 	Real getDemodAcc() const { return m_rdsDemod.m_report.acc; }
 	Real getDemodQua() const { return m_rdsDemod.m_report.qua; }
 	Real getDemodFclk() const { return m_rdsDemod.m_report.fclk; }
@@ -107,7 +110,7 @@ public:
     void setAudioFifoLabel(const QString& label) { m_audioFifo.setLabel(label); }
     void applyAudioSampleRate(int sampleRate);
     int getAudioSampleRate() const { return m_audioSampleRate; }
-    //! the rate the demodulator runs at (the multiplex spectrum's rate)
+    //! demodulator (and multiplex spectrum) sample rate
     int getDemodSampleRate() const { return m_channelSampleRate; }
 
 private:
@@ -127,9 +130,9 @@ private:
 	};
 
     ChannelAPI *m_channel;
-    int m_channelSampleRate; //!< the demodulator's rate (the channel's after m_decimator)
-    int m_inputSampleRate;   //!< the channel's rate from the channelizer
-    DecimatorC m_decimator;  //!< half-band decimation to 1.2 x the RF bandwidth or more
+    int m_channelSampleRate; //!< demodulator rate (after m_decimator)
+    int m_inputSampleRate;   //!< channelizer output rate
+    DecimatorC m_decimator;
     int m_channelFrequencyOffset;
 	BFMDemodSettings m_settings;
 
@@ -175,31 +178,31 @@ private:
 	LowPassFilterRC m_deemphasisFilterY;
 
 	Real m_fmExcursion;
-	Real m_diffGain; //!< the difference's gain: 2 (matrix) over the discriminator's response at 38 kHz
-	Real m_stereoMix; //!< how much of the difference goes to the output (0 mono .. 1 stereo)
+	Real m_diffGain;  //!< stereo difference gain
+	Real m_stereoMix; //!< pilot lock fade (0 mono .. 1 stereo)
 
-	// stereo blend and soft mute from the CNR (m_settings.m_stereoBlend)
+	// stereo blend and soft mute
 	static const Real m_blendCNRStereo;
 	static const Real m_blendCNRMono;
 	static const Real m_hiBlendCNRMono;
-	static const int m_hiBlendTaps = 255; //!< high blend low-pass at the audio rate (odd)
-	Real m_blendCNR;     //!< effective CNR of the stereo blend
-	Real m_hiBlendCNR;   //!< effective CNR of the high blend
-	Real m_blendLo;      //!< the difference below 3 kHz (0 .. 1)
-	Real m_blendHi;      //!< the difference above 3 kHz (0 .. 1)
-	Real m_muteCNR;      //!< effective CNR of the soft mute
+	static const int m_hiBlendTaps = 255;
+	Real m_blendCNR;
+	Real m_hiBlendCNR;
+	Real m_blendLo;      //!< difference below 3 kHz (0 .. 1)
+	Real m_blendHi;      //!< difference above 3 kHz (0 .. 1)
+	Real m_muteCNR;
 	Real m_muteTarget;
 	Real m_muteGain;
 	Lowpass<Real> m_hiBlendFilter;
 	std::vector<Real> m_blendDelaySum;
 	std::vector<Real> m_blendDelayDiff;
 	unsigned int m_blendDelayPtr;
-	int m_controlPeriod; //!< audio samples per control update (1 ms)
+	int m_controlPeriod; //!< audio samples per control update
 	int m_controlCount;
 
 	void initBlend();
 	void processRDS(const Complex& sample);
-	double m_rds57Phase; //!< a fixed 57 kHz for RDS without pilot lock
+	double m_rds57Phase; //!< fixed 57 kHz without pilot lock
 	double m_rds57Step;
 	void updateBlendControls();
 	void processBlend(Real& sum, Real& diff);
@@ -207,7 +210,7 @@ private:
 	static const int default_excursion;
 	static const Real m_audioGain;
 
-	//! The audio sample: volume, saturated, to the nearest int16 code
+	//! volume, saturation, rounding
 	qint16 audioSample(Real x) const
 	{
 		return (qint16) std::lrint(std::clamp(x * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f));
