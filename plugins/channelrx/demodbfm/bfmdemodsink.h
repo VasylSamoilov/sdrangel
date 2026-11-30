@@ -61,6 +61,8 @@ public:
 	bool getPilotLock() const { return m_pilotPLL.locked(); }
 	//! the carrier-to-noise ratio in 200 kHz (dB), negative while there is no estimate
 	double getCNR() const { return m_cnr.valid() ? m_cnr.getCNRdB() : -1.0; }
+	//! false when no CNR band fits inside the RF filter (RF bandwidth 140 kHz and less)
+	bool getCNRAvailable() const { return m_cnr.enabled(); }
 	//! the stereo blend: the difference below 3 kHz (0 mono .. 1 full stereo)
 	Real getStereoBlend() const { return m_settings.m_stereoBlend ? m_blendLo * m_stereoMix : m_stereoMix; }
 	//! the stereo blend above 3 kHz (high blend)

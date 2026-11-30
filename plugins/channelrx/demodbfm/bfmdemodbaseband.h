@@ -83,6 +83,7 @@ public:
 	bool getPilotLock() const { return m_sink.getPilotLock(); }
 	Real getPilotLevel() const { return m_sink.getPilotLevel(); }
 	double getCNR() const { return m_sink.getCNR(); }
+	bool getCNRAvailable() const { return m_sink.getCNRAvailable(); }
 	Real getStereoBlend() const { return m_sink.getStereoBlend(); }
 	Real getHighBlend() const { return m_sink.getHighBlend(); }
 	Real getSoftMuteDB() const { return m_sink.getSoftMuteDB(); }

@@ -117,6 +117,15 @@ void BFMDemodSink::updateBlendControls()
     const float dt = 0.001f;
     float cnr = m_cnr.valid() ? m_cnr.getCNRdB() : 0.0f;
 
+    if (!m_cnr.enabled())
+    {
+        // RF bandwidth 140 kHz and less: no noise band inside the RF filter, no CNR;
+        // as without the blend: full stereo with the pilot locked, no soft mute
+        m_blendLo = m_blendHi = m_pilotPLL.locked() ? 1.0f : 0.0f;
+        m_muteTarget = 1.0f;
+        return;
+    }
+
     if (m_pilotPLL.locked() && m_cnr.valid())
     {
         m_blendCNR = cnrControl(m_blendCNR, cnr, dt, 1.0f, 4.0f);

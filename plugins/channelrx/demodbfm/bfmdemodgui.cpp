@@ -668,8 +668,10 @@ void BFMDemodGUI::tick()
         if (m_settings.m_stereoBlend)
         {
             double cnr = m_bfmDemod->getCNR();
+            QString cnrText = !m_bfmDemod->getCNRAvailable() ? QString("not measured at this RF bandwidth (full stereo)")
+                : cnr < 0 ? QString("-") : QString("%1 dB").arg(cnr, 0, 'f', 1);
             ui->stereoBlend->setToolTip(QString("Stereo blend from the CNR (right click: options)\nCNR: %1\nStereo: %2 %, above 3 kHz %3 %\nSoft mute: %4 dB")
-                .arg(cnr < 0 ? QString("-") : QString("%1 dB").arg(cnr, 0, 'f', 1))
+                .arg(cnrText)
                 .arg(m_bfmDemod->getStereoBlend() * 100.0, 0, 'f', 0)
                 .arg(m_bfmDemod->getHighBlend() * 100.0, 0, 'f', 0)
                 .arg(m_bfmDemod->getSoftMuteDB(), 0, 'f', 1));
