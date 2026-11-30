@@ -54,21 +54,24 @@ static void createAudioFilter(Interpolator& filter, int channelSampleRate, int a
 }
 
 // Stereo blend from the measured CNR (BFMCNR). The weighted hiss (ITU-R 468) of
-// full stereo is 19.7 dB over mono at any CNR. Full stereo from 42 dB, mono at
-// 35 dB and below, linear in between (the whole difference); high blend: the
+// full stereo is 19.7 dB over mono at any CNR. Full stereo from 25 dB, mono at
+// 15 dB and below, linear in between (the whole difference); high blend: the
 // difference above 3 kHz, where most of the stereo hiss is, goes faster (gone at
-// 38.5 dB). The thresholds and the timing (first order, attack toward a worse CNR,
-// release toward a better one: blend 1 s / 4 s, high blend 0.5 s / 2 s, soft mute
-// 0.12 s / 0.5 s, the defaults of the NXP TEF668X tuner) as in osmocom-analog's
-// osmoradio, whose hiss over CNR this chain reproduces.
-const Real BFMDemodSink::m_blendCNRStereo = 42.0f;
-const Real BFMDemodSink::m_blendCNRMono = 35.0f;
-const Real BFMDemodSink::m_hiBlendCNRMono = 38.5f;
+// 20 dB). Real stations received well read 24-28 dB (B210, good antenna, CNR from
+// the RF spectrum 26.2-28.2 dB), which osmoradio's 42 / 35 dB put in mono. The
+// timing (first order, attack toward a worse CNR, release toward a better one:
+// blend 1 s / 4 s, high blend 0.5 s / 2 s, soft mute 0.12 s / 0.5 s) is the NXP
+// TEF668X tuner's default.
+const Real BFMDemodSink::m_blendCNRStereo = 25.0f;
+const Real BFMDemodSink::m_blendCNRMono = 15.0f;
+const Real BFMDemodSink::m_hiBlendCNRMono = 20.0f;
 
-// Soft mute: below CNR 15 dB the audio goes down by as much as the weighted hiss
-// rose over its level at 15 dB (so the hiss stays there), at most 20 dB. Measured
-// on this demodulator (white noise at the CNR in 200 kHz, mono output, ITU-R 468):
-// RF bandwidth 250 kHz (wide) and 180 kHz (narrow).
+// Soft mute: below CNR 12 dB the audio goes down by as much as the weighted hiss
+// rose over its level at 12 dB (so the hiss stays there), at most 20 dB. The tables:
+// the rise over CNR 15 dB, measured on this demodulator (white noise at the CNR in
+// 200 kHz, mono output, ITU-R 468), RF bandwidth 250 kHz (wide) and 180 kHz
+// (narrow). It started at 15 dB: a station received at 16 dB pumped.
+static const float softMuteStart = 12.0f;
 static const int nbSoftMutePoints = 10;
 static const float softMuteWide[nbSoftMutePoints][2] = { // CNR (dB), attenuation (dB)
     { 15.0f, 0.0f }, { 13.0f, 2.1f }, { 12.0f, 3.1f }, { 11.0f, 4.2f }, { 10.0f, 5.6f },
@@ -79,7 +82,8 @@ static const float softMuteNarrow[nbSoftMutePoints][2] = {
     { 9.0f, 6.3f }, { 8.0f, 8.2f }, { 7.0f, 10.8f }, { 6.0f, 14.5f }, { 5.0f, 18.9f }
 };
 
-static float softMuteDB(float cnr, bool wide)
+// the hiss rise over CNR 15 dB at cnr, from the table
+static float hissRiseDB(float cnr, bool wide)
 {
     const float (*t)[2] = wide ? softMuteWide : softMuteNarrow;
     const int last = nbSoftMutePoints - 1;
@@ -101,7 +105,16 @@ static float softMuteDB(float cnr, bool wide)
         }
     }
 
-    return std::min(db, 20.0f);
+    return db;
+}
+
+static float softMuteDB(float cnr, bool wide)
+{
+    if (cnr >= softMuteStart) {
+        return 0.0f;
+    }
+
+    return std::min(hissRiseDB(cnr, wide) - hissRiseDB(softMuteStart, wide), 20.0f);
 }
 
 // An effective CNR following the estimate: toward a worse one with the attack time
@@ -144,7 +157,7 @@ void BFMDemodSink::updateBlendControls()
     if (m_settings.m_softMute && m_cnr.valid())
     {
         // above the start it does nothing: no need to follow higher
-        m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f), 15.0f);
+        m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f), softMuteStart);
         m_muteTarget = std::pow(10.0f, -softMuteDB(m_muteCNR, m_settings.m_rfBandwidth >= 220000) / 20.0f);
     }
     else
@@ -218,7 +231,7 @@ BFMDemodSink::BFMDemodSink() :
 	m_hiBlendCNR(m_blendCNRMono),
 	m_blendLo(0.0),
 	m_blendHi(0.0),
-	m_muteCNR(15.0),
+	m_muteCNR(softMuteStart),
 	m_muteTarget(1.0),
 	m_muteGain(1.0),
 	m_blendDelayPtr(0),
