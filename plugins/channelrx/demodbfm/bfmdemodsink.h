@@ -20,6 +20,8 @@
 #define INCLUDE_BFMDEMODSINK_H
 
 #include <vector>
+#include <algorithm>
+#include <cmath>
 
 #include <QVector>
 
@@ -162,6 +164,12 @@ private:
 	Real m_fmExcursion;
 	static const int default_excursion;
 	static const Real m_audioGain;
+
+	//! The audio sample: volume, saturated, to the nearest int16 code
+	qint16 audioSample(Real x) const
+	{
+		return (qint16) std::lrint(std::clamp(x * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f));
+	}
 
 	PhaseDiscriminators m_phaseDiscri;
 

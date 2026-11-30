@@ -87,8 +87,8 @@ BFMDemodSink::BFMDemodSink() :
 
     m_rfFilter = new fftfilt(-50000.0 / 384000.0, 50000.0 / 384000.0, filtFftLen);
 
-	m_deemphasisFilterX.configure(m_settings.getDeEmphasisTimeConstant() * m_audioSampleRate);
-	m_deemphasisFilterY.configure(m_settings.getDeEmphasisTimeConstant() * m_audioSampleRate);
+	m_deemphasisFilterX.configure(m_settings.getDeEmphasisTimeConstant() * m_channelSampleRate);
+	m_deemphasisFilterY.configure(m_settings.getDeEmphasisTimeConstant() * m_channelSampleRate);
  	m_phaseDiscri.setFMScaling(384000/m_fmExcursion);
 
 	m_audioBuffer.resize(1<<14);
@@ -196,30 +196,30 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 				// The multiplex carries M = (L+R)/2 and S = (L-R)/2 on the 38 kHz subcarrier
 				// (ITU-R BS.450). The product with the unit 38 kHz reference gives S/2, so the
-				// matrix L = M + S, R = M - S needs it times 2.
-				if (m_settings.m_lsbStereo)
-				{
-					Complex s(demod * 2.0 * m_pilotPLLSamples[1], demod * 2.0 * m_pilotPLLSamples[2]);
+				// matrix L = M + S, R = M - S needs it times 2. LSB: the sum of the in-phase
+				// and quadrature products (as their sum after decimation before).
+				Real diff = m_settings.m_lsbStereo ?
+					demod * 2.0 * (m_pilotPLLSamples[1] + m_pilotPLLSamples[2]) :
+					demod * 2.0 * m_pilotPLLSamples[1];
+				// De-emphasis on the difference at the channel rate (as on the sum)
+				Real diffDeemph;
+				m_deemphasisFilterY.process(diff, diffDeemph);
+				Complex s(diffDeemph, 0);
 
-					if (m_interpolatorStereo.decimate(&m_interpolatorStereoDistanceRemain, s, &cs))
-					{
-						sampleStereo = cs.real() + cs.imag();
-						m_interpolatorStereoDistanceRemain += m_interpolatorStereoDistance;
-					}
-				}
-				else
+				if (m_interpolatorStereo.decimate(&m_interpolatorStereoDistanceRemain, s, &cs))
 				{
-					Complex s(demod * 2.0 * m_pilotPLLSamples[1], 0);
-
-					if (m_interpolatorStereo.decimate(&m_interpolatorStereoDistanceRemain, s, &cs))
-					{
-						sampleStereo = cs.real();
-						m_interpolatorStereoDistanceRemain += m_interpolatorStereoDistance;
-					}
+					sampleStereo = cs.real();
+					m_interpolatorStereoDistanceRemain += m_interpolatorStereoDistance;
 				}
 			}
 
-			Complex e(demod, 0);
+			// De-emphasis on the sum at the channel rate, before the audio filter: the RC
+			// filter at 48 kHz was 1.4 dB too high at 15 kHz, at the channel rate < 0.05 dB.
+			// Pre-emphasis is applied on L and R before multiplexing; being linear, it is
+			// the same on the sum and the difference.
+			Real demodDeemph;
+			m_deemphasisFilterX.process(demod, demodDeemph);
+			Complex e(demodDeemph, 0);
 
 			if (m_interpolator.decimate(&m_interpolatorDistanceRemain, e, &ci))
 			{
@@ -228,17 +228,12 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 				if (m_settings.m_audioStereo)
 				{
-					Real deemph_l, deemph_r; // Pre-emphasis is applied on each channel before multiplexing
-					m_deemphasisFilterX.process(ci.real() + sampleStereo, deemph_l);
-					m_deemphasisFilterY.process(ci.real() - sampleStereo, deemph_r);
-                    sample_l = (qint16) std::clamp(deemph_l * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f);
-                    sample_r = (qint16) std::clamp(deemph_r * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f);
+                    sample_l = audioSample(ci.real() + sampleStereo);
+                    sample_r = audioSample(ci.real() - sampleStereo);
 				}
 				else
 				{
-					Real deemph;
-					m_deemphasisFilterX.process(ci.real(), deemph);
-					qint16 sample = (qint16) std::clamp(deemph * m_audioGain * m_settings.m_volume, -32767.0f, 32767.0f);
+					qint16 sample = audioSample(ci.real());
                     sample_l = sample;
                     sample_r = sample;
 				}
@@ -315,8 +310,6 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
     m_interpolatorStereoDistanceRemain = (Real) m_channelSampleRate / sampleRate;
     m_interpolatorStereoDistance =  (Real) m_channelSampleRate / (Real) sampleRate;
 
-    m_deemphasisFilterX.configure(m_settings.getDeEmphasisTimeConstant() * sampleRate);
-    m_deemphasisFilterY.configure(m_settings.getDeEmphasisTimeConstant() * sampleRate);
 
     m_audioSampleRate = sampleRate;
 
@@ -350,6 +343,9 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
     if ((channelSampleRate != m_channelSampleRate) || force)
     {
         m_pilotPLL.configure(19000.0/channelSampleRate, 50.0/channelSampleRate, 0.01);
+
+        m_deemphasisFilterX.configure(m_settings.getDeEmphasisTimeConstant() * channelSampleRate);
+        m_deemphasisFilterY.configure(m_settings.getDeEmphasisTimeConstant() * channelSampleRate);
 
         createAudioFilter(m_interpolator, channelSampleRate, m_audioSampleRate, m_settings.m_afBandwidth);
         m_interpolatorDistanceRemain = (Real) channelSampleRate / m_audioSampleRate;
@@ -385,8 +381,8 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
 
     if ((settingsKeys.contains("deEmphasis") && (settings.getDeEmphasisTimeConstant() != m_settings.getDeEmphasisTimeConstant())) || force)
     {
-        m_deemphasisFilterX.configure(settings.getDeEmphasisTimeConstant() * m_audioSampleRate);
-        m_deemphasisFilterY.configure(settings.getDeEmphasisTimeConstant() * m_audioSampleRate);
+        m_deemphasisFilterX.configure(settings.getDeEmphasisTimeConstant() * m_channelSampleRate);
+        m_deemphasisFilterY.configure(settings.getDeEmphasisTimeConstant() * m_channelSampleRate);
     }
 
     if ((settingsKeys.contains("afBandwidth") && (settings.m_afBandwidth != m_settings.m_afBandwidth)) || force)
