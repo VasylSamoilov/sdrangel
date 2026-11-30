@@ -34,7 +34,8 @@ public:
 	~RDSDemod();
 
 	void setSampleRate(int srate);
-	bool process(Real rdsSample, bool &bit);
+	//! rdsSample: the multiplex mixed down from 57 kHz (I and Q) at 250 kHz
+	bool process(const Complex& rdsSample, bool &bit);
 
 	struct{
 		Real acc;
@@ -74,6 +75,13 @@ private:
 	Real m_xw[1+1];
 	Real m_yw[1+1];
 	Real m_prev;
+	// subcarrier phase: the RDS signal is BPSK-like (suppressed carrier), its square
+	// carries twice the phase; averaged, its square root (the one nearest the last)
+	// turns I/Q onto the signal's axis
+	Real m_sqRe;
+	Real m_sqIm;
+	Real m_rotRe;
+	Real m_rotIm;
 
 	int m_srate;
 

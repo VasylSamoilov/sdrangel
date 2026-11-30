@@ -168,6 +168,18 @@ Real BFMDemodSink::softMuteGain()
     return m_muteGain;
 }
 
+void BFMDemodSink::processRDS(const Complex& sample)
+{
+    bool bit;
+
+    if (m_rdsDemod.process(sample, bit))
+    {
+        if (m_rdsDecoder.frameSync(bit)) {
+            m_rdsParser.parseGroup(m_rdsDecoder.getGroup());
+        }
+    }
+}
+
 void BFMDemodSink::initBlend()
 {
     m_hiBlendFilter.create(m_hiBlendTaps, m_audioSampleRate, 3000.0);
@@ -200,7 +212,9 @@ BFMDemodSink::BFMDemodSink() :
 	m_muteGain(1.0),
 	m_blendDelayPtr(0),
 	m_controlPeriod(48),
-	m_controlCount(0)
+	m_controlCount(0),
+	m_rds57Phase(0.0),
+	m_rds57Step(2.0 * M_PI * 57000.0 / 48000.0)
 {
     m_magsq = 0.0f;
     m_magsqSum = 0.0f;
@@ -308,20 +322,32 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 			if (m_settings.m_rdsActive)
 			{
-				//Complex r(demod * 2.0 * std::cos(3.0 * m_pilotPLLSamples[3]), 0.0);
-				Complex r(demod * 2.0 * std::cos(3.0 * m_pilotPLLSamples[3]), 0.0);
+				// The 57 kHz subcarrier is locked to the pilot's third harmonic in phase or in
+				// quadrature (EN 50067 1.2): mixed down to I and Q, RDSDemod recovers its phase.
+				// (Only the cosine product before: an in-phase subcarrier gave nothing.)
+				// Without pilot lock (a mono station with RDS) the PLL runs to the edge of its
+				// range (+-50 Hz: +-150 Hz at 57 kHz); a fixed 57 kHz is then within the
+				// receiver's clock error of the subcarrier, which the phase recovery follows.
+				m_rds57Phase += m_rds57Step;
 
-				if (m_interpolatorRDS.decimate(&m_interpolatorRDSDistanceRemain, r, &cr))
+				if (m_rds57Phase > 2.0 * M_PI) {
+					m_rds57Phase -= 2.0 * M_PI;
+				}
+
+				Real phi3 = m_pilotPLL.locked() ? 3.0 * m_pilotPLLSamples[3] : m_rds57Phase;
+				Complex r(demod * 2.0 * std::cos(phi3), demod * 2.0 * std::sin(phi3));
+
+				if (m_interpolatorRDSDistance < 1.0f) // channel rate below 250 kHz: interpolate
 				{
-					bool bit;
-
-					if (m_rdsDemod.process(cr.real(), bit))
+					while (!m_interpolatorRDS.interpolate(&m_interpolatorRDSDistanceRemain, r, &cr))
 					{
-						if (m_rdsDecoder.frameSync(bit)) {
-						    m_rdsParser.parseGroup(m_rdsDecoder.getGroup());
-						}
+						processRDS(cr);
+						m_interpolatorRDSDistanceRemain += m_interpolatorRDSDistance;
 					}
-
+				}
+				else if (m_interpolatorRDS.decimate(&m_interpolatorRDSDistanceRemain, r, &cr))
+				{
+					processRDS(cr);
 					m_interpolatorRDSDistanceRemain += m_interpolatorRDSDistance;
 				}
 			}
@@ -512,6 +538,7 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
 
         m_deemphasisFilterX.configure(m_settings.getDeEmphasisTimeConstant() * channelSampleRate);
         m_deemphasisFilterY.configure(m_settings.getDeEmphasisTimeConstant() * channelSampleRate);
+        m_rds57Step = 2.0 * M_PI * 57000.0 / channelSampleRate;
 
         createAudioFilter(m_interpolator, channelSampleRate, m_audioSampleRate, m_settings.m_afBandwidth);
         m_interpolatorDistanceRemain = (Real) channelSampleRate / m_audioSampleRate;

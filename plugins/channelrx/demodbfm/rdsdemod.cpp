@@ -51,6 +51,10 @@ RDSDemod::RDSDemod()
 	memset(m_parms.tot_errs, 0, sizeof(m_parms.tot_errs));
 	m_parms.dbit = 0;
 	m_prev = 0.0f;
+	m_sqRe = 0.0f;
+	m_sqIm = 0.0f;
+	m_rotRe = 1.0f;
+	m_rotIm = 0.0f;
 	memset(m_xv, 0, 6*sizeof(Real));
 	memset(m_yv, 0, 6*sizeof(Real));
     memset(m_xw, 0, 2*sizeof(Real));
@@ -70,15 +74,37 @@ void RDSDemod::setSampleRate(int srate) /// FIXME: fix rate for now
     (void) srate;
 }
 
-bool RDSDemod::process(Real demod, bool& bit)
+bool RDSDemod::process(const Complex& rdsSample, bool& bit)
 {
 	bool ret = false;
 
 	//m_udpDebug.write(m_parms.lo_clock * m_parms.subcarr_bb[0]); // UDP debug
 
-	// Subcarrier downmix & phase recovery
+	// Subcarrier phase recovery: the square of the (I, Q) signal removes the data
+	// (biphase symbols of either sign), averaged over 20 ms its angle is twice the
+	// subcarrier's; of the two square roots the one nearest the last is taken, so the
+	// axis never jumps by 180 degrees (the differential coding would not care about a
+	// steady inversion, a jump costs a bit)
+	Real i = filter_lp_2400_iq(rdsSample.real(), 0);
+	Real q = filter_lp_2400_iq(rdsSample.imag(), 1);
+	const Real a = 1.0f / (0.02f * m_srate);
+	m_sqRe += a * ((i * i - q * q) - m_sqRe);
+	m_sqIm += a * ((2.0f * i * q) - m_sqIm);
+	Real half = 0.5f * std::atan2(m_sqIm, m_sqRe);
+	Real rotRe = std::cos(half);
+	Real rotIm = std::sin(half);
 
-	m_parms.subcarr_bb[0] = filter_lp_2400_iq(demod, 0);
+	if (rotRe * m_rotRe + rotIm * m_rotIm < 0.0f)
+	{
+		rotRe = -rotRe;
+		rotIm = -rotIm;
+	}
+
+	m_rotRe = rotRe;
+	m_rotIm = rotIm;
+	Real demod = i * m_rotRe + q * m_rotIm;
+
+	m_parms.subcarr_bb[0] = demod;
 
 	// 1187.5 Hz clock
 

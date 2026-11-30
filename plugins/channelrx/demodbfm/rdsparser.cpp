@@ -463,20 +463,21 @@ void RDSParser::decode_type0(unsigned int *group, bool B)
 		std::memcpy(m_g0_program_service_name_complete, m_g0_program_service_name, sizeof(m_g0_program_service_name_complete));
 	}
 
-	/* see page 41, table 9 of the standard */
+	/* DI bits: segment 0 carries d3, ..., segment 3 carries d0 (EN 50067 3.2.1 note 5);
+	 * d0 1 = stereo, d1 1 = artificial head, d2 1 = compressed, d3 1 = dynamic PTY (table 9) */
 	switch (segment_address)
 	{
 		case 0:
-			m_g0_mono_stereo = decoder_control_bit;
+			m_g0_static_pty = decoder_control_bit; // d3 (1: dynamic PTY)
 			break;
 		case 1:
-			m_g0_artificial_head = decoder_control_bit;
+			m_g0_compressed = decoder_control_bit; // d2
 			break;
 		case 2:
-			m_g0_compressed = decoder_control_bit;
+			m_g0_artificial_head = decoder_control_bit; // d1
 			break;
 		case 3:
-			m_g0_static_pty = decoder_control_bit;
+			m_g0_mono_stereo = decoder_control_bit; // d0 (1: stereo)
 			break;
 		default:
 			break;
@@ -588,7 +589,7 @@ double RDSParser::decode_af(unsigned int af_code)
 		alt_frequency = 153.0 + (af_code - 1) * 9;        // LF (153-279kHz)
 	}
 	else if ((af_code > 15) && (af_code < 136) && !vhf_or_lfmf) {
-		alt_frequency = 531.0 + (af_code - 16) * 9 + 531; // MF (531-1602kHz)
+		alt_frequency = 531.0 + (af_code - 16) * 9;       // MF (531-1602kHz, EN 50067 table 11: code 16 = 531 kHz)
 	}
 
 	return alt_frequency;

@@ -35,7 +35,7 @@ RDSDecoder::RDSDecoder()
 	m_blockBitCounter      = 0;
 	m_blockNumber          = 0;
 	m_groupAssemblyStarted = false;
-	m_sync                 = SYNC;
+	m_sync                 = NO_SYNC; // was SYNC at block 0: the first group came after 1.2 s of lost sync
 	m_groupGoodBlocksCounter = 0;
 	m_wrongBlocksCounter   = 0;
 	m_goodBlock            = false;
@@ -222,7 +222,8 @@ void RDSDecoder::enter_sync(unsigned int sync_block_number)
 	m_wrongBlocksCounter   = 0;
 	m_blocksCounter        = 0;
 	m_blockBitCounter      = 0;
-	m_blockNumber          = (sync_block_number + 1) % 4;
+	// sync_block_number is the offset index (0 A, 1 B, 2 C, 3 D, 4 C'); C' is block 2
+	m_blockNumber          = (offset_pos[sync_block_number] + 1) % 4;
 	m_groupAssemblyStarted = false;
 	m_sync                 = SYNC;
 }

@@ -748,7 +748,7 @@ void BFMDemodGUI::rdsUpdate(bool force)
 		}
 
 		ui->g00MusicSpeech->setText(QString((m_bfmDemod->getRDSParser()->m_g0_music_speech ? "Music" : "Speech")));
-		ui->g00MonoStereo->setText(QString((m_bfmDemod->getRDSParser()->m_g0_mono_stereo ? "Mono" : "Stereo")));
+		ui->g00MonoStereo->setText(QString((m_bfmDemod->getRDSParser()->m_g0_mono_stereo ? "Stereo" : "Mono")));
 
 		if (m_bfmDemod->getRDSParser()->m_g0_af_updated)
 		{

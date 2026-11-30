@@ -570,7 +570,7 @@ void BFMDemod::webapiFormatRDSReport(SWGSDRangel::SWGRDSReport *report)
         // name, and the radio text ends with a carriage return
         report->setProgServiceName(new QString(QString(getRDSParser()->m_g0_program_service_name_complete).trimmed()));
         report->setMusicSpeech(new QString((getRDSParser()->m_g0_music_speech ? "Music" : "Speech")));
-        report->setMonoStereo(new QString((getRDSParser()->m_g0_mono_stereo ? "Mono" : "Stereo")));
+        report->setMonoStereo(new QString((getRDSParser()->m_g0_mono_stereo ? "Stereo" : "Mono")));
         report->setRadioText(new QString(QString(getRDSParser()->m_g2_radiotext).trimmed()));
         std::string time = str(boost::format("%4i-%02i-%02i %02i:%02i (%+.1fh)")\
             % (1900 + getRDSParser()->m_g4_year) % getRDSParser()->m_g4_month % getRDSParser()->m_g4_day % getRDSParser()->m_g4_hours % getRDSParser()->m_g4_minutes % getRDSParser()->m_g4_local_time_offset);

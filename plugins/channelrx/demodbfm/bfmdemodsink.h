@@ -194,6 +194,9 @@ private:
 	int m_controlCount;
 
 	void initBlend();
+	void processRDS(const Complex& sample);
+	double m_rds57Phase; //!< a fixed 57 kHz for RDS without pilot lock
+	double m_rds57Step;
 	void updateBlendControls();
 	void processBlend(Real& sum, Real& diff);
 	Real softMuteGain();
