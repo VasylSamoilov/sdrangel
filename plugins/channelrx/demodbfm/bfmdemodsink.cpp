@@ -39,6 +39,20 @@ const int  BFMDemodSink::default_excursion = 750000;
 // volume 2.0 is -6 dBFS (16384), headroom for over-modulating stations
 const Real BFMDemodSink::m_audioGain = 16384.0f / (0.2f * 2.0f);
 
+// The audio band filter of the sum and the difference, as they are decimated to the
+// audio rate: linear phase, flat to the AF bandwidth, 80 dB down 3.5 kHz above it
+// (15 kHz: from 18.5 kHz, before the 19 kHz pilot) and below half the audio rate.
+// Decimating the difference with a weaker filter folded its 38 kHz products into
+// the audio (stereo THD+N -41 dB). 128 phases: the interpolator takes the nearest
+// phase; with 16 a rate that is no multiple of the audio rate (256 kHz) had THD+N
+// -37 dB at 14 kHz, with 128 -53 dB.
+static void createAudioFilter(Interpolator& filter, int channelSampleRate, int audioSampleRate, Real afBandwidth)
+{
+    double stop = std::min(afBandwidth + 3500.0, 0.5 * audioSampleRate);
+    double pass = std::min((double) afBandwidth, stop - 1000.0);
+    filter.createKaiser(128, channelSampleRate, pass, stop, 80.0);
+}
+
 BFMDemodSink::BFMDemodSink() :
     m_channel(nullptr),
     m_channelSampleRate(48000),
@@ -293,11 +307,11 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
 
     qDebug("BFMDemodSink::applyAudioSampleRate: %u", sampleRate);
 
-    m_interpolator.create(16, m_channelSampleRate, m_settings.m_afBandwidth);
+    createAudioFilter(m_interpolator, m_channelSampleRate, sampleRate, m_settings.m_afBandwidth);
     m_interpolatorDistanceRemain = (Real) m_channelSampleRate / sampleRate;
     m_interpolatorDistance =  (Real) m_channelSampleRate / (Real) sampleRate;
 
-    m_interpolatorStereo.create(16, m_channelSampleRate, m_settings.m_afBandwidth);
+    createAudioFilter(m_interpolatorStereo, m_channelSampleRate, sampleRate, m_settings.m_afBandwidth);
     m_interpolatorStereoDistanceRemain = (Real) m_channelSampleRate / sampleRate;
     m_interpolatorStereoDistance =  (Real) m_channelSampleRate / (Real) sampleRate;
 
@@ -337,11 +351,11 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
     {
         m_pilotPLL.configure(19000.0/channelSampleRate, 50.0/channelSampleRate, 0.01);
 
-        m_interpolator.create(16, channelSampleRate, m_settings.m_afBandwidth);
+        createAudioFilter(m_interpolator, channelSampleRate, m_audioSampleRate, m_settings.m_afBandwidth);
         m_interpolatorDistanceRemain = (Real) channelSampleRate / m_audioSampleRate;
         m_interpolatorDistance =  (Real) channelSampleRate / (Real) m_audioSampleRate;
 
-        m_interpolatorStereo.create(16, channelSampleRate, m_settings.m_afBandwidth);
+        createAudioFilter(m_interpolatorStereo, channelSampleRate, m_audioSampleRate, m_settings.m_afBandwidth);
         m_interpolatorStereoDistanceRemain = (Real) channelSampleRate / m_audioSampleRate;
         m_interpolatorStereoDistance =  (Real) channelSampleRate / (Real) m_audioSampleRate;
 
@@ -377,11 +391,11 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
 
     if ((settingsKeys.contains("afBandwidth") && (settings.m_afBandwidth != m_settings.m_afBandwidth)) || force)
     {
-        m_interpolator.create(16, m_channelSampleRate, settings.m_afBandwidth);
+        createAudioFilter(m_interpolator, m_channelSampleRate, m_audioSampleRate, settings.m_afBandwidth);
         m_interpolatorDistanceRemain = (Real) m_channelSampleRate / m_audioSampleRate;
         m_interpolatorDistance =  (Real) m_channelSampleRate / (Real) m_audioSampleRate;
 
-        m_interpolatorStereo.create(16, m_channelSampleRate, settings.m_afBandwidth);
+        createAudioFilter(m_interpolatorStereo, m_channelSampleRate, m_audioSampleRate, settings.m_afBandwidth);
         m_interpolatorStereoDistanceRemain = (Real) m_channelSampleRate / m_audioSampleRate;
         m_interpolatorStereoDistance =  (Real) m_channelSampleRate / (Real) m_audioSampleRate;
 
