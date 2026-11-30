@@ -41,7 +41,9 @@ struct BFMDemodSettings
     bool m_audioMute;
     bool m_audioStereo;
     bool m_lsbStereo;
-    bool m_stereoBlend; //!< stereo blend and soft mute from the measured CNR (off: full stereo with pilot lock)
+    bool m_stereoBlend; //!< stereo blend from the measured CNR (off: full stereo with pilot lock)
+    bool m_highBlend;   //!< with the stereo blend: the difference above 3 kHz fades first (off: all of it together)
+    bool m_softMute;    //!< with the stereo blend: soft mute below CNR 15 dB
     bool m_showPilot;
     bool m_rdsActive;
     DeEmphasis m_deEmphasis;

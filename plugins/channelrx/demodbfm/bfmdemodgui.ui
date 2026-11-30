@@ -210,7 +210,7 @@
         <item>
          <widget class="ButtonSwitch" name="stereoBlend">
           <property name="toolTip">
-           <string>Stereo blend and soft mute from the measured carrier-to-noise ratio (off: full stereo with pilot lock, no soft mute)</string>
+           <string>Stereo blend from the measured carrier-to-noise ratio (off: full stereo with pilot lock). Right click: high blend, soft mute</string>
           </property>
           <property name="text">
            <string>BL</string>

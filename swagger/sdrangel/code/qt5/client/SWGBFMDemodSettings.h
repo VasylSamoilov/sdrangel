@@ -75,6 +75,12 @@ public:
     qint32 getStereoBlend();
     void setStereoBlend(qint32 stereo_blend);
 
+    qint32 getHighBlend();
+    void setHighBlend(qint32 high_blend);
+
+    qint32 getSoftMute();
+    void setSoftMute(qint32 soft_mute);
+
     qint32 getShowPilot();
     void setShowPilot(qint32 show_pilot);
 
@@ -150,6 +156,12 @@ private:
 
     qint32 stereo_blend;
     bool m_stereo_blend_isSet;
+
+    qint32 high_blend;
+    bool m_high_blend_isSet;
+
+    qint32 soft_mute;
+    bool m_soft_mute_isSet;
 
     qint32 show_pilot;
     bool m_show_pilot_isSet;

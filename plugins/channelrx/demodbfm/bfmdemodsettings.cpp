@@ -50,6 +50,8 @@ void BFMDemodSettings::resetToDefaults()
     m_audioStereo = false;
     m_lsbStereo = false;
     m_stereoBlend = true;
+    m_highBlend = true;
+    m_softMute = true;
     m_showPilot = false;
     m_rdsActive = false;
     m_deEmphasis = DeEmphasis50us;
@@ -107,6 +109,8 @@ QByteArray BFMDemodSettings::serialize() const
     s.writeBool(25, m_audioMute);
     s.writeS32(26, m_deEmphasis);
     s.writeBool(27, m_stereoBlend);
+    s.writeBool(28, m_highBlend);
+    s.writeBool(29, m_softMute);
 
     return s.final();
 }
@@ -188,6 +192,8 @@ bool BFMDemodSettings::deserialize(const QByteArray& data)
         d.readS32(26, &tmp, DeEmphasis50us);
         m_deEmphasis = static_cast<DeEmphasis>(tmp);
         d.readBool(27, &m_stereoBlend, true);
+        d.readBool(28, &m_highBlend, true);
+        d.readBool(29, &m_softMute, true);
 
         return true;
     }
@@ -226,6 +232,12 @@ void BFMDemodSettings::applySettings(const QStringList& settingsKeys, const BFMD
     }
     if (settingsKeys.contains("stereoBlend")) {
         m_stereoBlend = settings.m_stereoBlend;
+    }
+    if (settingsKeys.contains("highBlend")) {
+        m_highBlend = settings.m_highBlend;
+    }
+    if (settingsKeys.contains("softMute")) {
+        m_softMute = settings.m_softMute;
     }
     if (settingsKeys.contains("showPilot")) {
         m_showPilot = settings.m_showPilot;
@@ -301,6 +313,12 @@ QString BFMDemodSettings::getDebugString(const QStringList& settingsKeys, bool f
     }
     if (settingsKeys.contains("stereoBlend") || force) {
         ostr << " m_stereoBlend: " << m_stereoBlend;
+    }
+    if (settingsKeys.contains("highBlend") || force) {
+        ostr << " m_highBlend: " << m_highBlend;
+    }
+    if (settingsKeys.contains("softMute") || force) {
+        ostr << " m_softMute: " << m_softMute;
     }
     if (settingsKeys.contains("showPilot") || force) {
         ostr << " m_showPilot: " << m_showPilot;

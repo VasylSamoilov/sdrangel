@@ -123,7 +123,8 @@ void BFMDemodSink::updateBlendControls()
         m_hiBlendCNR = cnrControl(m_hiBlendCNR, cnr, dt, 0.5f, 2.0f);
         m_blendLo = std::clamp((m_blendCNR - m_blendCNRMono) / (m_blendCNRStereo - m_blendCNRMono), 0.0f, 1.0f);
         m_blendHi = std::clamp((m_hiBlendCNR - m_hiBlendCNRMono) / (m_blendCNRStereo - m_hiBlendCNRMono), 0.0f, 1.0f);
-        m_blendHi = std::min(m_blendHi, m_blendLo); // above 3 kHz never more stereo than below
+        // above 3 kHz never more stereo than below; without high blend the same
+        m_blendHi = m_settings.m_highBlend ? std::min(m_blendHi, m_blendLo) : m_blendLo;
     }
     else
     {
@@ -131,7 +132,7 @@ void BFMDemodSink::updateBlendControls()
         m_blendCNR = m_hiBlendCNR = m_blendCNRMono; // from mono again
     }
 
-    if (m_cnr.valid())
+    if (m_settings.m_softMute && m_cnr.valid())
     {
         // above the start it does nothing: no need to follow higher
         m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f), 15.0f);
@@ -160,7 +161,7 @@ void BFMDemodSink::processBlend(Real& sum, Real& diff)
 
 Real BFMDemodSink::softMuteGain()
 {
-    if (!m_settings.m_stereoBlend) {
+    if (!m_settings.m_stereoBlend || !m_settings.m_softMute) {
         return 1.0f;
     }
 

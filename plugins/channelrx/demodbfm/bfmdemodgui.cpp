@@ -27,6 +27,7 @@
 #include "device/deviceuiset.h"
 #include <QDockWidget>
 #include <QMainWindow>
+#include <QMenu>
 #include <QDebug>
 #include "boost/format.hpp"
 #include <sstream>
@@ -229,7 +230,7 @@ void BFMDemodGUI::on_stereoBlend_toggled(bool blend)
     applySettings(QStringList({"stereoBlend"}));
 
     if (!blend) {
-        ui->stereoBlend->setToolTip("Stereo blend and soft mute from the measured carrier-to-noise ratio (off: full stereo with pilot lock, no soft mute)");
+        ui->stereoBlend->setToolTip("Stereo blend from the measured carrier-to-noise ratio (off: full stereo with pilot lock). Right click: high blend, soft mute");
     }
 }
 
@@ -433,6 +434,9 @@ BFMDemodGUI::BFMDemodGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Baseban
     CRightClickEnabler *audioMuteRightClickEnabler = new CRightClickEnabler(ui->audioStereo);
     connect(audioMuteRightClickEnabler, SIGNAL(rightClick(const QPoint &)), this, SLOT(audioSelect(const QPoint &)));
 
+    CRightClickEnabler *stereoBlendRightClickEnabler = new CRightClickEnabler(ui->stereoBlend);
+    connect(stereoBlendRightClickEnabler, SIGNAL(rightClick(const QPoint &)), this, SLOT(blendOptions(const QPoint &)));
+
     connect(this, SIGNAL(customContextMenuRequested(const QPoint &)), this, SLOT(onMenuDialogCalled(const QPoint &)));
     connect(getInputMessageQueue(), SIGNAL(messageEnqueued()), this, SLOT(handleInputMessages()));
 
@@ -567,6 +571,29 @@ void BFMDemodGUI::enterEvent(EnterEventType* event)
     ChannelGUI::enterEvent(event);
 }
 
+void BFMDemodGUI::blendOptions(const QPoint& p)
+{
+    QMenu menu(this);
+    QAction *highBlend = menu.addAction("High blend: the difference above 3 kHz fades first");
+    highBlend->setCheckable(true);
+    highBlend->setChecked(m_settings.m_highBlend);
+    QAction *softMute = menu.addAction("Soft mute below CNR 15 dB");
+    softMute->setCheckable(true);
+    softMute->setChecked(m_settings.m_softMute);
+    QAction *selected = menu.exec(p);
+
+    if (selected == highBlend)
+    {
+        m_settings.m_highBlend = highBlend->isChecked();
+        applySettings(QStringList({"highBlend"}));
+    }
+    else if (selected == softMute)
+    {
+        m_settings.m_softMute = softMute->isChecked();
+        applySettings(QStringList({"softMute"}));
+    }
+}
+
 void BFMDemodGUI::audioSelect(const QPoint& p)
 {
     qDebug("BFMDemodGUI::audioSelect");
@@ -641,7 +668,7 @@ void BFMDemodGUI::tick()
         if (m_settings.m_stereoBlend)
         {
             double cnr = m_bfmDemod->getCNR();
-            ui->stereoBlend->setToolTip(QString("Stereo blend and soft mute from the CNR\nCNR: %1\nStereo: %2 %, above 3 kHz %3 %\nSoft mute: %4 dB")
+            ui->stereoBlend->setToolTip(QString("Stereo blend from the CNR (right click: options)\nCNR: %1\nStereo: %2 %, above 3 kHz %3 %\nSoft mute: %4 dB")
                 .arg(cnr < 0 ? QString("-") : QString("%1 dB").arg(cnr, 0, 'f', 1))
                 .arg(m_bfmDemod->getStereoBlend() * 100.0, 0, 'f', 0)
                 .arg(m_bfmDemod->getHighBlend() * 100.0, 0, 'f', 0)

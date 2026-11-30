@@ -388,6 +388,12 @@ void BFMDemod::webapiUpdateChannelSettings(
     if (channelSettingsKeys.contains("stereoBlend")) {
         settings.m_stereoBlend = response.getBfmDemodSettings()->getStereoBlend() != 0;
     }
+    if (channelSettingsKeys.contains("highBlend")) {
+        settings.m_highBlend = response.getBfmDemodSettings()->getHighBlend() != 0;
+    }
+    if (channelSettingsKeys.contains("softMute")) {
+        settings.m_softMute = response.getBfmDemodSettings()->getSoftMute() != 0;
+    }
     if (channelSettingsKeys.contains("showPilot")) {
         settings.m_showPilot = response.getBfmDemodSettings()->getShowPilot() != 0;
     }
@@ -455,6 +461,8 @@ void BFMDemod::webapiFormatChannelSettings(SWGSDRangel::SWGChannelSettings& resp
     response.getBfmDemodSettings()->setAudioStereo(settings.m_audioStereo ? 1 : 0);
     response.getBfmDemodSettings()->setLsbStereo(settings.m_lsbStereo ? 1 : 0);
     response.getBfmDemodSettings()->setStereoBlend(settings.m_stereoBlend ? 1 : 0);
+    response.getBfmDemodSettings()->setHighBlend(settings.m_highBlend ? 1 : 0);
+    response.getBfmDemodSettings()->setSoftMute(settings.m_softMute ? 1 : 0);
     response.getBfmDemodSettings()->setShowPilot(settings.m_showPilot ? 1 : 0);
     response.getBfmDemodSettings()->setRdsActive(settings.m_rdsActive ? 1 : 0);
     response.getBfmDemodSettings()->setRgbColor(settings.m_rgbColor);
@@ -687,6 +695,12 @@ void BFMDemod::webapiFormatChannelSettings(
     }
     if (channelSettingsKeys.contains("stereoBlend") || force) {
         swgBFMDemodSettings->setStereoBlend(settings.m_stereoBlend ? 1 : 0);
+    }
+    if (channelSettingsKeys.contains("highBlend") || force) {
+        swgBFMDemodSettings->setHighBlend(settings.m_highBlend ? 1 : 0);
+    }
+    if (channelSettingsKeys.contains("softMute") || force) {
+        swgBFMDemodSettings->setSoftMute(settings.m_softMute ? 1 : 0);
     }
     if (channelSettingsKeys.contains("showPilot") || force) {
         swgBFMDemodSettings->setShowPilot(settings.m_showPilot ? 1 : 0);

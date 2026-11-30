@@ -66,7 +66,7 @@ public:
 	//! the stereo blend above 3 kHz (high blend)
 	Real getHighBlend() const { return m_settings.m_stereoBlend ? m_blendHi * m_stereoMix : m_stereoMix; }
 	//! the soft mute's attenuation in dB (>= 0)
-	Real getSoftMuteDB() const { return m_settings.m_stereoBlend ? -20.0f * std::log10(std::max(m_muteGain, 1e-3f)) : 0.0f; }
+	Real getSoftMuteDB() const { return (m_settings.m_stereoBlend && m_settings.m_softMute) ? -20.0f * std::log10(std::max(m_muteGain, 1e-3f)) : 0.0f; }
 	Real getPilotLevel() const { return m_pilotPLL.get_pilot_level(); }
 
 	Real getDecoderQua() const { return m_rdsDecoder.m_qua; }

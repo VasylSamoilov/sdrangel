@@ -129,6 +129,7 @@ private slots:
     void onMenuDialogCalled(const QPoint& p);
     void handleInputMessages();
     void audioSelect(const QPoint &);
+    void blendOptions(const QPoint &);
 	void tick();
 };
 

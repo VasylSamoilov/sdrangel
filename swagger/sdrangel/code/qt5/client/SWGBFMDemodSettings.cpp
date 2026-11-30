@@ -48,6 +48,10 @@ SWGBFMDemodSettings::SWGBFMDemodSettings() {
     m_lsb_stereo_isSet = false;
     stereo_blend = 0;
     m_stereo_blend_isSet = false;
+    high_blend = 0;
+    m_high_blend_isSet = false;
+    soft_mute = 0;
+    m_soft_mute_isSet = false;
     show_pilot = 0;
     m_show_pilot_isSet = false;
     rds_active = 0;
@@ -104,6 +108,10 @@ SWGBFMDemodSettings::init() {
     m_lsb_stereo_isSet = false;
     stereo_blend = 0;
     m_stereo_blend_isSet = false;
+    high_blend = 0;
+    m_high_blend_isSet = false;
+    soft_mute = 0;
+    m_soft_mute_isSet = false;
     show_pilot = 0;
     m_show_pilot_isSet = false;
     rds_active = 0;
@@ -204,6 +212,10 @@ SWGBFMDemodSettings::fromJsonObject(QJsonObject &pJson) {
 
     ::SWGSDRangel::setValue(&stereo_blend, pJson["stereoBlend"], "qint32", "");
 
+    ::SWGSDRangel::setValue(&high_blend, pJson["highBlend"], "qint32", "");
+
+    ::SWGSDRangel::setValue(&soft_mute, pJson["softMute"], "qint32", "");
+
     ::SWGSDRangel::setValue(&show_pilot, pJson["showPilot"], "qint32", "");
     
     ::SWGSDRangel::setValue(&rds_active, pJson["rdsActive"], "qint32", "");
@@ -277,6 +289,12 @@ SWGBFMDemodSettings::asJsonObject() {
     }
     if(m_stereo_blend_isSet){
         obj->insert("stereoBlend", QJsonValue(stereo_blend));
+    }
+    if(m_high_blend_isSet){
+        obj->insert("highBlend", QJsonValue(high_blend));
+    }
+    if(m_soft_mute_isSet){
+        obj->insert("softMute", QJsonValue(soft_mute));
     }
     if(m_show_pilot_isSet){
         obj->insert("showPilot", QJsonValue(show_pilot));
@@ -422,6 +440,26 @@ void
 SWGBFMDemodSettings::setStereoBlend(qint32 stereo_blend) {
     this->stereo_blend = stereo_blend;
     this->m_stereo_blend_isSet = true;
+}
+
+qint32
+SWGBFMDemodSettings::getHighBlend() {
+    return high_blend;
+}
+void
+SWGBFMDemodSettings::setHighBlend(qint32 high_blend) {
+    this->high_blend = high_blend;
+    this->m_high_blend_isSet = true;
+}
+
+qint32
+SWGBFMDemodSettings::getSoftMute() {
+    return soft_mute;
+}
+void
+SWGBFMDemodSettings::setSoftMute(qint32 soft_mute) {
+    this->soft_mute = soft_mute;
+    this->m_soft_mute_isSet = true;
 }
 
 qint32
@@ -597,6 +635,12 @@ SWGBFMDemodSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_stereo_blend_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_high_blend_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_soft_mute_isSet){
             isObjectUpdated = true; break;
         }
         if(m_show_pilot_isSet){

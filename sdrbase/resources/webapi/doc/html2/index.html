@@ -4294,7 +4294,19 @@ margin-bottom: 20px;
     },
     "stereoBlend" : {
       "type" : "integer",
-      "description" : "Stereo blend and soft mute from the measured carrier-to-noise ratio (1 enabled, 0 full stereo with pilot lock, no soft mute).",
+      "description" : "Stereo blend from the measured carrier-to-noise ratio (1 enabled, 0 full stereo with pilot lock).",
+      "minimum" : 0,
+      "maximum" : 1
+    },
+    "highBlend" : {
+      "type" : "integer",
+      "description" : "With the stereo blend, the difference above 3 kHz fades first (1 enabled, 0 all of it together).",
+      "minimum" : 0,
+      "maximum" : 1
+    },
+    "softMute" : {
+      "type" : "integer",
+      "description" : "With the stereo blend, soft mute below a CNR of 15 dB (1 enabled, 0 disabled).",
       "minimum" : 0,
       "maximum" : 1
     },
