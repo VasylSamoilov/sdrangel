@@ -90,18 +90,22 @@ bool RDSDemod::process(const Complex& rdsSample, bool& bit)
 	const Real a = 1.0f / (0.02f * m_srate);
 	m_sqRe += a * ((i * i - q * q) - m_sqRe);
 	m_sqIm += a * ((2.0f * i * q) - m_sqIm);
-	Real half = 0.5f * std::atan2(m_sqIm, m_sqRe);
-	Real rotRe = std::cos(half);
-	Real rotIm = std::sin(half);
-
-	if (rotRe * m_rotRe + rotIm * m_rotIm < 0.0f)
+	if ((m_parms.numsamples & 63) == 0) // the average moves slowly: the angle every 64 samples (0.26 ms)
 	{
-		rotRe = -rotRe;
-		rotIm = -rotIm;
+		Real half = 0.5f * std::atan2(m_sqIm, m_sqRe);
+		Real rotRe = std::cos(half);
+		Real rotIm = std::sin(half);
+
+		if (rotRe * m_rotRe + rotIm * m_rotIm < 0.0f)
+		{
+			rotRe = -rotRe;
+			rotIm = -rotIm;
+		}
+
+		m_rotRe = rotRe;
+		m_rotIm = rotIm;
 	}
 
-	m_rotRe = rotRe;
-	m_rotIm = rotIm;
 	Real demod = i * m_rotRe + q * m_rotIm;
 
 	m_parms.subcarr_bb[0] = demod;

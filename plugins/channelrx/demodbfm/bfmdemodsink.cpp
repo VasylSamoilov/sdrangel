@@ -231,8 +231,6 @@ BFMDemodSink::BFMDemodSink() :
     m_interpolatorRDSDistance = 0.0f;
     m_interpolatorRDSDistanceRemain = 0.0f;
 
-    m_interpolatorStereoDistance = 0.0f;
-    m_interpolatorStereoDistanceRemain = 0.0f;
 
     m_spectrumSink = nullptr;
     m_m1Arg = 0;
@@ -261,7 +259,7 @@ BFMDemodSink::~BFMDemodSink()
 
 void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleVector::const_iterator& end)
 {
-	Complex ci, cs, cr;
+	Complex ci, cr;
 	fftfilt::cmplx *rf;
 	int rf_out;
 	double msq;
@@ -354,6 +352,7 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 			}
 
 			Real sampleStereo = 0.0f;
+			Real diffDeemph = 0.0f;
 
 			// Process stereo if stereo mode is selected
 
@@ -372,27 +371,23 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 					demod * m_diffGain * (m_pilotPLLSamples[1] + m_pilotPLLSamples[2]) :
 					demod * m_diffGain * m_pilotPLLSamples[1];
 				// De-emphasis on the difference at the channel rate (as on the sum)
-				Real diffDeemph;
 				m_deemphasisFilterY.process(diff, diffDeemph);
-				Complex s(diffDeemph, 0);
-
-				if (m_interpolatorStereo.decimate(&m_interpolatorStereoDistanceRemain, s, &cs))
-				{
-					sampleStereo = cs.real();
-					m_interpolatorStereoDistanceRemain += m_interpolatorStereoDistance;
-				}
 			}
 
 			// De-emphasis on the sum at the channel rate, before the audio filter: the RC
 			// filter at 48 kHz was 1.4 dB too high at 15 kHz, at the channel rate < 0.05 dB.
 			// Pre-emphasis is applied on L and R before multiplexing; being linear, it is
 			// the same on the sum and the difference.
+			// The sum (real part) and the difference (imaginary part) through one audio
+			// filter: its taps are real, so the two do not mix (two filters before, each
+			// with half of its work on a zero imaginary part)
 			Real demodDeemph;
 			m_deemphasisFilterX.process(demod, demodDeemph);
-			Complex e(demodDeemph, 0);
+			Complex e(demodDeemph, diffDeemph);
 
 			if (m_interpolator.decimate(&m_interpolatorDistanceRemain, e, &ci))
 			{
+				sampleStereo = ci.imag();
                 qint16 sample_l;
                 qint16 sample_r;
 
@@ -498,10 +493,6 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
     m_interpolatorDistanceRemain = (Real) m_channelSampleRate / sampleRate;
     m_interpolatorDistance =  (Real) m_channelSampleRate / (Real) sampleRate;
 
-    createAudioFilter(m_interpolatorStereo, m_channelSampleRate, sampleRate, m_settings.m_afBandwidth);
-    m_interpolatorStereoDistanceRemain = (Real) m_channelSampleRate / sampleRate;
-    m_interpolatorStereoDistance =  (Real) m_channelSampleRate / (Real) sampleRate;
-
 
     m_audioSampleRate = sampleRate;
     initBlend();
@@ -545,10 +536,6 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         m_interpolatorDistanceRemain = (Real) channelSampleRate / m_audioSampleRate;
         m_interpolatorDistance =  (Real) channelSampleRate / (Real) m_audioSampleRate;
 
-        createAudioFilter(m_interpolatorStereo, channelSampleRate, m_audioSampleRate, m_settings.m_afBandwidth);
-        m_interpolatorStereoDistanceRemain = (Real) channelSampleRate / m_audioSampleRate;
-        m_interpolatorStereoDistance =  (Real) channelSampleRate / (Real) m_audioSampleRate;
-
         m_interpolatorRDS.create(4, channelSampleRate, 600.0);
         m_interpolatorRDSDistanceRemain = (Real) channelSampleRate / 250000.0;
         m_interpolatorRDSDistance =  (Real) channelSampleRate / 250000.0;
@@ -591,10 +578,6 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
         createAudioFilter(m_interpolator, m_channelSampleRate, m_audioSampleRate, settings.m_afBandwidth);
         m_interpolatorDistanceRemain = (Real) m_channelSampleRate / m_audioSampleRate;
         m_interpolatorDistance =  (Real) m_channelSampleRate / (Real) m_audioSampleRate;
-
-        createAudioFilter(m_interpolatorStereo, m_channelSampleRate, m_audioSampleRate, settings.m_afBandwidth);
-        m_interpolatorStereoDistanceRemain = (Real) m_channelSampleRate / m_audioSampleRate;
-        m_interpolatorStereoDistance =  (Real) m_channelSampleRate / (Real) m_audioSampleRate;
 
         m_interpolatorRDS.create(4, m_channelSampleRate, 600.0);
         m_interpolatorRDSDistanceRemain = (Real) m_channelSampleRate / 250000.0;
