@@ -36,8 +36,11 @@ protected:
 	unsigned int calc_syndrome(unsigned long message, unsigned char mlen);
 	void enter_sync(unsigned int sync_block_number);
 	void enter_no_sync();
+	bool correctBlock(unsigned int& dataword, unsigned int checkword, unsigned int offsetIndex);
 
 private:
+	static const int m_maxBurst = 2;   //!< error correction: bursts of up to this span (bits)
+	unsigned int   m_burstTable[1024]; //!< error syndrome -> 26-bit error pattern (0: none)
 	unsigned long m_reg;
 	enum { NO_SYNC, SYNC } m_sync;
 	bool m_presync;
