@@ -163,6 +163,7 @@ private:
 
 	Real m_fmExcursion;
 	Real m_diffGain; //!< the difference's gain: 2 (matrix) over the discriminator's response at 38 kHz
+	Real m_stereoMix; //!< how much of the difference goes to the output (0 mono .. 1 stereo)
 	static const int default_excursion;
 	static const Real m_audioGain;
 
