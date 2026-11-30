@@ -63,7 +63,8 @@ BFMDemodSink::BFMDemodSink() :
     m_pilotPLL(19000/384000, 50/384000, 0.01),
     m_deemphasisFilterX(m_settings.getDeEmphasisTimeConstant() * 48000),
     m_deemphasisFilterY(m_settings.getDeEmphasisTimeConstant() * 48000),
-	m_fmExcursion(default_excursion)
+	m_fmExcursion(default_excursion),
+	m_diffGain(2.0)
 {
     m_magsq = 0.0f;
     m_magsqSum = 0.0f;
@@ -198,9 +199,10 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 				// (ITU-R BS.450). The product with the unit 38 kHz reference gives S/2, so the
 				// matrix L = M + S, R = M - S needs it times 2. LSB: the sum of the in-phase
 				// and quadrature products (as their sum after decimation before).
+				// m_diffGain also undoes the discriminator's response at 38 kHz.
 				Real diff = m_settings.m_lsbStereo ?
-					demod * 2.0 * (m_pilotPLLSamples[1] + m_pilotPLLSamples[2]) :
-					demod * 2.0 * m_pilotPLLSamples[1];
+					demod * m_diffGain * (m_pilotPLLSamples[1] + m_pilotPLLSamples[2]) :
+					demod * m_diffGain * m_pilotPLLSamples[1];
 				// De-emphasis on the difference at the channel rate (as on the sum)
 				Real diffDeemph;
 				m_deemphasisFilterY.process(diff, diffDeemph);
@@ -363,6 +365,12 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         Real hiCut  = (m_settings.m_rfBandwidth / 2.0) / channelSampleRate;
         m_rfFilter->create_filter(lowCut, hiCut);
         m_phaseDiscri.setFMScaling(channelSampleRate / m_fmExcursion);
+        // The discriminator measures the phase step over one sample: a one-sample
+        // average of the frequency, response sinc(f / rate). The difference rides on
+        // 38 kHz (300 kHz: 0.974), the sum near 0 Hz (1.0); not compensated it limited
+        // the separation to 37.6 dB.
+        double x = M_PI * 38000.0 / channelSampleRate;
+        m_diffGain = 2.0 * x / std::sin(x);
     }
 
     m_channelSampleRate = channelSampleRate;

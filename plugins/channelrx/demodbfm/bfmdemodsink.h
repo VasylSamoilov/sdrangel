@@ -162,6 +162,7 @@ private:
 	LowPassFilterRC m_deemphasisFilterY;
 
 	Real m_fmExcursion;
+	Real m_diffGain; //!< the difference's gain: 2 (matrix) over the discriminator's response at 38 kHz
 	static const int default_excursion;
 	static const Real m_audioGain;
 
