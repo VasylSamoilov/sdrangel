@@ -26,6 +26,7 @@
 const double BFMCNR::m_k = -155.25;
 
 BFMCNR::BFMCNR() :
+    m_bands(),
     m_nbBands(0),
     m_powA(0.0),
     m_count(0),
