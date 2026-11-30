@@ -725,6 +725,13 @@ void BFMDemodGUI::rdsUpdate(bool force)
 		return;
 	}
 
+	if (m_bfmDemod->getRDSParser()->m_stationChanged) // another station: as the Clear button
+	{
+		m_bfmDemod->getRDSParser()->m_stationChanged = false;
+		on_clearData_clicked(false);
+		return; // on_clearData_clicked updates
+	}
+
 	// Quality metrics
 	ui->demodQText->setText(QString("%1 %").arg(m_bfmDemod->getDemodQua(), 0, 'f', 0));
 	ui->decoderQText->setText(QString("%1 %").arg(m_bfmDemod->getDecoderQua(), 0, 'f', 0));

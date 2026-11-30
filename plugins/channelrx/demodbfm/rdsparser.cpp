@@ -203,6 +203,7 @@ RDSParser::RDSParser():
     m_piNew(0),
     m_piNewCount(0)
 {
+	m_stationChanged = false;
 	clearAllFields();
 }
 
@@ -354,7 +355,7 @@ void RDSParser::parseGroup(unsigned int *group)
 			<< " type: " << group_type << (ab ? 'B' :'A')
 			<< " (" << rds_group_acronyms[group_type].c_str() << ")";*/
 
-	// another station (PI changed in 2 consecutive groups): clear the previous station's data
+	// another station (PI changed in 2 consecutive groups): flag for the GUI to clear
 	if (group[0] != m_piConfirmed)
 	{
 		m_piNewCount = (group[0] == m_piNew) ? m_piNewCount + 1 : 1;
@@ -363,7 +364,7 @@ void RDSParser::parseGroup(unsigned int *group)
 		if (m_piNewCount >= 2)
 		{
 			if (m_piConfirmed != 0) {
-				clearAllFields();
+				m_stationChanged = true;
 			}
 
 			m_piConfirmed = group[0];

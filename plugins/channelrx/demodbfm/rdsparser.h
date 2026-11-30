@@ -64,6 +64,7 @@ public:
 	bool           m_g0_artificial_head;
 	bool           m_g0_compressed;
 	bool           m_g0_static_pty;
+	bool           m_stationChanged; //!< PI changed: previous station's data to be cleared
 	std::set<double> m_g0_alt_freq;
 	bool           m_g0_af_lfmf_next; //!< AF code 250: the next code is LF/MF
 

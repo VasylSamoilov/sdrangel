@@ -122,7 +122,7 @@ The tooltip shows the corrected and bad blocks and the bit error rate (corrected
 
 <h3>C.3: Decoder quality</h3>
 
-Good (error free or corrected) blocks in the last 50 blocks (0-100%)
+Error-free blocks in the last 50 blocks (0-100%)
 
 <h3>C.4: Sample symbol power</h3>
 
