@@ -53,6 +53,131 @@ static void createAudioFilter(Interpolator& filter, int channelSampleRate, int a
     filter.createKaiser(128, channelSampleRate, pass, stop, 80.0);
 }
 
+// Stereo blend from the measured CNR (BFMCNR). The weighted hiss (ITU-R 468) of
+// full stereo is 19.7 dB over mono at any CNR. Full stereo from 42 dB, mono at
+// 35 dB and below, linear in between (the whole difference); high blend: the
+// difference above 3 kHz, where most of the stereo hiss is, goes faster (gone at
+// 38.5 dB). The thresholds and the timing (first order, attack toward a worse CNR,
+// release toward a better one: blend 1 s / 4 s, high blend 0.5 s / 2 s, soft mute
+// 0.12 s / 0.5 s, the defaults of the NXP TEF668X tuner) as in osmocom-analog's
+// osmoradio, whose hiss over CNR this chain reproduces.
+const Real BFMDemodSink::m_blendCNRStereo = 42.0f;
+const Real BFMDemodSink::m_blendCNRMono = 35.0f;
+const Real BFMDemodSink::m_hiBlendCNRMono = 38.5f;
+
+// Soft mute: below CNR 15 dB the audio goes down by as much as the weighted hiss
+// rose over its level at 15 dB (so the hiss stays there), at most 20 dB. Measured
+// on this demodulator (white noise at the CNR in 200 kHz, mono output, ITU-R 468):
+// RF bandwidth 250 kHz (wide) and 180 kHz (narrow).
+static const int nbSoftMutePoints = 10;
+static const float softMuteWide[nbSoftMutePoints][2] = { // CNR (dB), attenuation (dB)
+    { 15.0f, 0.0f }, { 13.0f, 2.1f }, { 12.0f, 3.1f }, { 11.0f, 4.2f }, { 10.0f, 5.6f },
+    { 9.0f, 7.7f }, { 8.0f, 11.1f }, { 7.0f, 14.5f }, { 6.0f, 18.8f }, { 5.0f, 22.9f }
+};
+static const float softMuteNarrow[nbSoftMutePoints][2] = {
+    { 15.0f, 0.0f }, { 13.0f, 2.0f }, { 12.0f, 3.0f }, { 11.0f, 4.1f }, { 10.0f, 5.1f },
+    { 9.0f, 6.3f }, { 8.0f, 8.2f }, { 7.0f, 10.8f }, { 6.0f, 14.5f }, { 5.0f, 18.9f }
+};
+
+static float softMuteDB(float cnr, bool wide)
+{
+    const float (*t)[2] = wide ? softMuteWide : softMuteNarrow;
+    const int last = nbSoftMutePoints - 1;
+    float db;
+
+    if (cnr >= t[0][0]) {
+        return 0.0f;
+    }
+
+    // below the last point: on with its slope
+    db = t[last][1] + (t[last][0] - cnr) * (t[last][1] - t[last - 1][1]) / (t[last - 1][0] - t[last][0]);
+
+    for (int k = 1; k < nbSoftMutePoints; k++)
+    {
+        if (cnr >= t[k][0])
+        {
+            db = t[k][1] + (cnr - t[k][0]) * (t[k - 1][1] - t[k][1]) / (t[k - 1][0] - t[k][0]);
+            break;
+        }
+    }
+
+    return std::min(db, 20.0f);
+}
+
+// An effective CNR following the estimate: toward a worse one with the attack time
+// constant, toward a better one with the release's (first order)
+static float cnrControl(float c, float cnr, float dt, float attack, float release)
+{
+    float a = dt / ((cnr < c) ? attack : release);
+    return c + std::min(a, 1.0f) * (cnr - c);
+}
+
+void BFMDemodSink::updateBlendControls()
+{
+    const float dt = 0.001f;
+    float cnr = m_cnr.valid() ? m_cnr.getCNRdB() : 0.0f;
+
+    if (m_pilotPLL.locked() && m_cnr.valid())
+    {
+        m_blendCNR = cnrControl(m_blendCNR, cnr, dt, 1.0f, 4.0f);
+        m_hiBlendCNR = cnrControl(m_hiBlendCNR, cnr, dt, 0.5f, 2.0f);
+        m_blendLo = std::clamp((m_blendCNR - m_blendCNRMono) / (m_blendCNRStereo - m_blendCNRMono), 0.0f, 1.0f);
+        m_blendHi = std::clamp((m_hiBlendCNR - m_hiBlendCNRMono) / (m_blendCNRStereo - m_hiBlendCNRMono), 0.0f, 1.0f);
+        m_blendHi = std::min(m_blendHi, m_blendLo); // above 3 kHz never more stereo than below
+    }
+    else
+    {
+        m_blendLo = m_blendHi = 0.0f;
+        m_blendCNR = m_hiBlendCNR = m_blendCNRMono; // from mono again
+    }
+
+    if (m_cnr.valid())
+    {
+        // above the start it does nothing: no need to follow higher
+        m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f), 15.0f);
+        m_muteTarget = std::pow(10.0f, -softMuteDB(m_muteCNR, m_settings.m_rfBandwidth >= 220000) / 20.0f);
+    }
+    else
+    {
+        m_muteTarget = 1.0f;
+    }
+}
+
+void BFMDemodSink::processBlend(Real& sum, Real& diff)
+{
+    // the difference through a linear-phase 3 kHz low-pass, crossfaded with the
+    // unfiltered difference; sum and difference delayed by the filter's half length
+    // so that the matrix stays aligned
+    Real low = m_hiBlendFilter.filter(diff);
+    Real sumDelayed = m_blendDelaySum[m_blendDelayPtr];
+    Real diffDelayed = m_blendDelayDiff[m_blendDelayPtr];
+    m_blendDelaySum[m_blendDelayPtr] = sum;
+    m_blendDelayDiff[m_blendDelayPtr] = diff;
+    m_blendDelayPtr = (m_blendDelayPtr + 1) % m_blendDelaySum.size();
+    sum = sumDelayed;
+    diff = m_blendLo * low + m_blendHi * (diffDelayed - low);
+}
+
+Real BFMDemodSink::softMuteGain()
+{
+    if (!m_settings.m_stereoBlend) {
+        return 1.0f;
+    }
+
+    m_muteGain += 0.02f * (m_muteTarget - m_muteGain); // ~1 ms at 48 kHz: no step
+    return m_muteGain;
+}
+
+void BFMDemodSink::initBlend()
+{
+    m_hiBlendFilter.create(m_hiBlendTaps, m_audioSampleRate, 3000.0);
+    m_blendDelaySum.assign(m_hiBlendTaps / 2, 0.0f);
+    m_blendDelayDiff.assign(m_hiBlendTaps / 2, 0.0f);
+    m_blendDelayPtr = 0;
+    m_controlPeriod = std::max(1, m_audioSampleRate / 1000);
+    m_controlCount = 0;
+}
+
 BFMDemodSink::BFMDemodSink() :
     m_channel(nullptr),
     m_channelSampleRate(48000),
@@ -65,7 +190,17 @@ BFMDemodSink::BFMDemodSink() :
     m_deemphasisFilterY(m_settings.getDeEmphasisTimeConstant() * 48000),
 	m_fmExcursion(default_excursion),
 	m_diffGain(2.0),
-	m_stereoMix(0.0)
+	m_stereoMix(0.0),
+	m_blendCNR(m_blendCNRMono),
+	m_hiBlendCNR(m_blendCNRMono),
+	m_blendLo(0.0),
+	m_blendHi(0.0),
+	m_muteCNR(15.0),
+	m_muteTarget(1.0),
+	m_muteGain(1.0),
+	m_blendDelayPtr(0),
+	m_controlPeriod(48),
+	m_controlCount(0)
 {
     m_magsq = 0.0f;
     m_magsqSum = 0.0f;
@@ -99,6 +234,7 @@ BFMDemodSink::BFMDemodSink() :
     m_demodBuffer.resize(1<<13);
     m_demodBufferFill = 0;
 
+	initBlend();
 	applySettings(QStringList(), m_settings, true);
     applyChannelSettings(m_channelSampleRate, m_channelFrequencyOffset, true);
 }
@@ -153,6 +289,10 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 				demod = m_phaseDiscri.phaseDiscriminator(rf[i]);
 			} else {
 				demod = 0;
+			}
+
+			if (m_settings.m_stereoBlend) {
+				m_cnr.process(demod * 5.0f); // 1.0 = 75 kHz
 			}
 
 			if (!m_settings.m_showPilot) {
@@ -229,6 +369,14 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
                 qint16 sample_l;
                 qint16 sample_r;
 
+                Real sampleSum = ci.real();
+
+                if (m_settings.m_stereoBlend && (++m_controlCount >= m_controlPeriod))
+                {
+                    updateBlendControls();
+                    m_controlCount = 0;
+                }
+
 				if (m_settings.m_audioStereo)
 				{
                     // The difference only with the pilot locked: without a pilot the free
@@ -238,13 +386,19 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
                     Real target = m_pilotPLL.locked() ? 1.0f : 0.0f;
                     Real step = 1.0f / (0.1f * m_audioSampleRate);
                     m_stereoMix += std::clamp(target - m_stereoMix, -step, step);
+
+                    if (m_settings.m_stereoBlend) {
+                        processBlend(sampleSum, sampleStereo);
+                    }
+
                     sampleStereo *= m_stereoMix;
-                    sample_l = audioSample(ci.real() + sampleStereo);
-                    sample_r = audioSample(ci.real() - sampleStereo);
+                    Real gain = softMuteGain();
+                    sample_l = audioSample((sampleSum + sampleStereo) * gain);
+                    sample_r = audioSample((sampleSum - sampleStereo) * gain);
 				}
 				else
 				{
-					qint16 sample = audioSample(ci.real());
+					qint16 sample = audioSample(sampleSum * softMuteGain());
                     sample_l = sample;
                     sample_r = sample;
 				}
@@ -323,6 +477,7 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
 
 
     m_audioSampleRate = sampleRate;
+    initBlend();
 
     if (m_channel)
     {
@@ -374,6 +529,7 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         Real hiCut  = (m_settings.m_rfBandwidth / 2.0) / channelSampleRate;
         m_rfFilter->create_filter(lowCut, hiCut);
         m_phaseDiscri.setFMScaling(channelSampleRate / m_fmExcursion);
+        m_cnr.configure(channelSampleRate, 0.45 * m_settings.m_rfBandwidth);
         // The discriminator measures the phase step over one sample: a one-sample
         // average of the frequency, response sinc(f / rate). The difference rides on
         // 38 kHz (300 kHz: 0.974), the sum near 0 Hz (1.0); not compensated it limited
@@ -425,6 +581,8 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
         Real hiCut  = (settings.m_rfBandwidth / 2.0) / m_channelSampleRate;
         m_rfFilter->create_filter(lowCut, hiCut);
         m_phaseDiscri.setFMScaling(m_channelSampleRate / m_fmExcursion);
+        // the CNR bands only where the RF filter is flat (to 90 % of its half width)
+        m_cnr.configure(m_channelSampleRate, 0.45 * settings.m_rfBandwidth);
     }
 
     if ((settingsKeys.contains("squelch") && (settings.m_squelch != m_settings.m_squelch)) || force) {

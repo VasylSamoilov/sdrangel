@@ -223,6 +223,16 @@ void BFMDemodGUI::on_lsbStereo_toggled(bool lsb)
 	applySettings(QStringList({"lsbStereo"}));
 }
 
+void BFMDemodGUI::on_stereoBlend_toggled(bool blend)
+{
+    m_settings.m_stereoBlend = blend;
+    applySettings(QStringList({"stereoBlend"}));
+
+    if (!blend) {
+        ui->stereoBlend->setToolTip("Stereo blend and soft mute from the measured carrier-to-noise ratio (off: full stereo with pilot lock, no soft mute)");
+    }
+}
+
 void BFMDemodGUI::on_showPilot_clicked()
 {
     m_settings.m_showPilot = ui->showPilot->isChecked();
@@ -534,6 +544,7 @@ void BFMDemodGUI::displaySettings()
 	ui->audioMute->setChecked(m_settings.m_audioMute);
     ui->audioStereo->setChecked(m_settings.m_audioStereo);
     ui->lsbStereo->setChecked(m_settings.m_lsbStereo);
+    ui->stereoBlend->setChecked(m_settings.m_stereoBlend);
     ui->showPilot->setChecked(m_settings.m_showPilot);
     ui->rds->setChecked(m_settings.m_rdsActive);
 
@@ -612,17 +623,29 @@ void BFMDemodGUI::tick()
     }
     else
     {
-        if (m_bfmDemod->getPilotLock())
+        // green: full stereo, yellow: pilot locked, blending toward mono (low CNR), grey: no pilot
+        if (ui->audioStereo->isChecked())
         {
-            if (ui->audioStereo->isChecked()) {
+            Real blend = m_bfmDemod->getStereoBlend();
+            Real highBlend = m_bfmDemod->getHighBlend();
+
+            if (!m_bfmDemod->getPilotLock()) {
+                ui->audioStereo->setStyleSheet("QToolButton { background:rgb(79,79,79); }");
+            } else if ((blend < 0.99f) || (highBlend < 0.99f)) {
+                ui->audioStereo->setStyleSheet("QToolButton { background-color : rgb(160,140,0); }");
+            } else {
                 ui->audioStereo->setStyleSheet("QToolButton { background-color : green; }");
             }
         }
-        else
+
+        if (m_settings.m_stereoBlend)
         {
-            if (ui->audioStereo->isChecked()) {
-                ui->audioStereo->setStyleSheet("QToolButton { background:rgb(79,79,79); }");
-            }
+            double cnr = m_bfmDemod->getCNR();
+            ui->stereoBlend->setToolTip(QString("Stereo blend and soft mute from the CNR\nCNR: %1\nStereo: %2 %, above 3 kHz %3 %\nSoft mute: %4 dB")
+                .arg(cnr < 0 ? QString("-") : QString("%1 dB").arg(cnr, 0, 'f', 1))
+                .arg(m_bfmDemod->getStereoBlend() * 100.0, 0, 'f', 0)
+                .arg(m_bfmDemod->getHighBlend() * 100.0, 0, 'f', 0)
+                .arg(m_bfmDemod->getSoftMuteDB(), 0, 'f', 1));
         }
     }
 
@@ -921,6 +944,7 @@ void BFMDemodGUI::makeUIConnections()
 	QObject::connect(ui->audioMute, &QToolButton::toggled, this, &BFMDemodGUI::on_audioMute_toggled);
     QObject::connect(ui->audioStereo, &QToolButton::toggled, this, &BFMDemodGUI::on_audioStereo_toggled);
     QObject::connect(ui->lsbStereo, &ButtonSwitch::toggled, this, &BFMDemodGUI::on_lsbStereo_toggled);
+    QObject::connect(ui->stereoBlend, &ButtonSwitch::toggled, this, &BFMDemodGUI::on_stereoBlend_toggled);
     QObject::connect(ui->showPilot, &ButtonSwitch::clicked, this, &BFMDemodGUI::on_showPilot_clicked);
     QObject::connect(ui->rds, &ButtonSwitch::clicked, this, &BFMDemodGUI::on_rds_clicked);
     QObject::connect(ui->clearData, &QPushButton::clicked, this, &BFMDemodGUI::on_clearData_clicked);

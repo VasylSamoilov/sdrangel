@@ -385,6 +385,9 @@ void BFMDemod::webapiUpdateChannelSettings(
     if (channelSettingsKeys.contains("lsbStereo")) {
         settings.m_lsbStereo = response.getBfmDemodSettings()->getLsbStereo() != 0;
     }
+    if (channelSettingsKeys.contains("stereoBlend")) {
+        settings.m_stereoBlend = response.getBfmDemodSettings()->getStereoBlend() != 0;
+    }
     if (channelSettingsKeys.contains("showPilot")) {
         settings.m_showPilot = response.getBfmDemodSettings()->getShowPilot() != 0;
     }
@@ -451,6 +454,7 @@ void BFMDemod::webapiFormatChannelSettings(SWGSDRangel::SWGChannelSettings& resp
     response.getBfmDemodSettings()->setAudioMute(settings.m_audioMute ? 1 : 0);
     response.getBfmDemodSettings()->setAudioStereo(settings.m_audioStereo ? 1 : 0);
     response.getBfmDemodSettings()->setLsbStereo(settings.m_lsbStereo ? 1 : 0);
+    response.getBfmDemodSettings()->setStereoBlend(settings.m_stereoBlend ? 1 : 0);
     response.getBfmDemodSettings()->setShowPilot(settings.m_showPilot ? 1 : 0);
     response.getBfmDemodSettings()->setRdsActive(settings.m_rdsActive ? 1 : 0);
     response.getBfmDemodSettings()->setRgbColor(settings.m_rgbColor);
@@ -680,6 +684,9 @@ void BFMDemod::webapiFormatChannelSettings(
     }
     if (channelSettingsKeys.contains("lsbStereo") || force) {
         swgBFMDemodSettings->setLsbStereo(settings.m_lsbStereo ? 1 : 0);
+    }
+    if (channelSettingsKeys.contains("stereoBlend") || force) {
+        swgBFMDemodSettings->setStereoBlend(settings.m_stereoBlend ? 1 : 0);
     }
     if (channelSettingsKeys.contains("showPilot") || force) {
         swgBFMDemodSettings->setShowPilot(settings.m_showPilot ? 1 : 0);

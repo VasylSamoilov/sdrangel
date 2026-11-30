@@ -72,6 +72,9 @@ public:
     qint32 getLsbStereo();
     void setLsbStereo(qint32 lsb_stereo);
 
+    qint32 getStereoBlend();
+    void setStereoBlend(qint32 stereo_blend);
+
     qint32 getShowPilot();
     void setShowPilot(qint32 show_pilot);
 
@@ -144,6 +147,9 @@ private:
 
     qint32 lsb_stereo;
     bool m_lsb_stereo_isSet;
+
+    qint32 stereo_blend;
+    bool m_stereo_blend_isSet;
 
     qint32 show_pilot;
     bool m_show_pilot_isSet;

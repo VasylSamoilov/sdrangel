@@ -1,6 +1,7 @@
 project(bfm)
 
 set(bfm_SOURCES
+	bfmcnr.cpp
 	bfmdemod.cpp
     bfmdemodsettings.cpp
     bfmdemodsink.cpp
@@ -15,6 +16,7 @@ set(bfm_SOURCES
 )
 
 set(bfm_HEADERS
+	bfmcnr.h
 	bfmdemod.h
     bfmdemodsettings.h
     bfmdemodsink.h

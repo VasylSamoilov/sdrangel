@@ -53,6 +53,11 @@ BFMDemodSettings:
       description: "Use lower-sideband stereo decoding (1 enabled, 0 disabled)."
       minimum: 0
       maximum: 1
+    stereoBlend:
+      type: integer
+      description: "Stereo blend and soft mute from the measured carrier-to-noise ratio (1 enabled, 0 full stereo with pilot lock, no soft mute)."
+      minimum: 0
+      maximum: 1
     showPilot:
       type: integer
       description: "Show the stereo pilot spectrum (1 enabled, 0 disabled)."

@@ -116,6 +116,7 @@ private slots:
 	void on_audioMute_toggled(bool mute);
 	void on_audioStereo_toggled(bool stereo);
 	void on_lsbStereo_toggled(bool lsb);
+	void on_stereoBlend_toggled(bool blend);
 	void on_showPilot_clicked();
 	void on_rds_clicked();
 	void on_g14ProgServiceNames_currentIndexChanged(int index);

@@ -4246,7 +4246,7 @@ margin-bottom: 20px;
     "rfBandwidth" : {
       "type" : "number",
       "format" : "float",
-      "description" : "RF channel bandwidth in Hz. The channel/baseband sample rate must be greater than this bandwidth. For 180 kHz broadcast FM use at least 240 kS/s; 256 kS/s is recommended.\n",
+      "description" : "RF channel bandwidth in Hz. The channel/baseband sample rate must be greater than this bandwidth. The default 250 kHz needs at least 256 kS/s; 180 kHz at least 240 kS/s.\n",
       "minimum" : 80000,
       "maximum" : 250000
     },
@@ -4289,6 +4289,12 @@ margin-bottom: 20px;
     "lsbStereo" : {
       "type" : "integer",
       "description" : "Use lower-sideband stereo decoding (1 enabled, 0 disabled).",
+      "minimum" : 0,
+      "maximum" : 1
+    },
+    "stereoBlend" : {
+      "type" : "integer",
+      "description" : "Stereo blend and soft mute from the measured carrier-to-noise ratio (1 enabled, 0 full stereo with pilot lock, no soft mute).",
       "minimum" : 0,
       "maximum" : 1
     },

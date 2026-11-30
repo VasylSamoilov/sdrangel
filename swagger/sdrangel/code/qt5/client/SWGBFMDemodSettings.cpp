@@ -46,6 +46,8 @@ SWGBFMDemodSettings::SWGBFMDemodSettings() {
     m_audio_stereo_isSet = false;
     lsb_stereo = 0;
     m_lsb_stereo_isSet = false;
+    stereo_blend = 0;
+    m_stereo_blend_isSet = false;
     show_pilot = 0;
     m_show_pilot_isSet = false;
     rds_active = 0;
@@ -100,6 +102,8 @@ SWGBFMDemodSettings::init() {
     m_audio_stereo_isSet = false;
     lsb_stereo = 0;
     m_lsb_stereo_isSet = false;
+    stereo_blend = 0;
+    m_stereo_blend_isSet = false;
     show_pilot = 0;
     m_show_pilot_isSet = false;
     rds_active = 0;
@@ -197,7 +201,9 @@ SWGBFMDemodSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&audio_stereo, pJson["audioStereo"], "qint32", "");
     
     ::SWGSDRangel::setValue(&lsb_stereo, pJson["lsbStereo"], "qint32", "");
-    
+
+    ::SWGSDRangel::setValue(&stereo_blend, pJson["stereoBlend"], "qint32", "");
+
     ::SWGSDRangel::setValue(&show_pilot, pJson["showPilot"], "qint32", "");
     
     ::SWGSDRangel::setValue(&rds_active, pJson["rdsActive"], "qint32", "");
@@ -268,6 +274,9 @@ SWGBFMDemodSettings::asJsonObject() {
     }
     if(m_lsb_stereo_isSet){
         obj->insert("lsbStereo", QJsonValue(lsb_stereo));
+    }
+    if(m_stereo_blend_isSet){
+        obj->insert("stereoBlend", QJsonValue(stereo_blend));
     }
     if(m_show_pilot_isSet){
         obj->insert("showPilot", QJsonValue(show_pilot));
@@ -403,6 +412,16 @@ void
 SWGBFMDemodSettings::setLsbStereo(qint32 lsb_stereo) {
     this->lsb_stereo = lsb_stereo;
     this->m_lsb_stereo_isSet = true;
+}
+
+qint32
+SWGBFMDemodSettings::getStereoBlend() {
+    return stereo_blend;
+}
+void
+SWGBFMDemodSettings::setStereoBlend(qint32 stereo_blend) {
+    this->stereo_blend = stereo_blend;
+    this->m_stereo_blend_isSet = true;
 }
 
 qint32
@@ -575,6 +594,9 @@ SWGBFMDemodSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_lsb_stereo_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_stereo_blend_isSet){
             isObjectUpdated = true; break;
         }
         if(m_show_pilot_isSet){

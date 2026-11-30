@@ -35,6 +35,7 @@
 #include "dsp/phasediscri.h"
 #include "audio/audiofifo.h"
 
+#include "bfmcnr.h"
 #include "rdsparser.h"
 #include "rdsdecoder.h"
 #include "rdsdemod.h"
@@ -58,6 +59,14 @@ public:
 	double getMagSq() const { return m_magsq; }
 
 	bool getPilotLock() const { return m_pilotPLL.locked(); }
+	//! the carrier-to-noise ratio in 200 kHz (dB), negative while there is no estimate
+	double getCNR() const { return m_cnr.valid() ? m_cnr.getCNRdB() : -1.0; }
+	//! the stereo blend: the difference below 3 kHz (0 mono .. 1 full stereo)
+	Real getStereoBlend() const { return m_settings.m_stereoBlend ? m_blendLo * m_stereoMix : m_stereoMix; }
+	//! the stereo blend above 3 kHz (high blend)
+	Real getHighBlend() const { return m_settings.m_stereoBlend ? m_blendHi * m_stereoMix : m_stereoMix; }
+	//! the soft mute's attenuation in dB (>= 0)
+	Real getSoftMuteDB() const { return m_settings.m_stereoBlend ? -20.0f * std::log10(std::max(m_muteGain, 1e-3f)) : 0.0f; }
 	Real getPilotLevel() const { return m_pilotPLL.get_pilot_level(); }
 
 	Real getDecoderQua() const { return m_rdsDecoder.m_qua; }
@@ -164,6 +173,30 @@ private:
 	Real m_fmExcursion;
 	Real m_diffGain; //!< the difference's gain: 2 (matrix) over the discriminator's response at 38 kHz
 	Real m_stereoMix; //!< how much of the difference goes to the output (0 mono .. 1 stereo)
+
+	// stereo blend and soft mute from the CNR (m_settings.m_stereoBlend)
+	static const Real m_blendCNRStereo;
+	static const Real m_blendCNRMono;
+	static const Real m_hiBlendCNRMono;
+	static const int m_hiBlendTaps = 255; //!< high blend low-pass at the audio rate (odd)
+	Real m_blendCNR;     //!< effective CNR of the stereo blend
+	Real m_hiBlendCNR;   //!< effective CNR of the high blend
+	Real m_blendLo;      //!< the difference below 3 kHz (0 .. 1)
+	Real m_blendHi;      //!< the difference above 3 kHz (0 .. 1)
+	Real m_muteCNR;      //!< effective CNR of the soft mute
+	Real m_muteTarget;
+	Real m_muteGain;
+	Lowpass<Real> m_hiBlendFilter;
+	std::vector<Real> m_blendDelaySum;
+	std::vector<Real> m_blendDelayDiff;
+	unsigned int m_blendDelayPtr;
+	int m_controlPeriod; //!< audio samples per control update (1 ms)
+	int m_controlCount;
+
+	void initBlend();
+	void updateBlendControls();
+	void processBlend(Real& sum, Real& diff);
+	Real softMuteGain();
 	static const int default_excursion;
 	static const Real m_audioGain;
 
@@ -174,6 +207,7 @@ private:
 	}
 
 	PhaseDiscriminators m_phaseDiscri;
+	BFMCNR m_cnr;
 
     BasebandSampleSink *m_spectrumSink;
 
