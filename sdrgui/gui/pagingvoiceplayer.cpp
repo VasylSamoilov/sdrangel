@@ -52,6 +52,7 @@ PagingVoicePlayer::PagingVoicePlayer(QObject *parent) :
     QObject(parent),
     m_deviceName(AudioDeviceManager::m_defaultDeviceName)
 {
+    m_audioFifo.setLabel("PagingVoicePlayer");
     m_timer.setInterval(feedMs);
     connect(&m_timer, &QTimer::timeout, this, &PagingVoicePlayer::feed);
     connect(&m_inputMessageQueue, &MessageQueue::messageEnqueued, this, &PagingVoicePlayer::handleInputMessages);
@@ -124,6 +125,7 @@ bool PagingVoicePlayer::play(const QString& file, QString& error)
 
     m_samples.swap(audio.m_samples);
     m_position = 0.0;
+    m_padded = false;
     m_file = file;
     m_playing = true;
     attach();
@@ -170,10 +172,22 @@ void PagingVoicePlayer::feed()
         m_position += step;
     }
 
-    if (!out.empty()) {
+    if (!out.empty())
+    {
         m_audioFifo.write((const quint8*) out.data(), (uint32_t) out.size());
-    } else if ((m_position >= (double) m_samples.size() - 1.0) && m_audioFifo.isEmpty()) {
-        stop();
+    }
+    else if (m_position >= (double) m_samples.size() - 1.0)
+    {
+        if (!m_padded) // 100 ms of silence after the end: the output reads whole blocks, so the end is played
+        {
+            std::vector<AudioSample> silence(m_sampleRate / 10, AudioSample{0, 0});
+            m_audioFifo.write((const quint8*) silence.data(), (uint32_t) silence.size());
+            m_padded = true;
+        }
+        else if (m_audioFifo.fill() < (uint32_t) (m_sampleRate / 20)) // what is left is silence
+        {
+            stop();
+        }
     }
 }
 
@@ -188,7 +202,7 @@ void PagingVoicePlayer::handleInputMessages()
         {
             const DSPConfigureAudio& cfg = (const DSPConfigureAudio&) *message;
 
-            if (cfg.getSampleRate() > 0)
+            if ((cfg.getSampleRate() > 0) && (cfg.getSampleRate() != m_sampleRate)) // setSize empties the FIFO
             {
                 m_sampleRate = cfg.getSampleRate();
                 m_audioFifo.setSize((uint32_t) (fifoSeconds * m_sampleRate));
