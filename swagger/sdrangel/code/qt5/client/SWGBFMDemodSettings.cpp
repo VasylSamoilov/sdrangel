@@ -52,6 +52,18 @@ SWGBFMDemodSettings::SWGBFMDemodSettings() {
     m_high_blend_isSet = false;
     soft_mute = 0;
     m_soft_mute_isSet = false;
+    blend_stereo_cnr = 0.0f;
+    m_blend_stereo_cnr_isSet = false;
+    blend_mono_cnr = 0.0f;
+    m_blend_mono_cnr_isSet = false;
+    high_blend_mono_cnr = 0.0f;
+    m_high_blend_mono_cnr_isSet = false;
+    soft_mute_cnr = 0.0f;
+    m_soft_mute_cnr_isSet = false;
+    blend_attack = 0.0f;
+    m_blend_attack_isSet = false;
+    blend_release = 0.0f;
+    m_blend_release_isSet = false;
     show_pilot = 0;
     m_show_pilot_isSet = false;
     rds_active = 0;
@@ -112,6 +124,18 @@ SWGBFMDemodSettings::init() {
     m_high_blend_isSet = false;
     soft_mute = 0;
     m_soft_mute_isSet = false;
+    blend_stereo_cnr = 0.0f;
+    m_blend_stereo_cnr_isSet = false;
+    blend_mono_cnr = 0.0f;
+    m_blend_mono_cnr_isSet = false;
+    high_blend_mono_cnr = 0.0f;
+    m_high_blend_mono_cnr_isSet = false;
+    soft_mute_cnr = 0.0f;
+    m_soft_mute_cnr_isSet = false;
+    blend_attack = 0.0f;
+    m_blend_attack_isSet = false;
+    blend_release = 0.0f;
+    m_blend_release_isSet = false;
     show_pilot = 0;
     m_show_pilot_isSet = false;
     rds_active = 0;
@@ -216,6 +240,18 @@ SWGBFMDemodSettings::fromJsonObject(QJsonObject &pJson) {
 
     ::SWGSDRangel::setValue(&soft_mute, pJson["softMute"], "qint32", "");
 
+    ::SWGSDRangel::setValue(&blend_stereo_cnr, pJson["blendStereoCNR"], "float", "");
+
+    ::SWGSDRangel::setValue(&blend_mono_cnr, pJson["blendMonoCNR"], "float", "");
+
+    ::SWGSDRangel::setValue(&high_blend_mono_cnr, pJson["highBlendMonoCNR"], "float", "");
+
+    ::SWGSDRangel::setValue(&soft_mute_cnr, pJson["softMuteCNR"], "float", "");
+
+    ::SWGSDRangel::setValue(&blend_attack, pJson["blendAttack"], "float", "");
+
+    ::SWGSDRangel::setValue(&blend_release, pJson["blendRelease"], "float", "");
+
     ::SWGSDRangel::setValue(&show_pilot, pJson["showPilot"], "qint32", "");
     
     ::SWGSDRangel::setValue(&rds_active, pJson["rdsActive"], "qint32", "");
@@ -295,6 +331,24 @@ SWGBFMDemodSettings::asJsonObject() {
     }
     if(m_soft_mute_isSet){
         obj->insert("softMute", QJsonValue(soft_mute));
+    }
+    if(m_blend_stereo_cnr_isSet){
+        obj->insert("blendStereoCNR", QJsonValue(blend_stereo_cnr));
+    }
+    if(m_blend_mono_cnr_isSet){
+        obj->insert("blendMonoCNR", QJsonValue(blend_mono_cnr));
+    }
+    if(m_high_blend_mono_cnr_isSet){
+        obj->insert("highBlendMonoCNR", QJsonValue(high_blend_mono_cnr));
+    }
+    if(m_soft_mute_cnr_isSet){
+        obj->insert("softMuteCNR", QJsonValue(soft_mute_cnr));
+    }
+    if(m_blend_attack_isSet){
+        obj->insert("blendAttack", QJsonValue(blend_attack));
+    }
+    if(m_blend_release_isSet){
+        obj->insert("blendRelease", QJsonValue(blend_release));
     }
     if(m_show_pilot_isSet){
         obj->insert("showPilot", QJsonValue(show_pilot));
@@ -460,6 +514,66 @@ void
 SWGBFMDemodSettings::setSoftMute(qint32 soft_mute) {
     this->soft_mute = soft_mute;
     this->m_soft_mute_isSet = true;
+}
+
+float
+SWGBFMDemodSettings::getBlendStereoCnr() {
+    return blend_stereo_cnr;
+}
+void
+SWGBFMDemodSettings::setBlendStereoCnr(float blend_stereo_cnr) {
+    this->blend_stereo_cnr = blend_stereo_cnr;
+    this->m_blend_stereo_cnr_isSet = true;
+}
+
+float
+SWGBFMDemodSettings::getBlendMonoCnr() {
+    return blend_mono_cnr;
+}
+void
+SWGBFMDemodSettings::setBlendMonoCnr(float blend_mono_cnr) {
+    this->blend_mono_cnr = blend_mono_cnr;
+    this->m_blend_mono_cnr_isSet = true;
+}
+
+float
+SWGBFMDemodSettings::getHighBlendMonoCnr() {
+    return high_blend_mono_cnr;
+}
+void
+SWGBFMDemodSettings::setHighBlendMonoCnr(float high_blend_mono_cnr) {
+    this->high_blend_mono_cnr = high_blend_mono_cnr;
+    this->m_high_blend_mono_cnr_isSet = true;
+}
+
+float
+SWGBFMDemodSettings::getSoftMuteCnr() {
+    return soft_mute_cnr;
+}
+void
+SWGBFMDemodSettings::setSoftMuteCnr(float soft_mute_cnr) {
+    this->soft_mute_cnr = soft_mute_cnr;
+    this->m_soft_mute_cnr_isSet = true;
+}
+
+float
+SWGBFMDemodSettings::getBlendAttack() {
+    return blend_attack;
+}
+void
+SWGBFMDemodSettings::setBlendAttack(float blend_attack) {
+    this->blend_attack = blend_attack;
+    this->m_blend_attack_isSet = true;
+}
+
+float
+SWGBFMDemodSettings::getBlendRelease() {
+    return blend_release;
+}
+void
+SWGBFMDemodSettings::setBlendRelease(float blend_release) {
+    this->blend_release = blend_release;
+    this->m_blend_release_isSet = true;
 }
 
 qint32
@@ -641,6 +755,24 @@ SWGBFMDemodSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_soft_mute_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_blend_stereo_cnr_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_blend_mono_cnr_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_high_blend_mono_cnr_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_soft_mute_cnr_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_blend_attack_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_blend_release_isSet){
             isObjectUpdated = true; break;
         }
         if(m_show_pilot_isSet){

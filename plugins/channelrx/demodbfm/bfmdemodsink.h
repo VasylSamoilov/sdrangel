@@ -182,10 +182,8 @@ private:
 	Real m_stereoMix; //!< pilot lock fade (0 mono .. 1 stereo)
 
 	// stereo blend and soft mute
-	static const Real m_blendCNRStereo;
-	static const Real m_blendCNRMono;
-	static const Real m_hiBlendCNRMono;
 	static const int m_hiBlendTaps = 255;
+	bool m_blendStarted; //!< the controls follow the CNR (since the pilot lock)
 	Real m_blendCNR;
 	Real m_hiBlendCNR;
 	Real m_blendLo;      //!< difference below 3 kHz (0 .. 1)

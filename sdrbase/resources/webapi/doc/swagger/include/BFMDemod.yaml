@@ -65,9 +65,33 @@ BFMDemodSettings:
       maximum: 1
     softMute:
       type: integer
-      description: "With the stereo blend, soft mute below a CNR of 15 dB (1 enabled, 0 disabled)."
+      description: "With the stereo blend, soft mute below softMuteCNR (1 enabled, 0 disabled)."
       minimum: 0
       maximum: 1
+    blendStereoCNR:
+      type: number
+      format: float
+      description: "Stereo blend: full stereo from this CNR (dB)."
+    blendMonoCNR:
+      type: number
+      format: float
+      description: "Stereo blend: mono at and below this CNR (dB), at least 1 dB below blendStereoCNR."
+    highBlendMonoCNR:
+      type: number
+      format: float
+      description: "High blend: the difference above 3 kHz gone at this CNR (dB), between blendMonoCNR and blendStereoCNR."
+    softMuteCNR:
+      type: number
+      format: float
+      description: "Soft mute below this CNR (dB, at most 15)."
+    blendAttack:
+      type: number
+      format: float
+      description: "Stereo blend: time toward mono when the CNR falls (s)."
+    blendRelease:
+      type: number
+      format: float
+      description: "Stereo blend: time toward stereo when the CNR rises (s)."
     showPilot:
       type: integer
       description: "Show the stereo pilot spectrum (1 enabled, 0 disabled)."

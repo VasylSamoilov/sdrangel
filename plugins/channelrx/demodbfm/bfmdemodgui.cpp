@@ -46,6 +46,7 @@
 #include "gui/dialogpositioner.h"
 #include "maincore.h"
 
+#include "bfmdemodblenddialog.h"
 #include "bfmdemodreport.h"
 #include "bfmdemodsettings.h"
 #include "bfmdemod.h"
@@ -416,6 +417,7 @@ BFMDemodGUI::BFMDemodGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Baseban
     m_radiotext_AB_flag(false),
 	m_squelchOpen(false),
     m_audioSampleRate(-1),
+	m_blendDialog(nullptr),
 	m_rate(625000)
 {
 	setAttribute(Qt::WA_DeleteOnClose, true);
@@ -573,24 +575,23 @@ void BFMDemodGUI::enterEvent(EnterEventType* event)
 
 void BFMDemodGUI::blendOptions(const QPoint& p)
 {
-    QMenu menu(this);
-    QAction *highBlend = menu.addAction("High blend: the difference above 3 kHz fades first");
-    highBlend->setCheckable(true);
-    highBlend->setChecked(m_settings.m_highBlend);
-    QAction *softMute = menu.addAction("Soft mute below CNR 15 dB");
-    softMute->setCheckable(true);
-    softMute->setChecked(m_settings.m_softMute);
-    QAction *selected = menu.exec(p);
+    BFMDemodBlendDialog dialog(m_settings, this);
+    connect(&dialog, &BFMDemodBlendDialog::settingsChanged, this, [this](const QStringList& keys) {
+        applySettings(keys);
+    });
+    dialog.move(p);
+    new DialogPositioner(&dialog, false);
+    m_blendDialog = &dialog;
+    updateBlendDialog();
+    dialog.exec();
+    m_blendDialog = nullptr;
+}
 
-    if (selected == highBlend)
-    {
-        m_settings.m_highBlend = highBlend->isChecked();
-        applySettings(QStringList({"highBlend"}));
-    }
-    else if (selected == softMute)
-    {
-        m_settings.m_softMute = softMute->isChecked();
-        applySettings(QStringList({"softMute"}));
+void BFMDemodGUI::updateBlendDialog()
+{
+    if (m_blendDialog) {
+        m_blendDialog->setStatus(m_bfmDemod->getCNR(), m_bfmDemod->getStereoBlend(),
+            m_bfmDemod->getCNRAvailable() && (m_bfmDemod->getCNR() >= 0.0));
     }
 }
 
@@ -664,6 +665,8 @@ void BFMDemodGUI::tick()
                 ui->audioStereo->setStyleSheet("QToolButton { background-color : green; }");
             }
         }
+
+        updateBlendDialog();
 
         if (m_settings.m_stereoBlend)
         {
@@ -739,15 +742,15 @@ void BFMDemodGUI::rdsUpdate(bool force)
 	ui->accumText->setText(QString("%1 dB").arg(accDb, 0, 'f', 1));
 	ui->fclkText->setText(QString("%1 Hz").arg(m_bfmDemod->getDemodFclk(), 0, 'f', 2));
 
-	// last 50 blocks: green all exact, yellow some corrected, red some bad, grey no sync
+	// last 50 blocks: green at most 2 lost, yellow up to 10, red more, grey no sync
 	int corrected = m_bfmDemod->getDecoderCorrectedBlocks();
 	int bad = m_bfmDemod->getDecoderBadBlocks();
 
 	if (!m_bfmDemod->getDecoderSynced()) {
 		ui->decoderQLabel->setStyleSheet("QLabel { background:rgb(79,79,79); }");
-	} else if (bad > 0) {
+	} else if (bad > 10) {
 		ui->decoderQLabel->setStyleSheet("QLabel { background-color : rgb(170,40,40); }");
-	} else if (corrected > 0) {
+	} else if (bad > 2) {
 		ui->decoderQLabel->setStyleSheet("QLabel { background-color : rgb(160,140,0); }");
 	} else {
 		ui->decoderQLabel->setStyleSheet("QLabel { background-color : green; }");

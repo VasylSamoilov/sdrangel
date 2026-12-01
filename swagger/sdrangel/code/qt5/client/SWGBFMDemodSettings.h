@@ -81,6 +81,24 @@ public:
     qint32 getSoftMute();
     void setSoftMute(qint32 soft_mute);
 
+    float getBlendStereoCnr();
+    void setBlendStereoCnr(float blend_stereo_cnr);
+
+    float getBlendMonoCnr();
+    void setBlendMonoCnr(float blend_mono_cnr);
+
+    float getHighBlendMonoCnr();
+    void setHighBlendMonoCnr(float high_blend_mono_cnr);
+
+    float getSoftMuteCnr();
+    void setSoftMuteCnr(float soft_mute_cnr);
+
+    float getBlendAttack();
+    void setBlendAttack(float blend_attack);
+
+    float getBlendRelease();
+    void setBlendRelease(float blend_release);
+
     qint32 getShowPilot();
     void setShowPilot(qint32 show_pilot);
 
@@ -162,6 +180,24 @@ private:
 
     qint32 soft_mute;
     bool m_soft_mute_isSet;
+
+    float blend_stereo_cnr;
+    bool m_blend_stereo_cnr_isSet;
+
+    float blend_mono_cnr;
+    bool m_blend_mono_cnr_isSet;
+
+    float high_blend_mono_cnr;
+    bool m_high_blend_mono_cnr_isSet;
+
+    float soft_mute_cnr;
+    bool m_soft_mute_cnr_isSet;
+
+    float blend_attack;
+    bool m_blend_attack_isSet;
+
+    float blend_release;
+    bool m_blend_release_isSet;
 
     qint32 show_pilot;
     bool m_show_pilot_isSet;

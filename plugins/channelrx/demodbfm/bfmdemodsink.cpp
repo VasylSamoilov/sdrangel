@@ -46,16 +46,14 @@ static void createAudioFilter(Interpolator& filter, int channelSampleRate, int a
     filter.createKaiser(128, channelSampleRate, pass, stop, 80.0);
 }
 
-// Stereo blend from CNR: full stereo from 25 dB, mono at 15 dB, linear in between.
-// High blend: difference above 3 kHz gone at 20 dB.
-// Attack / release: blend 1 s / 4 s, high blend 0.5 s / 2 s, soft mute 0.12 s / 0.5 s.
-const Real BFMDemodSink::m_blendCNRStereo = 25.0f;
-const Real BFMDemodSink::m_blendCNRMono = 15.0f;
-const Real BFMDemodSink::m_hiBlendCNRMono = 20.0f;
+// Stereo blend from CNR (the levels in the settings): full stereo from the stereo level,
+// mono at the mono level, linear in between; high blend: the difference above 3 kHz gone at
+// its level. The controls follow the CNR only beyond a 1 dB dead band (no pumping on small
+// changes); attack / release as set, high blend twice as fast, soft mute 0.12 s / 0.5 s.
+static const float blendDeadBand = 1.0f;
 
-// Soft mute below CNR 12 dB: attenuation = weighted hiss rise over its level at 12 dB,
-// max 20 dB. Tables: hiss rise over CNR 15 dB (ITU-R 468), RF BW 250 kHz / 180 kHz.
-static const float softMuteStart = 12.0f;
+// Soft mute below its CNR (at most 15 dB): attenuation = weighted hiss rise over its level
+// there, max 20 dB. Tables: hiss rise over CNR 15 dB (ITU-R 468), RF BW 250 kHz / 180 kHz.
 static const int nbSoftMutePoints = 10;
 static const float softMuteWide[nbSoftMutePoints][2] = { // CNR (dB), attenuation (dB)
     { 15.0f, 0.0f }, { 13.0f, 2.1f }, { 12.0f, 3.1f }, { 11.0f, 4.2f }, { 10.0f, 5.6f },
@@ -92,7 +90,7 @@ static float hissRiseDB(float cnr, bool wide)
     return db;
 }
 
-static float softMuteDB(float cnr, bool wide)
+static float softMuteDB(float cnr, float softMuteStart, bool wide)
 {
     if (cnr >= softMuteStart) {
         return 0.0f;
@@ -101,11 +99,17 @@ static float softMuteDB(float cnr, bool wide)
     return std::min(hissRiseDB(cnr, wide) - hissRiseDB(softMuteStart, wide), 20.0f);
 }
 
-// First order follower: attack toward a lower CNR, release toward a higher one
-static float cnrControl(float c, float cnr, float dt, float attack, float release)
+// First order follower: attack toward a lower CNR, release toward a higher one; within
+// deadBand of the CNR it holds
+static float cnrControl(float c, float cnr, float dt, float attack, float release, float deadBand)
 {
-    float a = dt / ((cnr < c) ? attack : release);
-    return c + std::min(a, 1.0f) * (cnr - c);
+    if (std::fabs(cnr - c) <= deadBand) {
+        return c;
+    }
+
+    float target = (cnr < c) ? cnr + deadBand : cnr - deadBand;
+    float a = dt / std::max((cnr < c) ? attack : release, dt);
+    return c + std::min(a, 1.0f) * (target - c);
 }
 
 void BFMDemodSink::updateBlendControls()
@@ -121,26 +125,37 @@ void BFMDemodSink::updateBlendControls()
         return;
     }
 
+    const float stereo = m_settings.m_blendStereoCNR;
+    const float mono = std::min(m_settings.m_blendMonoCNR, stereo - 1.0f);
+    const float hiMono = std::clamp(m_settings.m_highBlendMonoCNR, mono, stereo - 1.0f);
+
     if (m_pilotPLL.locked() && m_cnr.valid())
     {
-        m_blendCNR = cnrControl(m_blendCNR, cnr, dt, 1.0f, 4.0f);
-        m_hiBlendCNR = cnrControl(m_hiBlendCNR, cnr, dt, 0.5f, 2.0f);
-        m_blendLo = std::clamp((m_blendCNR - m_blendCNRMono) / (m_blendCNRStereo - m_blendCNRMono), 0.0f, 1.0f);
-        m_blendHi = std::clamp((m_hiBlendCNR - m_hiBlendCNRMono) / (m_blendCNRStereo - m_hiBlendCNRMono), 0.0f, 1.0f);
+        if (!m_blendStarted) // at the pilot lock: full stereo, then following the CNR
+        {
+            m_blendCNR = m_hiBlendCNR = std::max(cnr, stereo);
+            m_blendStarted = true;
+        }
+
+        m_blendCNR = cnrControl(m_blendCNR, cnr, dt, m_settings.m_blendAttack, m_settings.m_blendRelease, blendDeadBand);
+        m_hiBlendCNR = cnrControl(m_hiBlendCNR, cnr, dt, 0.5f * m_settings.m_blendAttack, 0.5f * m_settings.m_blendRelease, blendDeadBand);
+        m_blendLo = std::clamp((m_blendCNR - mono) / (stereo - mono), 0.0f, 1.0f);
+        m_blendHi = std::clamp((m_hiBlendCNR - hiMono) / (stereo - hiMono), 0.0f, 1.0f);
         // above 3 kHz never more stereo than below
         m_blendHi = m_settings.m_highBlend ? std::min(m_blendHi, m_blendLo) : m_blendLo;
     }
     else
     {
         m_blendLo = m_blendHi = 0.0f;
-        m_blendCNR = m_hiBlendCNR = m_blendCNRMono; // from mono again
+        m_blendStarted = false;
     }
 
     if (m_settings.m_softMute && m_cnr.valid())
     {
         // no need to follow above the start
-        m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f), softMuteStart);
-        m_muteTarget = std::pow(10.0f, -softMuteDB(m_muteCNR, m_settings.m_rfBandwidth >= 220000) / 20.0f);
+        const float muteStart = std::min(m_settings.m_softMuteCNR, 15.0f);
+        m_muteCNR = std::min(cnrControl(m_muteCNR, cnr, dt, 0.12f, 0.5f, 0.0f), muteStart);
+        m_muteTarget = std::pow(10.0f, -softMuteDB(m_muteCNR, muteStart, m_settings.m_rfBandwidth >= 220000) / 20.0f);
     }
     else
     {
@@ -177,7 +192,7 @@ void BFMDemodSink::processRDS(const Complex& sample)
 
     if (m_rdsDemod.process(sample, bit))
     {
-        if (m_rdsDecoder.frameSync(bit)) {
+        if (m_rdsDecoder.frameSync(bit, m_rdsDemod.getSoft())) {
             m_rdsParser.parseGroup(m_rdsDecoder.getGroup());
         }
     }
@@ -207,11 +222,12 @@ BFMDemodSink::BFMDemodSink() :
 	m_fmExcursion(default_excursion),
 	m_diffGain(2.0),
 	m_stereoMix(0.0),
-	m_blendCNR(m_blendCNRMono),
-	m_hiBlendCNR(m_blendCNRMono),
+	m_blendStarted(false),
+	m_blendCNR(BFMDemodSettings::m_blendMonoCNRDefault),
+	m_hiBlendCNR(BFMDemodSettings::m_blendMonoCNRDefault),
 	m_blendLo(0.0),
 	m_blendHi(0.0),
-	m_muteCNR(softMuteStart),
+	m_muteCNR(BFMDemodSettings::m_softMuteCNRDefault),
 	m_muteTarget(1.0),
 	m_muteGain(1.0),
 	m_blendDelayPtr(0),

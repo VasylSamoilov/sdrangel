@@ -40,10 +40,12 @@ if(NOT SERVER_MODE)
         ${bfm_SOURCES}
         bfmdemodgui.cpp
         bfmdemodgui.ui
+        bfmdemodblenddialog.cpp
     )
     set(bfm_HEADERS
         ${bfm_HEADERS}
         bfmdemodgui.h
+        bfmdemodblenddialog.h
     )
 
     set(TARGET_NAME ${PLUGINS_PREFIX}demodbfm)

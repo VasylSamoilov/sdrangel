@@ -26,9 +26,11 @@ public:
 	RDSDecoder();
 	~RDSDecoder();
 
-	bool frameSync(bool bit);
+	//! soft: the bit's strength from the demodulator, negative without (burst table correction then)
+	bool frameSync(bool bit, float soft = -1.0f);
 	unsigned int *getGroup() { return m_group; }
 	bool synced() const { return m_sync == SYNC; }
+	unsigned int getSlips() const { return m_slips; }
 	//! blocks corrected / bad in the last m_windowSize blocks
 	int getCorrectedBlocks() const { return m_windowCorrected; }
 	int getBadBlocks() const { return m_windowBad; }
@@ -46,6 +48,9 @@ protected:
 	void enter_sync(unsigned int sync_block_number);
 	void enter_no_sync();
 	bool correctBlock(unsigned int& dataword, unsigned int checkword, unsigned int offsetIndex);
+	bool isOffset(unsigned long reg, unsigned int blockNumber);
+	bool isPI(unsigned long reg);
+	bool softCorrect(unsigned long reg, unsigned int offsetIndex, unsigned int& dataword, bool& flipLast);
 
 private:
 	static const int m_maxBurst = 2;   //!< max corrected burst length (bits)
@@ -71,6 +76,18 @@ private:
 	bool           m_groupAssemblyStarted;
 	bool           m_goodBlock;
 	unsigned int   m_group[4];
+	int            m_lateCheck;    //!< block number of a lost block to check one bit later, -1 none
+	unsigned int   m_slips;        //!< one bit clock slips corrected
+	int            m_lastPI;       //!< PI of the last block A received exactly, -1 none
+	// soft correction: symbol strengths relative to their mean, the last 64
+	static const int m_softSize = 64;
+	float          m_symRel[m_softSize];
+	float          m_symMean;
+	unsigned long  m_bitTime;
+	bool           m_haveSoft;
+	bool           m_pendingFlip;  //!< the next block's first bit flipped (its symbol corrected)
+	unsigned int   m_softMask[27]; //!< symbol j: bits j - 1 and j of the block
+	unsigned int   m_softSyn[27];
 
 	/* see page 59, Annex C, table C.1 in the standard
 	 * offset word C' has been put at the end */

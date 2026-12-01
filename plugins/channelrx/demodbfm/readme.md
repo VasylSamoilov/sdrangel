@@ -87,12 +87,28 @@ Adjust squelch in dB.
 
 <h3>A.15: Stereo blend</h3>
 
-With BL on, stereo is reduced toward mono as the carrier-to-noise ratio (CNR) drops: full stereo from 25 dB, mono at 15 dB and below. Off (default): full stereo whenever the pilot is locked. The tooltip shows the CNR, the stereo amount and the soft mute.
+With BL on, stereo is reduced toward mono as the carrier-to-noise ratio (CNR) drops: by default full stereo from 22 dB, mono at 16 dB and below, linear in between. Off (default): full stereo whenever the pilot is locked. The tooltip shows the CNR, the stereo amount and the soft mute.
 
-Right click opens the options:
+At pilot lock the audio starts in full stereo and then follows the measured CNR. Changes of the CNR within 1 dB do not move the blend.
 
+The defaults come from the measured audio signal-to-noise ratio (A-weighted, 1 kHz at 90 % deviation): stereo is about CNR + 15.5 dB, mono about CNR + 38 dB. Full stereo at 22 dB CNR gives 37.5 dB in stereo, mono at 16 dB gives 54 dB.
+
+Right click opens the stereo blend options:
+
+![BFM Demodulator plugin stereo blend](../../../doc/img/BFMDemod_plugin_blend.png)
+
+  - **CNR now**: the CNR measured and the stereo in use
+  - **Full stereo from**: full stereo at and above this CNR (default 22 dB)
+  - **Mono at**: mono at and below this CNR (default 16 dB), at least 1 dB below full stereo
+  - **Above 3 kHz mono at**: with high blend, the stereo above 3 kHz is gone at this CNR (default 19 dB)
+  - **Soft mute below**: with soft mute, the audio is attenuated below this CNR by the noise increase, at most 20 dB (default 12 dB, at most 15 dB)
+  - **Toward mono**: time to follow a falling CNR (default 2 s), high blend twice as fast
+  - **Toward stereo**: time to follow a rising CNR (default 5 s), high blend twice as fast
   - **High blend**: the stereo above 3 kHz, where most of the stereo noise is, is reduced first
-  - **Soft mute**: below a CNR of 12 dB the audio is attenuated by the noise increase (at most 20 dB)
+  - **Soft mute**: attenuation at low CNR as above
+  - **Defaults**: the default levels and times, high blend and soft mute on
+
+Changes apply at once. Cancel restores the settings the dialog opened with.
 
 The CNR is not measured with an RF bandwidth of 140 kHz or less: the blend then gives full stereo.
 
@@ -109,16 +125,20 @@ Details on the spectrum view and controls can be found [here](../../../sdrgui/gu
 
 DBPSK demodulator quality (0-100%)
 
+The RDS band is kept flat to 2.4 kHz. The subcarrier is tracked within 50 Hz of 3 times the pilot, as some stations send their RDS off the pilot, and the bit clock is the tracked subcarrier divided by 48 (EN 50067 1.5).
+
 <h3>C.2: Decoder synchronization</h3>
 
-Block quality over the last 50 blocks:
+Blocks lost (not received and not corrected) in the last 50 blocks:
 
-  - green: all blocks received without error
-  - yellow: some blocks corrected (bursts of up to 2 bits)
-  - red: some blocks with errors that could not be corrected
+  - green: at most 2
+  - yellow: 3 to 10
+  - red: more than 10
   - grey: not synchronized
 
-The tooltip shows the corrected and bad blocks and the bit error rate (corrected bits).
+The tooltip shows the corrected and lost blocks and the bit error rate (corrected bits).
+
+Blocks are corrected by the strength of their symbols: up to two of the weakest symbols are flipped when the result has exactly the expected offset word and no other choice is about as likely, not when many symbols are weak. A one bit clock slip is corrected at once when block A has the known PI one bit earlier or later (EN 50067 M.2.1.5.1).
 
 <h3>C.3: Decoder quality</h3>
 
