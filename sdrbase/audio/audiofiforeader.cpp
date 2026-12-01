@@ -419,11 +419,8 @@ void AudioFifoMixer::setSinkBuffer(unsigned int frames)
 
 void AudioFifoMixer::addFifo(AudioFifo *fifo)
 {
-    for (auto reader : m_readers)
-    {
-        if (reader->getFifo() == fifo) {
-            return;
-        }
+    if (std::any_of(m_readers.begin(), m_readers.end(), [fifo](const AudioFifoReader *r) { return r->getFifo() == fifo; })) {
+        return;
     }
 
     AudioFifoReader *reader = new AudioFifoReader(fifo, m_sampleRate);
@@ -431,16 +428,14 @@ void AudioFifoMixer::addFifo(AudioFifo *fifo)
     m_readers.push_back(reader);
 }
 
-void AudioFifoMixer::removeFifo(AudioFifo *fifo)
+void AudioFifoMixer::removeFifo(const AudioFifo *fifo)
 {
-    for (auto it = m_readers.begin(); it != m_readers.end(); ++it)
+    auto it = std::find_if(m_readers.begin(), m_readers.end(), [fifo](const AudioFifoReader *r) { return r->getFifo() == fifo; });
+
+    if (it != m_readers.end())
     {
-        if ((*it)->getFifo() == fifo)
-        {
-            delete *it;
-            m_readers.erase(it);
-            return;
-        }
+        delete *it;
+        m_readers.erase(it);
     }
 }
 

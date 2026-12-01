@@ -437,7 +437,7 @@ qint64 AudioOutputDevice::readData(char* data, qint64 maxLen)
         m_stallCounts.resize(readers.size(), 0);
         unsigned int i = 0;
 
-        for (auto reader : readers)
+        for (const AudioFifoReader *reader : readers)
         {
             if (reader->getStalls() != m_stallCounts[i])
             {
