@@ -26,9 +26,16 @@ public:
 	RDSDecoder();
 	~RDSDecoder();
 
-	//! soft: the bit's strength from the demodulator, negative without (burst table correction then)
+	//! soft: the bit's strength from the demodulator, negative without (burst table correction then).
+	//! True at every group slot while synced (one per 104 bits), complete or not: see getGroupMask()
 	bool frameSync(bool bit, float soft = -1.0f);
 	unsigned int *getGroup() { return m_group; }
+	//! blocks of the group received (bit 0 A .. bit 3 D), 0xF complete
+	unsigned int getGroupMask() const { return m_groupMask; }
+	//! block b (0 A .. 3 D) of the group: BlockLost, BlockExact or the bits corrected (1, 2)
+	int getBlockStatus(int b) const { return m_groupStatus[b & 3]; }
+	static const int BlockLost = -1;  //!< not received, or not correctable
+	static const int BlockExact = 0;  //!< received without error
 	bool synced() const { return m_sync == SYNC; }
 	unsigned int getSlips() const { return m_slips; }
 	//! blocks corrected / bad in the last m_windowSize blocks
@@ -71,11 +78,11 @@ private:
 	unsigned int   m_blockBitCounter;
 	unsigned int   m_wrongBlocksCounter;
 	unsigned int   m_blocksCounter;
-	unsigned int   m_groupGoodBlocksCounter;
 	unsigned char  m_blockNumber;
-	bool           m_groupAssemblyStarted;
 	bool           m_goodBlock;
 	unsigned int   m_group[4];
+	unsigned int   m_groupMask;
+	int            m_groupStatus[4];
 	int            m_lateCheck;    //!< block number of a lost block to check one bit later, -1 none
 	unsigned int   m_slips;        //!< one bit clock slips corrected
 	int            m_lastPI;       //!< PI of the last block A received exactly, -1 none

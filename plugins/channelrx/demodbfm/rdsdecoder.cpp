@@ -35,9 +35,9 @@ RDSDecoder::RDSDecoder()
 	m_blocksCounter        = 0;
 	m_blockBitCounter      = 0;
 	m_blockNumber          = 0;
-	m_groupAssemblyStarted = false;
+	m_groupMask            = 0;
+	m_groupStatus[0] = m_groupStatus[1] = m_groupStatus[2] = m_groupStatus[3] = BlockLost;
 	m_sync                 = NO_SYNC;
-	m_groupGoodBlocksCounter = 0;
 	m_wrongBlocksCounter   = 0;
 	m_goodBlock            = false;
 	m_qua                  = 0.0f;
@@ -394,30 +394,24 @@ bool RDSDecoder::frameSync(bool bit, float soft)
 			m_windowBad += (status < 0) ? 1 : 0;
 			m_windowIndex = (m_windowIndex + 1) % m_windowSize;
 
-			//done checking CRC
-			if (m_blockNumber == 0 && m_goodBlock)
+			// the group: its blocks received in the mask, a lost one 0; each block's status
+			if (m_blockNumber == 0)
 			{
-				m_groupAssemblyStarted = true;
-				m_groupGoodBlocksCounter = 1;
+				m_groupMask = 0;
+
+				for (int b = 0; b < 4; b++) {
+					m_groupStatus[b] = BlockLost;
+				}
 			}
 
-			if (m_groupAssemblyStarted)
-			{
-				if (!m_goodBlock)
-				{
-					m_groupAssemblyStarted = false;
-				}
-				else
-				{
-					m_group[m_blockNumber] = dataword;
-					m_groupGoodBlocksCounter++;
+			m_group[m_blockNumber] = m_goodBlock ? dataword : 0;
+			m_groupMask |= m_goodBlock ? (1U << m_blockNumber) : 0;
+			m_groupStatus[m_blockNumber] = status;
 
-					// only on a good block (no repeated group)
-					if (m_groupGoodBlocksCounter == 5)
-					{
-						group_ready = true; //decode_group(group); pass on to the group parser
-					}
-				}
+			// every group slot while synced (104 bits, 87.6 ms), complete or not: the
+			// stream keeps its pace through a fade
+			if (m_blockNumber == 3) {
+				group_ready = true;
 			}
 
 			m_blockBitCounter = early ? 1 : 0; // after a slip one bit earlier: one bit of the next block in
@@ -468,7 +462,9 @@ void RDSDecoder::enter_sync(unsigned int sync_block_number)
 	m_blockBitCounter      = 0;
 	// offset index to block number (C' is block 2)
 	m_blockNumber          = (offset_pos[sync_block_number] + 1) % 4;
-	m_groupAssemblyStarted = false;
+	m_groupMask            = 0;
+	m_groupStatus[0] = m_groupStatus[1] = m_groupStatus[2] = m_groupStatus[3] = BlockLost;
+	memset(m_group, 0, sizeof(m_group));
 	m_lateCheck            = -1;
 	m_pendingFlip          = false;
 	m_sync                 = SYNC;

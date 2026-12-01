@@ -192,7 +192,8 @@ void BFMDemodSink::processRDS(const Complex& sample)
 
     if (m_rdsDemod.process(sample, bit))
     {
-        if (m_rdsDecoder.frameSync(bit, m_rdsDemod.getSoft())) {
+        // a group slot: the display takes the complete groups
+        if (m_rdsDecoder.frameSync(bit, m_rdsDemod.getSoft()) && (m_rdsDecoder.getGroupMask() == 0xF)) {
             m_rdsParser.parseGroup(m_rdsDecoder.getGroup());
         }
     }
