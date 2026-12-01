@@ -430,7 +430,7 @@ qint64 AudioOutputDevice::readData(char* data, qint64 maxLen)
             return 0;
         }
 
-        m_mixer.read(m_mixBuffer.data(), samplesPerBuffer);
+        m_mixer.mix(m_mixBuffer.data(), samplesPerBuffer);
 
         // a FIFO without audio for too long was stopped: tell its owner
         const auto& readers = m_mixer.getReaders();

@@ -121,7 +121,7 @@ public:
     void removeFifo(const AudioFifo *fifo);
 
     unsigned int available(int64_t nowMs);   //!< frames that can be mixed now for all playing FIFOs
-    unsigned int read(int32_t *mix, unsigned int nbFrames); //!< mixes nbFrames (nbFrames <= available())
+    unsigned int mix(int32_t *out, unsigned int nbFrames); //!< mixes nbFrames (nbFrames <= available())
     const std::list<AudioFifoReader*>& getReaders() const { return m_readers; }
 
 private:
