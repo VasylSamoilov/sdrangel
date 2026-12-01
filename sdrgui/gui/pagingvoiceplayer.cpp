@@ -125,7 +125,7 @@ bool PagingVoicePlayer::play(const QString& file, QString& error)
 
     m_samples.swap(audio.m_samples);
     m_position = 0.0;
-    m_padded = false;
+    m_padLeft = -1;
     m_file = file;
     m_playing = true;
     attach();
@@ -178,13 +178,25 @@ void PagingVoicePlayer::feed()
     }
     else if (m_position >= (double) m_samples.size() - 1.0)
     {
-        if (!m_padded) // 100 ms of silence after the end: the output reads whole blocks, so the end is played
+        // After the end, silence at the same pace for the output's latency (its buffer and reserve)
+        // and 100 ms more: what the output still holds of the file is played before it can stop
+        if (m_padLeft < 0)
         {
-            std::vector<AudioSample> silence(m_sampleRate / 10, AudioSample{0, 0});
-            m_audioFifo.write((const quint8*) silence.data(), (uint32_t) silence.size());
-            m_padded = true;
+            AudioDeviceManager *audioDeviceManager = DSPEngine::instance()->getAudioDeviceManager();
+            double latency = audioDeviceManager->getOutputLatency(audioDeviceManager->getOutputDeviceIndex(m_deviceName));
+            m_padLeft = (int) ((latency + 0.1) * m_sampleRate);
         }
-        else if (m_audioFifo.fill() < (uint32_t) (m_sampleRate / 20)) // what is left is silence
+
+        uint32_t room = (fill < target) ? target - fill : 0;
+        uint32_t n = std::min(room, (uint32_t) m_padLeft);
+
+        if (n > 0)
+        {
+            std::vector<AudioSample> silence(n, AudioSample{0, 0});
+            m_audioFifo.write((const quint8*) silence.data(), n);
+            m_padLeft -= (int) n;
+        }
+        else if ((m_padLeft == 0) && (m_audioFifo.fill() < (uint32_t) (m_sampleRate / 20))) // what is left is silence
         {
             stop();
         }
