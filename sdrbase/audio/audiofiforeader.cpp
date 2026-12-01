@@ -503,14 +503,14 @@ unsigned int AudioFifoMixer::available(int64_t nowMs)
     return anyStarted ? minAvailable : 0;
 }
 
-unsigned int AudioFifoMixer::read(int32_t *mix, unsigned int nbFrames)
+unsigned int AudioFifoMixer::mix(int32_t *out, unsigned int nbFrames)
 {
-    std::fill(mix, mix + 2 * nbFrames, 0);
+    std::fill(out, out + 2 * nbFrames, 0);
 
     for (auto reader : m_readers)
     {
         if (reader->isStarted()) {
-            reader->mix(mix, nbFrames);
+            reader->mix(out, nbFrames);
         }
     }
 
