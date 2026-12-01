@@ -118,7 +118,7 @@ public:
     void setSampleRate(unsigned int sampleRate);
     void setSinkBuffer(unsigned int frames);  //!< the sink's buffer: start threshold and how long to wait for a late FIFO
     void addFifo(AudioFifo *fifo);
-    void removeFifo(AudioFifo *fifo);
+    void removeFifo(const AudioFifo *fifo);
 
     unsigned int available(int64_t nowMs);   //!< frames that can be mixed now for all playing FIFOs
     unsigned int read(int32_t *mix, unsigned int nbFrames); //!< mixes nbFrames (nbFrames <= available())
