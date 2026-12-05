@@ -105,6 +105,7 @@ set(sdrbase_SOURCES
     audio/audioopus.cpp
     audio/audiooutputdevice.cpp
     audio/audioinputdevice.cpp
+    audio/audioinputreader.cpp
     audio/audionetsink.cpp
     audio/audioresampler.cpp
 
@@ -389,6 +390,7 @@ set(sdrbase_HEADERS
     audio/audiooutputdevice.h
     audio/audioopus.h
     audio/audioinputdevice.h
+    audio/audioinputreader.h
     audio/audionetsink.h
     audio/audioresampler.h
 
@@ -910,3 +912,9 @@ target_link_libraries(audioblockwritertest Qt::Core sdrbase)
 #   cmake --build <build dir> --target audiofiforeadertest
 add_executable(audiofiforeadertest EXCLUDE_FROM_ALL audio/test/audiofiforeadertest.cpp)
 target_link_libraries(audiofiforeadertest Qt::Core sdrbase)
+
+# Self test of AudioInputReader (simulated time; replays, drops and zero fills of labelled samples), not built by
+# default:
+#   cmake --build <build dir> --target audioinputreadertest
+add_executable(audioinputreadertest EXCLUDE_FROM_ALL audio/test/audioinputreadertest.cpp)
+target_link_libraries(audioinputreadertest Qt::Core sdrbase)
