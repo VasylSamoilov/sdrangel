@@ -43,7 +43,9 @@ const int kSatLostCount = 5;
 const int kSatChangeCount = 5;
 const double kSigQuality = 0.80;
 const double kSigLevel = 0.20;              // relative to the FSK deviation
-const int kSigDetectCount = 6;
+// 4 windows (267 ms): with 6 (400 ms, the whole flash, 553-A 2.6.4.4) a flash a little short or
+// weak was missed (osmocom d10485806)
+const int kSigDetectCount = 4;
 const int kSigLostCount = 4;
 
 } // namespace
@@ -78,7 +80,10 @@ SatDetector::SatDetector(double sampleRate) :
     m_pending(-1),
     m_pendingCount(0),
     m_tone(false),
-    m_toneCount(0)
+    m_toneCount(0),
+    m_windowSeconds(static_cast<double>(m_window.size()) / sampleRate),
+    m_windows(0),
+    m_toneWindow(0)
 {
     for (int i = 0; i < kHammingPoints; i++) {
         m_hamming[static_cast<size_t>(i)] = 0.54 - 0.46 * std::cos(2.0 * kPi * i / kHammingPoints);
@@ -195,6 +200,9 @@ void SatDetector::decode()
     double sigQuality = (results[4] > results[3] && results[4] > 0.001) ? (results[4] - results[3]) / results[4] : 0.0;
     sigQuality = std::max(sigQuality, 0.0);
 
+    // the tone's length from the windows, not from the detection times (those are its length
+    // minus 2 windows: a flash of 400 ms read 267 ms): the first window with it to the first without
+    m_windows++;
     if (sigQuality > kSigQuality && sigLevel > kSigLevel)
     {
         if (!m_tone)
@@ -203,8 +211,9 @@ void SatDetector::decode()
             {
                 m_tone = true;
                 m_toneCount = 0;
+                m_toneWindow = m_windows - static_cast<uint64_t>(kSigDetectCount - 1);
                 if (m_toneSink) {
-                    m_toneSink(true, sigQuality);
+                    m_toneSink(true, sigQuality, 0.0);
                 }
             }
         }
@@ -220,8 +229,9 @@ void SatDetector::decode()
             {
                 m_tone = false;
                 m_toneCount = 0;
+                const uint64_t offWindow = m_windows - static_cast<uint64_t>(kSigLostCount - 1);
                 if (m_toneSink) {
-                    m_toneSink(false, 0.0);
+                    m_toneSink(false, 0.0, static_cast<double>(offWindow - m_toneWindow) * m_windowSeconds);
                 }
             }
         }

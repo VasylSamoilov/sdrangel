@@ -89,7 +89,6 @@ private:
     TraceTap m_traceTap;
     FvcTrace m_fvcTrace;
     uint64_t m_received = 0;            // samples
-    uint64_t m_toneSince = 0;
     bool m_toneOn = false;              // the phone's signalling tone, as the detector has it
     int m_tracedSat = -1;               // the SAT last shown, -1 none or lost
     std::string m_calledAddress;        // the RVC's called address being received

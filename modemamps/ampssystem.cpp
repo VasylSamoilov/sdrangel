@@ -673,7 +673,7 @@ void AmpsSystem::satChanged(int channel, int scc)
     }
 }
 
-void AmpsSystem::signallingTone(int channel, bool on)
+void AmpsSystem::signallingTone(int channel, bool on, double length)
 {
     if (!valid(channel)) {
         return;
@@ -729,7 +729,7 @@ void AmpsSystem::signallingTone(int channel, bool on)
         if (t->stStart < 0.0) {
             return;
         }
-        const double duration = now - t->stStart;
+        const double duration = length > 0.0 ? length : now - t->stStart;
         t->stStart = -1.0;
         if (t->kind == TimerKind::StRelease)
         {
@@ -767,7 +767,7 @@ void AmpsSystem::signallingTone(int channel, bool on)
             t->stStart = now;
             return;
         }
-        if (t->stStart >= 0.0 && now - t->stStart >= kFlashMax)
+        if (t->stStart >= 0.0 && (length > 0.0 ? length : now - t->stStart) >= kFlashMax)
         {
             log(t->subscriber.number() + ": release confirmed by the phone");
             t->timer.stop();

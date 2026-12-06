@@ -42,6 +42,7 @@ struct Events
 {
     std::vector<std::pair<int, int>> sat;   // (window, scc)
     std::vector<std::pair<int, bool>> tone; // (window, on)
+    std::vector<double> toneLength;         // the length given with each tone event
     int window = 0;
 };
 
@@ -75,7 +76,10 @@ static SatDetector detector(Events& e)
 {
     SatDetector d(kRate);
     d.setSatSink([&e](int scc, double) { e.sat.push_back({e.window, scc}); });
-    d.setToneSink([&e](bool on, double) { e.tone.push_back({e.window, on}); });
+    d.setToneSink([&e](bool on, double, double length) {
+        e.tone.push_back({e.window, on});
+        e.toneLength.push_back(length);
+    });
     return d;
 }
 
@@ -113,7 +117,8 @@ static void testLevels()
     CHECK(e.sat.size() == 2 && e.sat[1].second == -1);
 }
 
-// The signalling tone: on after 6 windows, off after 4; at a tenth of the deviation not at all
+// The signalling tone: on after 4 windows, off after 4, its length the windows with it (10 of 1/15 s,
+// not the 8 between the detections); at a tenth of the deviation not at all
 static void testSignallingTone()
 {
     std::mt19937 gen(3);
@@ -122,10 +127,12 @@ static void testSignallingTone()
 
     feed(d, e, 3, 1, 1.0, 0.1, gen);
     feed(d, e, 10, 1, 1.0, 1.0, gen);
-    CHECK(e.tone.size() == 1 && e.tone[0].second && e.tone[0].first == 8);
+    CHECK(e.tone.size() == 1 && e.tone[0].second && e.tone[0].first == 6);
+    CHECK(e.toneLength.size() == 1 && e.toneLength[0] == 0.0);
     CHECK(d.tone());
     feed(d, e, 10, 1, 1.0, 0.0, gen);
     CHECK(e.tone.size() == 2 && !e.tone[1].second && e.tone[1].first == 16);
+    CHECK(e.toneLength.size() == 2 && std::fabs(e.toneLength[1] - 10.0 / 15.0) < 1e-3);
     CHECK(d.sat() == 1);                    // the SAT stays through the tone
 }
 
