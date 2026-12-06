@@ -138,10 +138,54 @@ static void testOneDirection()
     CHECK(amplitude(out, 1, 1000.0, 4800) < 0.002);                // nothing on the far end's side
 }
 
+// The speaker's device changes its rate during a call: the call goes on at the new rate, at its
+// speed (the 1 kHz tone stays 1 kHz), nothing dropped or played twice.
+static void testOutputRate()
+{
+    const double ref = CallListener::kReferenceLevel;
+    CallListener l(kOut);
+    l.setMode(CallListener::Mode::FromPhone);
+    std::vector<int16_t> before = run(l, 1.0);
+    const size_t framesBefore = before.size() / 2;
+
+    l.setOutputRate(44100);
+    std::vector<int16_t> after;
+    const int blocks = 50;
+    for (int b = 0; b < blocks; b++)
+    {
+        const std::vector<float> a = tone(1000.0, 1.0, 160, (50 + b) * 160);
+        l.fromPhone(a.data(), 160);
+        l.toPhone(a.data(), 160);
+        l.take(after);
+    }
+    const size_t framesAfter = after.size() / 2;
+    // 1 s of the call at each rate (give or take the interpolator's few samples)
+    CHECK(framesBefore > 48000 - 100 && framesBefore < 48000 + 100);
+    CHECK(framesAfter > 44100 - 100 && framesAfter < 44100 + 100);
+
+    // the tone at 1 kHz at the new rate, at the reference level
+    double re = 0.0, im = 0.0;
+    size_t n = 0;
+    for (size_t f = 4410; 2 * f < after.size(); f++, n++)
+    {
+        const double v = after[2 * f] / 32767.0;
+        re += v * std::cos(2.0 * M_PI * 1000.0 * f / 44100.0);
+        im += v * std::sin(2.0 * M_PI * 1000.0 * f / 44100.0);
+    }
+    const double a = n ? 2.0 * std::sqrt(re * re + im * im) / n : 0.0;
+    CHECK(std::fabs(a / ref - 1.0) < 0.05);
+
+    // an unchanged rate changes nothing
+    l.setOutputRate(44100);
+    std::vector<int16_t> again = run(l, 0.2);
+    CHECK(again.size() / 2 > 8820 - 100 && again.size() / 2 < 8820 + 100);
+}
+
 int main()
 {
     testModes();
     testOneDirection();
+    testOutputRate();
     if (g_failures == 0) {
         std::printf("all call listener tests passed\n");
     }

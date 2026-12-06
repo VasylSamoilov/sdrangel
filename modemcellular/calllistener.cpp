@@ -71,6 +71,16 @@ void CallListener::setVolumeDb(double db)
     m_gain = kReferenceLevel * std::pow(10.0, std::min(db, 0.0) / 20.0);
 }
 
+void CallListener::setOutputRate(int outputRate)
+{
+    if (outputRate <= 0) {
+        return;
+    }
+    // the interpolator works at the call's rate: only the step to the next output frame changes
+    m_outputRate = outputRate;
+    m_step = static_cast<Real>(kCallRate / outputRate);
+}
+
 void CallListener::fromPhone(const float* samples, int count)
 {
     if (m_mode != Mode::Off) {
