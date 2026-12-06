@@ -435,10 +435,13 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
         case State::MoAssign:
         case State::MtAssign:
         {
-            // the voice channel is keyed (SAT, no speech) while its designation goes out
+            // the voice channel is keyed (SAT, no speech) while its designation goes out; its SAT
+            // detector starts afresh there (the channel's mode changes)
             Channel& vc = m_channels[t->voiceChannel];
-            if (!vc.busy && vc.mode == AmpsMode::Off) {
+            if (!vc.busy && vc.mode == AmpsMode::Off)
+            {
                 vc.mode = AmpsMode::Silence;
+                vc.sat = -1;
             }
             setState(t, t->state == State::MoAssign ? State::MoAssignSend : State::MtAssignSend);
             message = FoccMessage::voiceChannel(si.dcc, s.min1, s.min2, static_cast<uint8_t>(vc.config.scc), si.vmac,
@@ -473,12 +476,17 @@ void AmpsSystem::assignVoiceChannel(Transaction* t)
     }
     Channel& c = m_channels[vc];
     c.busy = true;
-    c.sat = -1;
     c.mode = AmpsMode::Silence;
     t->channel = vc;
     t->kind = TimerKind::Sat;
     t->timer.start(kSatTimeout1 + m_config.roundTrip);
     setState(t, t->mt ? State::MtAssignConfirm : State::MoAssignConfirm);
+    // the phone takes the first repeat of the designation it decodes: its SAT may be there before
+    // the designation is out (the detector reports it once); it confirms the channel now (osmocom
+    // 51f43cf39)
+    if (c.sat >= 0) {
+        satChanged(vc, c.sat);
+    }
 }
 
 void AmpsSystem::callFailed(Transaction* t, modemcellular::Cause cause)
