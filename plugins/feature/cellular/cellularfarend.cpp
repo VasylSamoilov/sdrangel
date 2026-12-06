@@ -126,6 +126,9 @@ CellularInputAudio::CellularInputAudio(int rate) :
     m_remain(0.0f)
 {
     m_resampler.create(kPhases, m_rate, kCutoff, kTapsPerPhase);
+    // each chunk of the device into the reader as it comes (on the device's thread, after the
+    // FIFO's lock; the reader has its own): the FIFO (250 ms) does not fill while the worker is late
+    QObject::connect(&m_fifo, &AudioFifo::dataReady, [this]() { m_reader.readFifo(); });
 }
 
 CellularMusicInput::CellularMusicInput(const QString& device) :
