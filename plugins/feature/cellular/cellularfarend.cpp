@@ -117,30 +117,42 @@ std::shared_ptr<std::vector<float>> CellularFarEndAudio::loadClip(const QString&
     return clip;
 }
 
-CellularMusicInput::CellularMusicInput(const QString& device) :
+CellularInputAudio::CellularInputAudio(int rate) :
     m_fifo(48000),
-    m_rate(48000),
-    m_distance(6.0f),
+    m_rate(rate > 0 ? rate : 48000),
+    m_distance(static_cast<Real>(m_rate / kCallRate)),
     m_remain(0.0f)
+{
+    m_resampler.create(kPhases, m_rate, kCutoff, kTapsPerPhase);
+    m_fifo.setSize(static_cast<uint32_t>(m_rate));          // 1 s
+}
+
+CellularMusicInput::CellularMusicInput(const QString& device)
 {
     AudioDeviceManager *audio = DSPEngine::instance()->getAudioDeviceManager();
     const int index = device.isEmpty() ? -1 : audio->getInputDeviceIndex(device);
-    const int rate = audio->getInputSampleRate(index);
-    m_rate = rate > 0 ? rate : 48000;
-    m_distance = static_cast<Real>(m_rate / kCallRate);
-    m_resampler.create(kPhases, m_rate, kCutoff, kTapsPerPhase);
-    m_fifo.setSize(static_cast<uint32_t>(m_rate));          // 1 s
-    audio->addAudioSource(&m_fifo, &m_queue, index);
+    m_input = std::make_unique<CellularInputAudio>(audio->getInputSampleRate(index));
+    audio->addAudioSource(m_input->fifo(), &m_queue, index);
 }
 
 CellularMusicInput::~CellularMusicInput()
 {
-    DSPEngine::instance()->getAudioDeviceManager()->removeAudioSource(&m_fifo);
+    DSPEngine::instance()->getAudioDeviceManager()->removeAudioSource(m_input->fifo());
+}
+
+void CellularMusicInput::fill(float* samples, int count)
+{
+    m_input->fill(samples, count, QDateTime::currentMSecsSinceEpoch());
 }
 
 void CellularMusicInput::drain()
 {
-    if (QDateTime::currentMSecsSinceEpoch() - m_lastFill < 200) {
+    m_input->drain(QDateTime::currentMSecsSinceEpoch());
+}
+
+void CellularInputAudio::drain(qint64 nowMs)
+{
+    if (nowMs - m_lastFill < 200) {
         return;
     }
     const uint32_t available = m_fifo.fill();
@@ -152,9 +164,9 @@ void CellularMusicInput::drain()
     m_ready.clear();
 }
 
-void CellularMusicInput::fill(float* samples, int count)
+void CellularInputAudio::fill(float* samples, int count, qint64 nowMs)
 {
-    m_lastFill = QDateTime::currentMSecsSinceEpoch();
+    m_lastFill = nowMs;
     // what the device delivered, mixed to mono and resampled to 8 kHz
     const uint32_t available = m_fifo.fill();
     m_block.resize(available);

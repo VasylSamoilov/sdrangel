@@ -38,8 +38,36 @@ namespace CellularFarEndAudio
     std::vector<float> to8k(const std::vector<float>& samples, int rate);
 }
 
-// An SDRangel audio input as a live music source at 8 kHz. The input device delivers into a FIFO;
-// fill() takes what is there, resampled; missing samples are silence.
+// The FIFO of an audio input read as 8 kHz samples: fill() takes what is there, resampled; missing
+// samples are silence. It does not register the FIFO with a device (CellularMusicInput does).
+class CellularInputAudio
+{
+public:
+    explicit CellularInputAudio(int rate);
+    CellularInputAudio(const CellularInputAudio&) = delete;
+    CellularInputAudio& operator=(const CellularInputAudio&) = delete;
+
+    AudioFifo *fifo() { return &m_fifo; }
+    // nowMs: the time in ms (any origin, the same for fill and drain)
+    void fill(float* samples, int count, qint64 nowMs);
+    // what the device delivered while nothing took it (no call for 200 ms) is thrown away, so the
+    // FIFO does not overflow and a call starts with what is said now; call once per block
+    void drain(qint64 nowMs);
+    int rate() const { return m_rate; }
+
+private:
+    AudioFifo m_fifo;
+    int m_rate;
+    Interpolator m_resampler;
+    Real m_distance;                // input samples per 8 kHz sample
+    Real m_remain;
+    std::vector<float> m_ready;     // 8 kHz samples not taken yet
+    std::vector<AudioSample> m_block;
+    qint64 m_lastFill = 0;          // nowMs of the last fill()
+};
+
+// An SDRangel audio input as a live music source at 8 kHz (the music far end, the console's
+// microphone): the input device delivers into the FIFO of a CellularInputAudio.
 class CellularMusicInput
 {
 public:
@@ -50,21 +78,12 @@ public:
     CellularMusicInput& operator=(const CellularMusicInput&) = delete;
 
     void fill(float* samples, int count);
-    // what the device delivered while nothing took it (no call for 200 ms) is thrown away, so the
-    // FIFO does not overflow and a call starts with what is said now; call once per block
     void drain();
-    int rate() const { return m_rate; }
+    int rate() const { return m_input->rate(); }
 
 private:
-    AudioFifo m_fifo;
+    std::unique_ptr<CellularInputAudio> m_input;
     MessageQueue m_queue;           // notifications of the device, not used
-    int m_rate;
-    Interpolator m_resampler;
-    Real m_distance;                // input samples per 8 kHz sample
-    Real m_remain;
-    std::vector<float> m_ready;     // 8 kHz samples not taken yet
-    std::vector<AudioSample> m_block;
-    qint64 m_lastFill = 0;          // ms since the epoch of the last fill()
 };
 
 #endif // INCLUDE_FEATURE_CELLULARFAREND_H_
