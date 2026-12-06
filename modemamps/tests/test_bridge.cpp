@@ -139,7 +139,7 @@ static void testEcho()
     CHECK(amplitude(received, 3.8, 5.0) < 0.01);
 
     s.amps.signallingTone(1, true);
-    s.clock.advance(48000);
+    s.clock.advance(86400);                             // the release: 1.8 s of tone
     s.amps.signallingTone(1, false);
     s.bridge->run();
     CHECK(s.cellular.callCount() == 0 && s.amps.mode(1) == AmpsMode::Off);
@@ -201,7 +201,7 @@ static void testCallToPhone()
 
     // the caller hangs up: the called phone gets our release
     s.amps.signallingTone(1, true);
-    s.clock.advance(48000);
+    s.clock.advance(86400);                             // the release: 1.8 s of tone
     s.amps.signallingTone(1, false);
     for (int k = 0; k < 5; k++) {
         s.step(1, 2.0 + k * 0.02, false, received);

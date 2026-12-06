@@ -736,12 +736,23 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
             t->timer.stop();
             t->kind = TimerKind::None;
         }
-        if (duration > kFlashMax)
+        if (duration >= kReleaseMin)
         {
             phoneReleased(t);
             return;
         }
-        if (duration >= kFlashMin)
+        char text[96];
+        if (duration > kFlashMax)
+        {
+            std::snprintf(text, sizeof(text), ": tone of %.2f s, neither a flash nor a release: ignored", duration);
+            log(t->subscriber.number() + text);
+        }
+        else if (duration >= kFlashMin && m_channels[channel].sat < 0)
+        {
+            std::snprintf(text, sizeof(text), ": tone of %.2f s without the SAT at its end: not a flash, ignored", duration);
+            log(t->subscriber.number() + text);
+        }
+        else if (duration >= kFlashMin)
         {
             // osmocom: the flash goes to the network; a second later the called address is asked
             // for (Send Called-Address, ORDER 8): the digits the user dialled before the flash
@@ -767,7 +778,7 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
             t->stStart = now;
             return;
         }
-        if (t->stStart >= 0.0 && (length > 0.0 ? length : now - t->stStart) >= kFlashMax)
+        if (t->stStart >= 0.0 && (length > 0.0 ? length : now - t->stStart) >= kReleaseConfirmMin)
         {
             log(t->subscriber.number() + ": release confirmed by the phone");
             t->timer.stop();
