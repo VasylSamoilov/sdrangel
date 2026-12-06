@@ -272,6 +272,22 @@ std::vector<modemcellular::CarrierTuning> AmpsBaseStation::txTuning() const
     return out;
 }
 
+std::vector<modemcellular::CarrierTuning> AmpsBaseStation::txIdleTuning() const
+{
+    std::vector<modemcellular::CarrierTuning> out;
+
+    for (size_t i = 0; i < m_onAir.size(); i++)
+    {
+        if (keyed(i)) {
+            continue;
+        }
+        const int index = m_onAir[i];
+        const AmpsCarrierStatus& c = m_carriers[static_cast<size_t>(index)];
+        out.push_back(tuning(carrierId(static_cast<size_t>(index)), c.frequency.downlink, m_txSpan.centre));
+    }
+    return out;
+}
+
 bool AmpsBaseStation::txKeyingChanged()
 {
     const bool changed = m_keyingChanged;

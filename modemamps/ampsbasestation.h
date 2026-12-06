@@ -112,6 +112,8 @@ public:
     // (osmocom: an idle voice channel sends no power)
     std::vector<modemcellular::CarrierTuning> rxTuning() const;
     std::vector<modemcellular::CarrierTuning> txTuning() const;
+    // the carriers on air the transmitter does not send now (for the display of its channel)
+    std::vector<modemcellular::CarrierTuning> txIdleTuning() const;
     // true once after process() when the carriers the transmitter sends changed: tune it again
     bool txKeyingChanged();
 

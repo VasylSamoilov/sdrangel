@@ -123,9 +123,18 @@ static void testOthers()
     CHECK(t.lead == 4800 && t.carriers.size() == 2);
     CHECK(t.carriers[1].id == 10005 && t.carriers[1].offset == -200000.0);
     CHECK(t.carriers[0].passband == 8755.0 && t.carriers[0].spacing == 25000.0);
-    tuning.carriers.clear();
+    CHECK(t.idle.empty());
+    // the carriers configured and not transmitted now, shown by the transmitter's channel
+    tuning.idle = {{10359, 45000.0, 12000.0, 30000.0}, {10362, 135000.0, 12000.0, 30000.0}};
     wire = encodeTuning(tuning);
-    CHECK(decodeTuning(wire.data(), wire.size(), t) && t.carriers.empty());
+    CHECK(decodeTuning(wire.data(), wire.size(), t) && t.carriers.size() == 2 && t.idle.size() == 2);
+    CHECK(t.idle[1].id == 10362 && t.idle[1].offset == 135000.0 && t.idle[0].spacing == 30000.0);
+    wire.pop_back();
+    CHECK(!decodeTuning(wire.data(), wire.size(), t));
+    tuning.carriers.clear();
+    tuning.idle.clear();
+    wire = encodeTuning(tuning);
+    CHECK(decodeTuning(wire.data(), wire.size(), t) && t.carriers.empty() && t.idle.empty());
 
     WireTxStatus status;
     status.carriers = {1, 5};
