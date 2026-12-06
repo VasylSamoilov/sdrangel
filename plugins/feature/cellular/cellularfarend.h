@@ -24,6 +24,7 @@
 #include <QString>
 
 #include "audio/audiofifo.h"
+#include "audio/audioinputreader.h"
 #include "dsp/interpolator.h"
 #include "util/messagequeue.h"
 
@@ -38,8 +39,10 @@ namespace CellularFarEndAudio
     std::vector<float> to8k(const std::vector<float>& samples, int rate);
 }
 
-// The FIFO of an audio input read as 8 kHz samples: fill() takes what is there, resampled; missing
-// samples are silence. It does not register the FIFO with a device (CellularMusicInput does).
+// The FIFO of an audio input read as 8 kHz samples through SDRangel's AudioInputReader: a start
+// reserve against the device's chunks, no sample twice, the latency bounded; fill() takes what the
+// call needs, resampled, and missing samples are silence. It does not register the FIFO with a
+// device (CellularMusicInput does).
 class CellularInputAudio
 {
 public:
@@ -50,19 +53,19 @@ public:
     AudioFifo *fifo() { return &m_fifo; }
     // nowMs: the time in ms (any origin, the same for fill and drain)
     void fill(float* samples, int count, qint64 nowMs);
-    // what the device delivered while nothing took it (no call for 200 ms) is thrown away, so the
-    // FIFO does not overflow and a call starts with what is said now; call once per block
+    // while nothing takes the audio (no call for 200 ms) the reader keeps only the newest of it, so
+    // the FIFO does not overflow and a call starts with what is said now; call once per block
     void drain(qint64 nowMs);
     int rate() const { return m_rate; }
 
 private:
     AudioFifo m_fifo;
+    AudioInputReader m_reader;      // after its FIFO
     int m_rate;
     Interpolator m_resampler;
     Real m_distance;                // input samples per 8 kHz sample
     Real m_remain;
-    std::vector<float> m_ready;     // 8 kHz samples not taken yet
-    std::vector<AudioSample> m_block;
+    std::vector<float> m_ready;     // 8 kHz samples not taken yet (a few: the resampler's rest)
     qint64 m_lastFill = 0;          // nowMs of the last fill()
 };
 
