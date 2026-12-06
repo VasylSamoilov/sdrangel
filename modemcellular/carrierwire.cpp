@@ -280,6 +280,22 @@ std::vector<uint8_t> encodeNames(const WireNames& names)
         w.put(static_cast<uint8_t>(name.size()));
         w.putArray(name.data(), name.size());
     }
+    // then the types of the carriers
+    const uint32_t m = static_cast<uint32_t>(names.carriers.size());
+    if (names.types.size() != m || m > kMaxCarriers) {
+        return Writer(WireKind::None).take();
+    }
+    w.put(m);
+    for (uint32_t i = 0; i < m; i++)
+    {
+        const std::string& type = names.types[i];
+        if (type.size() > WireNames::kMaxName) {
+            return Writer(WireKind::None).take();
+        }
+        w.put(static_cast<int32_t>(names.carriers[i]));
+        w.put(static_cast<uint8_t>(type.size()));
+        w.putArray(type.data(), type.size());
+    }
     return w.take();
 }
 
@@ -300,6 +316,19 @@ bool decodeNames(const uint8_t* data, size_t size, WireNames& names)
         const uint8_t length = r.get<uint8_t>();
         names.names[i].resize(r.ok() ? length : 0);
         r.getArray(&names.names[i][0], names.names[i].size());
+    }
+    const uint32_t m = r.get<uint32_t>();
+    if (!r.ok() || m > kMaxCarriers) {
+        return false;
+    }
+    names.carriers.resize(m);
+    names.types.resize(m);
+    for (uint32_t i = 0; i < m && r.ok(); i++)
+    {
+        names.carriers[i] = r.get<int32_t>();
+        const uint8_t length = r.get<uint8_t>();
+        names.types[i].resize(r.ok() ? length : 0);
+        r.getArray(&names.types[i][0], names.types[i].size());
     }
     return r.done();
 }

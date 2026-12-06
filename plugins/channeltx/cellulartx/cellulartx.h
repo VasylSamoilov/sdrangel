@@ -96,6 +96,8 @@ public:
     Status status() const;
     // the names of the networks on the device by id, as the controller sent them
     std::map<int, QString> networkNames() const;
+    // the channel type of each carrier by id ("CC/PC", "VC"), as the controller sent them
+    std::map<int, QString> carrierTypes() const;
     // the speech to the phones of the calls on the carriers by id, as the controller sent it
     std::map<int, modemcellular::WireSpeech::Carrier> speech() const;
     qint64 getDeviceCenterFrequency() const { return m_centerFrequency; }
@@ -131,6 +133,7 @@ private:
     std::vector<std::complex<float>> m_buffer;
     QTimer m_statusTimer;
     std::map<int, QString> m_networkNames;     // under m_mutex
+    std::map<int, QString> m_carrierTypes;     // under m_mutex
     std::map<int, modemcellular::WireSpeech::Carrier> m_speech;    // under m_mutex
     std::map<int, qint64> m_speechAt;          // ms since the epoch of the last report of a carrier
 
