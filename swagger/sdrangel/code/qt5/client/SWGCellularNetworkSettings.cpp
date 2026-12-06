@@ -36,6 +36,12 @@ SWGCellularNetworkSettings::SWGCellularNetworkSettings() {
     m_enabled_isSet = false;
     system = 0;
     m_system_isSet = false;
+    sid = 0;
+    m_sid_isSet = false;
+    dcc = 0;
+    m_dcc_isSet = false;
+    scc = 0;
+    m_scc_isSet = false;
     country = nullptr;
     m_country_isSet = false;
     area = 0;
@@ -76,12 +82,6 @@ SWGCellularNetworkSettings::SWGCellularNetworkSettings() {
     m_music_loop_isSet = false;
     call_limit = 0;
     m_call_limit_isSet = false;
-    sid = 0;
-    m_sid_isSet = false;
-    dcc = 0;
-    m_dcc_isSet = false;
-    scc = 0;
-    m_scc_isSet = false;
     rx_device_set_index = 0;
     m_rx_device_set_index_isSet = false;
     tx_device_set_index = 0;
@@ -102,6 +102,12 @@ SWGCellularNetworkSettings::init() {
     m_enabled_isSet = false;
     system = 0;
     m_system_isSet = false;
+    sid = 0;
+    m_sid_isSet = false;
+    dcc = 0;
+    m_dcc_isSet = false;
+    scc = 0;
+    m_scc_isSet = false;
     country = new QString("");
     m_country_isSet = false;
     area = 0;
@@ -142,12 +148,6 @@ SWGCellularNetworkSettings::init() {
     m_music_loop_isSet = false;
     call_limit = 0;
     m_call_limit_isSet = false;
-    sid = 0;
-    m_sid_isSet = false;
-    dcc = 0;
-    m_dcc_isSet = false;
-    scc = 0;
-    m_scc_isSet = false;
     rx_device_set_index = 0;
     m_rx_device_set_index_isSet = false;
     tx_device_set_index = 0;
@@ -160,6 +160,9 @@ SWGCellularNetworkSettings::cleanup() {
     if(name != nullptr) { 
         delete name;
     }
+
+
+
 
 
     if(country != nullptr) { 
@@ -183,10 +186,10 @@ SWGCellularNetworkSettings::cleanup() {
 
 
 
-    if(music_file != nullptr) {
+    if(music_file != nullptr) { 
         delete music_file;
     }
-    if(music_input != nullptr) {
+    if(music_input != nullptr) { 
         delete music_input;
     }
 
@@ -215,6 +218,12 @@ SWGCellularNetworkSettings::fromJsonObject(QJsonObject &pJson) {
     
     ::SWGSDRangel::setValue(&system, pJson["system"], "qint32", "");
     
+    ::SWGSDRangel::setValue(&sid, pJson["sid"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&dcc, pJson["dcc"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&scc, pJson["scc"], "qint32", "");
+    
     ::SWGSDRangel::setValue(&country, pJson["country"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&area, pJson["area"], "qint32", "");
@@ -236,31 +245,25 @@ SWGCellularNetworkSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&smsc_number, pJson["smscNumber"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&fallback, pJson["fallback"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&echo_delay, pJson["echoDelay"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&echo_level, pJson["echoLevel"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&echo_announce, pJson["echoAnnounce"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&music_source, pJson["musicSource"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&music_file, pJson["musicFile"], "QString", "QString");
-
+    
     ::SWGSDRangel::setValue(&music_input, pJson["musicInput"], "QString", "QString");
-
+    
     ::SWGSDRangel::setValue(&music_level, pJson["musicLevel"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&music_loop, pJson["musicLoop"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&call_limit, pJson["callLimit"], "qint32", "");
-
-    ::SWGSDRangel::setValue(&sid, pJson["sid"], "qint32", "");
-
-    ::SWGSDRangel::setValue(&dcc, pJson["dcc"], "qint32", "");
-
-    ::SWGSDRangel::setValue(&scc, pJson["scc"], "qint32", "");
-
+    
     ::SWGSDRangel::setValue(&rx_device_set_index, pJson["rxDeviceSetIndex"], "qint32", "");
     
     ::SWGSDRangel::setValue(&tx_device_set_index, pJson["txDeviceSetIndex"], "qint32", "");
@@ -292,6 +295,15 @@ SWGCellularNetworkSettings::asJsonObject() {
     }
     if(m_system_isSet){
         obj->insert("system", QJsonValue(system));
+    }
+    if(m_sid_isSet){
+        obj->insert("sid", QJsonValue(sid));
+    }
+    if(m_dcc_isSet){
+        obj->insert("dcc", QJsonValue(dcc));
+    }
+    if(m_scc_isSet){
+        obj->insert("scc", QJsonValue(scc));
     }
     if(country != nullptr && *country != QString("")){
         toJsonValue(QString("country"), country, obj, QString("QString"));
@@ -353,15 +365,6 @@ SWGCellularNetworkSettings::asJsonObject() {
     if(m_call_limit_isSet){
         obj->insert("callLimit", QJsonValue(call_limit));
     }
-    if(m_sid_isSet){
-        obj->insert("sid", QJsonValue(sid));
-    }
-    if(m_dcc_isSet){
-        obj->insert("dcc", QJsonValue(dcc));
-    }
-    if(m_scc_isSet){
-        obj->insert("scc", QJsonValue(scc));
-    }
     if(m_rx_device_set_index_isSet){
         obj->insert("rxDeviceSetIndex", QJsonValue(rx_device_set_index));
     }
@@ -410,6 +413,36 @@ void
 SWGCellularNetworkSettings::setSystem(qint32 system) {
     this->system = system;
     this->m_system_isSet = true;
+}
+
+qint32
+SWGCellularNetworkSettings::getSid() {
+    return sid;
+}
+void
+SWGCellularNetworkSettings::setSid(qint32 sid) {
+    this->sid = sid;
+    this->m_sid_isSet = true;
+}
+
+qint32
+SWGCellularNetworkSettings::getDcc() {
+    return dcc;
+}
+void
+SWGCellularNetworkSettings::setDcc(qint32 dcc) {
+    this->dcc = dcc;
+    this->m_dcc_isSet = true;
+}
+
+qint32
+SWGCellularNetworkSettings::getScc() {
+    return scc;
+}
+void
+SWGCellularNetworkSettings::setScc(qint32 scc) {
+    this->scc = scc;
+    this->m_scc_isSet = true;
 }
 
 QString*
@@ -613,36 +646,6 @@ SWGCellularNetworkSettings::setCallLimit(qint32 call_limit) {
 }
 
 qint32
-SWGCellularNetworkSettings::getSid() {
-    return sid;
-}
-void
-SWGCellularNetworkSettings::setSid(qint32 sid) {
-    this->sid = sid;
-    this->m_sid_isSet = true;
-}
-
-qint32
-SWGCellularNetworkSettings::getDcc() {
-    return dcc;
-}
-void
-SWGCellularNetworkSettings::setDcc(qint32 dcc) {
-    this->dcc = dcc;
-    this->m_dcc_isSet = true;
-}
-
-qint32
-SWGCellularNetworkSettings::getScc() {
-    return scc;
-}
-void
-SWGCellularNetworkSettings::setScc(qint32 scc) {
-    this->scc = scc;
-    this->m_scc_isSet = true;
-}
-
-qint32
 SWGCellularNetworkSettings::getRxDeviceSetIndex() {
     return rx_device_set_index;
 }
@@ -677,6 +680,15 @@ SWGCellularNetworkSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_system_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_sid_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_dcc_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_scc_isSet){
             isObjectUpdated = true; break;
         }
         if(country && *country != QString("")){
@@ -737,15 +749,6 @@ SWGCellularNetworkSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_call_limit_isSet){
-            isObjectUpdated = true; break;
-        }
-        if(m_sid_isSet){
-            isObjectUpdated = true; break;
-        }
-        if(m_dcc_isSet){
-            isObjectUpdated = true; break;
-        }
-        if(m_scc_isSet){
             isObjectUpdated = true; break;
         }
         if(m_rx_device_set_index_isSet){
