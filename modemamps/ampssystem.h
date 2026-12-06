@@ -92,8 +92,15 @@ public:
     static constexpr double kSatTimeout1 = 5.0;         // the SAT of the phone on the new voice channel
     static constexpr double kSatTimeout2 = 5.0;         // the SAT lost in a call
     static constexpr double kReleaseTimeout = 5.0;      // the phone confirming our release
-    static constexpr double kFlashMin = 0.2;            // signalling tone: a flash
-    static constexpr double kFlashMax = 0.8;            // longer: a release
+    // The phone's tone in the conversation, by its length from the detector's windows (+-1 of 66.7 ms;
+    // a 400 ms flash reads 0.333-0.467 s): 553-A gives 400 ms for the flash (2.6.4.4) and 1.8 s for
+    // the release (2.6.4.5), no tolerance. A flash 0.25-0.65 s with the SAT at both ends, a release
+    // from 1.5 s; between, neither (a release that cut a flash short is the SAT's loss after it). As
+    // osmocom amps (89bfb773a, d10485806)
+    static constexpr double kFlashMin = 0.25;
+    static constexpr double kFlashMax = 0.65;
+    static constexpr double kReleaseMin = 1.5;
+    static constexpr double kReleaseConfirmMin = 0.9;   // the phone confirming our release with its tone
     static constexpr double kCalledAddressDelay = 1.0;  // after a flash, Send Called-Address (osmocom)
     static constexpr double kHandoffTimeout = 3.0;      // the phone's SAT on the new voice channel (osmocom 3 s, and the round trip)
     static constexpr double kCalledAddressWindow = 10.0;    // the phone answers it within 10 s of the flash (553-A 2.6.4.4)

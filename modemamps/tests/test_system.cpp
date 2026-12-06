@@ -273,6 +273,44 @@ static void testToneLength()
     CHECK(flashes == 1 && n.system.transactions().size() == 1);
 }
 
+// The windows of the tone in the conversation: a flash 0.25-0.65 s with the SAT at its end, a
+// release from 1.5 s, neither between (logged) or shorter
+static void testToneWindows()
+{
+    Network n(0.5);
+    int flashes = 0;
+    std::vector<std::string> logs;
+    const auto tone = [&n](double length) {
+        n.system.signallingTone(kVc, true);
+        n.system.signallingTone(kVc, false, length);
+        n.wait(3.0);                    // the called address asked for after a flash, and given up
+    };
+
+    n.system.setLogHandler([&logs](const std::string& t) { logs.push_back(t); });
+    n.system.setFlashHandler([&flashes](const AmpsSubscriber&, const std::string&) { flashes++; });
+    connect(n);
+    tone(0.2);
+    CHECK(flashes == 0);
+    tone(0.267);
+    CHECK(flashes == 1);
+    tone(0.6);
+    CHECK(flashes == 2);
+    tone(0.8);
+    tone(1.4);
+    CHECK(flashes == 2 && n.system.transactions().size() == 1);
+    CHECK(std::find(logs.begin(), logs.end(), "2162177526: tone of 1.40 s, neither a flash nor a release: ignored") != logs.end());
+    // a flash's length, the SAT gone at its end (the phone left): no flash
+    n.system.signallingTone(kVc, true);
+    n.system.satChanged(kVc, -1);
+    n.system.signallingTone(kVc, false, 0.4);
+    CHECK(flashes == 2);
+    CHECK(std::find(logs.begin(), logs.end(), "2162177526: tone of 0.40 s without the SAT at its end: not a flash, ignored") != logs.end());
+    n.system.satChanged(kVc, 0);
+    n.system.signallingTone(kVc, true);
+    n.system.signallingTone(kVc, false, 1.5);
+    CHECK(n.system.transactions().empty());
+}
+
 static void testFlashCalledAddress()
 {
     Network n(0.5);
@@ -717,6 +755,7 @@ int main()
     testOrders();
     testAudioTaps();
     testToneLength();
+    testToneWindows();
     testFlashCalledAddress();
     testHandoff();
     testCombined();
