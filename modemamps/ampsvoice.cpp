@@ -47,6 +47,35 @@ const double kSigLevel = 0.20;              // relative to the FSK deviation
 // weak was missed (osmocom d10485806)
 const int kSigDetectCount = 4;
 const int kSigLostCount = 4;
+// the fast detector (osmocom fast_st_decode)
+const double kFastWindowSeconds = 0.020;
+const double kFastQuality = 0.70;
+const double kFastLevel = 0.15;
+const int kFastCount = 2;
+
+// The amplitude of the frequency in the window: SDRangel's Goertzel over the window with the
+// Hamming window, which takes the amplitude to 0.54 of it (osmocom's audio_goertzel: the amplitude)
+double windowAmplitude(Goertzel& goertzel, const std::vector<float>& window, const std::vector<double>& hamming)
+{
+    const size_t length = window.size();
+
+    goertzel.reset();
+    for (size_t n = 0; n + 1 < length; n++) {
+        goertzel.filter(window[n] * hamming[n * kHammingPoints / length]);
+    }
+    goertzel.goertzel(window[length - 1] * hamming[(length - 1) * kHammingPoints / length]);
+    return goertzel.mag() / 0.54;
+}
+
+std::vector<double> hammingWindow()
+{
+    std::vector<double> h(kHammingPoints);
+
+    for (int i = 0; i < kHammingPoints; i++) {
+        h[static_cast<size_t>(i)] = 0.54 - 0.46 * std::cos(2.0 * kPi * i / kHammingPoints);
+    }
+    return h;
+}
 
 } // namespace
 
@@ -72,7 +101,7 @@ void SatTone::add(float* samples, int length)
 SatDetector::SatDetector(double sampleRate) :
     m_window(static_cast<size_t>(sampleRate * kWindowSeconds + 0.5)),
     m_filled(0),
-    m_hamming(kHammingPoints),
+    m_hamming(hammingWindow()),
     m_goertzel{{Goertzel(satFrequency(0), static_cast<int>(sampleRate)), Goertzel(satFrequency(1), static_cast<int>(sampleRate)),
         Goertzel(satFrequency(2), static_cast<int>(sampleRate)), Goertzel(kNoiseHz, static_cast<int>(sampleRate)),
         Goertzel(kSignallingToneHz, static_cast<int>(sampleRate))}},
@@ -85,9 +114,6 @@ SatDetector::SatDetector(double sampleRate) :
     m_windows(0),
     m_toneWindow(0)
 {
-    for (int i = 0; i < kHammingPoints; i++) {
-        m_hamming[static_cast<size_t>(i)] = 0.54 - 0.46 * std::cos(2.0 * kPi * i / kHammingPoints);
-    }
 }
 
 void SatDetector::reset()
@@ -113,18 +139,9 @@ void SatDetector::process(const float* samples, int length)
     }
 }
 
-// The amplitude of the frequency in the window: SDRangel's Goertzel over the window with the
-// Hamming window, which takes the amplitude to 0.54 of it (osmocom's audio_goertzel: the amplitude)
 double SatDetector::amplitude(Goertzel& goertzel)
 {
-    const size_t length = m_window.size();
-
-    goertzel.reset();
-    for (size_t n = 0; n + 1 < length; n++) {
-        goertzel.filter(m_window[n] * m_hamming[n * kHammingPoints / length]);
-    }
-    goertzel.goertzel(m_window[length - 1] * m_hamming[(length - 1) * kHammingPoints / length]);
-    return goertzel.mag() / 0.54;
+    return windowAmplitude(goertzel, m_window, m_hamming);
 }
 
 void SatDetector::decode()
@@ -237,6 +254,59 @@ void SatDetector::decode()
         }
         else {
             m_toneCount = 0;
+        }
+    }
+}
+
+FastToneDetector::FastToneDetector(double sampleRate) :
+    m_window(static_cast<size_t>(sampleRate * kFastWindowSeconds + 0.5)),
+    m_filled(0),
+    m_hamming(hammingWindow()),
+    m_goertzel{{Goertzel(kSignallingToneHz, static_cast<int>(sampleRate)), Goertzel(kNoiseHz, static_cast<int>(sampleRate))}},
+    m_tone(false),
+    m_count(0)
+{
+}
+
+void FastToneDetector::reset()
+{
+    m_filled = 0;
+    m_tone = false;
+    m_count = 0;
+}
+
+void FastToneDetector::process(const float* samples, int length)
+{
+    for (int i = 0; i < length; i++)
+    {
+        m_window[m_filled++] = samples[i];
+        if (m_filled == m_window.size())
+        {
+            m_filled = 0;
+            decode();
+        }
+    }
+}
+
+void FastToneDetector::decode()
+{
+    const double tone = windowAmplitude(m_goertzel[0], m_window, m_hamming);
+    const double noise = windowAmplitude(m_goertzel[1], m_window, m_hamming);
+    const double level = tone / kFskDeviation;
+    const double quality = (tone > noise && tone > 0.001) ? (tone - noise) / tone : 0.0;
+    const bool seen = quality > kFastQuality && level > kFastLevel;
+
+    if (seen == m_tone)
+    {
+        m_count = 0;
+        return;
+    }
+    if (++m_count >= kFastCount)
+    {
+        m_tone = seen;
+        m_count = 0;
+        if (m_toneSink) {
+            m_toneSink(m_tone);
         }
     }
 }

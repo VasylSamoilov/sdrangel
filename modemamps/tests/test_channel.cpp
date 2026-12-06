@@ -348,6 +348,36 @@ static void testFlashLengths()
     CHECK(taken == tries);
 }
 
+// An order given 100 ms into a flash (before the slow detector sees the tone, some 250 ms) waits for
+// its end: the fast detector's gate holds it; the flash is taken, then the order goes
+static void testOrderInFlash()
+{
+    for (int k = 0; k < 6; k++)
+    {
+        Bench b;
+        int flashes = 0;
+        std::vector<std::string> sent;
+        b.system.setFlashHandler([&flashes](const AmpsSubscriber&, const std::string&) { flashes++; });
+        b.phone.send(reccMessage(0, originationWords()));
+        b.run(1.5);
+        b.onVoice = true;
+        b.run(1.0 + 0.0173 * k);
+        b.vc.setTraceTap([&sent](bool toPhone, const std::string& text) {
+            if (toPhone) {
+                sent.push_back(text);
+            }
+        });
+        b.tone = true;
+        b.run(0.1);
+        CHECK(b.system.audit("2162177526") == AmpsSystem::OrderResult::Sent);
+        b.run(0.3);
+        b.tone = false;
+        CHECK(b.system.mode(1) == AmpsMode::Audio && sent.empty());
+        b.run(0.5);
+        CHECK(flashes == 1 && !sent.empty() && sent[0] == "Audit");
+    }
+}
+
 // A handoff through the channels: the new channel's SAT on the air, the order on the old channel,
 // the phone leaves it and transponds the new SAT (colour code 1) on 359: the detector there moves
 // the call, the old channel goes off
@@ -478,6 +508,7 @@ int main()
     testCall();
     testReleaseNoMeter();
     testFlashLengths();
+    testOrderInFlash();
     testHandoff();
     testCombined();
 

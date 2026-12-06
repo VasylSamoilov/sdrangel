@@ -311,6 +311,68 @@ static void testToneWindows()
     CHECK(n.system.transactions().empty());
 }
 
+// The fast detector's tone (the gate) holds an order in the conversation: closing alone it lets the
+// order go (no flash), with the slow detector on the order waits for that too; no gate without the
+// SAT; a gate the slow detector does not confirm in 0.5 s lets it go
+static void testToneGate()
+{
+    Network n(0.5);
+    uint64_t w = 0;
+    int flashes = 0;
+    std::vector<std::string> logs;
+    const std::string number = "2162177526";
+    const auto auditOut = [&n, &w]() {
+        const bool out = n.system.nextFvc(kVc, w) && field(words::kFvcOrder, w, "ORDER") == kOrderAudit;
+        while (n.system.nextFvc(kVc, w)) {
+        }
+        return out;
+    };
+
+    n.system.setLogHandler([&logs](const std::string& t) { logs.push_back(t); });
+    n.system.setFlashHandler([&flashes](const AmpsSubscriber&, const std::string&) { flashes++; });
+    connect(n);
+    CHECK(n.system.toneGateWanted(kVc) && !n.system.toneGateWanted(kCc));
+
+    // the gate alone: held, then goes when it closes
+    n.system.signallingToneGate(kVc, true);
+    CHECK(n.system.audit(number) == AmpsSystem::OrderResult::Sent);
+    CHECK(n.system.mode(kVc) == AmpsMode::Audio && !n.system.nextFvc(kVc, w));
+    n.wait(0.1);
+    n.system.signallingToneGate(kVc, false);
+    CHECK(auditOut() && flashes == 0);
+
+    // the gate and the slow detector: the gate closing first, the order waits for the slow one
+    n.wait(1.0);
+    n.system.signallingToneGate(kVc, true);
+    CHECK(n.system.audit(number) == AmpsSystem::OrderResult::Sent);
+    n.wait(0.25);
+    n.system.signallingTone(kVc, true);
+    n.wait(0.15);
+    n.system.signallingToneGate(kVc, false);
+    CHECK(n.system.mode(kVc) == AmpsMode::Audio && !n.system.nextFvc(kVc, w));
+    n.system.signallingTone(kVc, false, 0.4);
+    CHECK(flashes == 1 && auditOut());
+    n.wait(12.0);                           // the flash's Send Called-Address and its window over
+    while (n.system.nextFvc(kVc, w)) {
+    }
+
+    // no gate without the SAT
+    n.system.satChanged(kVc, -1);
+    n.system.signallingToneGate(kVc, true);
+    n.system.satChanged(kVc, 0);
+    CHECK(n.system.audit(number) == AmpsSystem::OrderResult::Sent && auditOut());
+    n.system.signallingToneGate(kVc, false);
+
+    // not confirmed in 0.5 s: no tone, the order goes
+    n.system.signallingToneGate(kVc, true);
+    CHECK(n.system.audit(number) == AmpsSystem::OrderResult::Sent);
+    n.wait(0.45);
+    CHECK(!n.system.nextFvc(kVc, w));
+    n.wait(0.1);
+    CHECK(auditOut() && flashes == 1);
+    CHECK(std::find(logs.begin(), logs.end(), number + ": the fast detector's tone not confirmed in 0.5 s: no tone, the orders go") != logs.end());
+}
+
 static void testFlashCalledAddress()
 {
     Network n(0.5);
@@ -756,6 +818,7 @@ int main()
     testAudioTaps();
     testToneLength();
     testToneWindows();
+    testToneGate();
     testFlashCalledAddress();
     testHandoff();
     testCombined();

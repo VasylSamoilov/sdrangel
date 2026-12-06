@@ -105,6 +105,10 @@ public:
     static constexpr double kHandoffTimeout = 3.0;      // the phone's SAT on the new voice channel (osmocom 3 s, and the round trip)
     static constexpr double kCalledAddressWindow = 10.0;    // the phone answers it within 10 s of the flash (553-A 2.6.4.4)
     static constexpr double kStReleaseTime = 3.0;       // a release of the phone if the tone lasts
+    // a gate the slow detector does not confirm in this time is no tone: the orders go. The slow one
+    // sees a tone at most 333 ms after it starts (4 windows and the first partly), the gate 20 ms
+    // after at the earliest: at most 313 ms after the gate; osmocom ST_GATE_CONFIRM_TIME
+    static constexpr double kToneGateConfirm = 0.5;
     static constexpr int kPageTries = 2;
     static constexpr double kPageTimeout1 = 8.0;        // the page response, first page
     static constexpr double kPageTimeout2 = 4.0;        // and the second
@@ -200,6 +204,10 @@ public:
     // the phone's signalling tone on or lost; length: at its loss its length from the detector's
     // windows (s), 0 to time it on the clock from its detection (tests that call this directly)
     void signallingTone(int channel, bool on, double length = 0.0);
+    // the fast detector's tone (the gate): in the conversation, with the SAT, orders not started yet
+    // wait while it is on; wanted only in the conversation (the channel runs the detector then)
+    void signallingToneGate(int channel, bool on);
+    bool toneGateWanted(int channel) const;
     // the transmitters asking for their next message (FoccTransmitter / FvcTransmitter sources)
     bool nextFocc(int channel, FoccMessage& message);
     bool nextFvc(int channel, uint64_t& word);
@@ -280,6 +288,7 @@ private:
     void phoneReleased(Transaction* transaction);
     // message: the words of a longer one (flash with info), else the order word is made
     void askCalledAddress(Transaction* transaction);
+    void toneGateTimeout(Transaction* transaction);
     void handoffDone(Transaction* transaction);
     void handoffFailed(Transaction* transaction);
     bool toneOn(const Transaction* transaction) const;

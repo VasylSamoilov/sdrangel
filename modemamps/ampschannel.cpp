@@ -47,6 +47,7 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_dcFilter(kDcCutoff, sampleRate, 1),
     m_reverse(sampleRate, false),
     m_sat(sampleRate),
+    m_fastTone(sampleRate),
     m_satTone(sampleRate, system.config().channels[static_cast<size_t>(index)].scc),
     m_rxSpeech(sampleRate),
     m_txSpeech(sampleRate),
@@ -114,6 +115,10 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
             trace(false, text);
         }
         m_system.signallingTone(m_index, on, length);
+    });
+    m_fastTone.setToneSink([this](bool on) {
+        trace(false, on ? "ST gate on" : "ST gate off");
+        m_system.signallingToneGate(m_index, on);
     });
     m_rxSpeech.setSink([this](float* s, int n) { m_system.audioFromMobile(m_index, s, n); });
     m_txSpeech.setPull([this](float* s, int n) { m_system.audioToMobile(m_index, s, n); });
@@ -262,6 +267,19 @@ void AmpsChannel::receive(const float* samples, int length)
     m_rxSpeech.setMeter(m_rxMode == AmpsMode::Audio && !m_toneOn ? &m_rxMeter : nullptr);
 
     const float* s = m_filtered.data();
+    // the gate in the conversation only; started afresh, and a gate left open closed, when it stops
+    const bool gate = mode != AmpsMode::Off && mode != AmpsMode::Control && m_system.toneGateWanted(m_index);
+    if (gate != m_gateRunning)
+    {
+        m_fastTone.reset();
+        m_gateRunning = gate;
+        if (!gate) {
+            m_system.signallingToneGate(m_index, false);
+        }
+    }
+    if (gate) {
+        m_fastTone.process(s, length);
+    }
     switch (mode)
     {
     case AmpsMode::Off:

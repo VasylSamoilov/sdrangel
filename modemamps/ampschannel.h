@@ -104,6 +104,8 @@ private:
     FoccTransmitter m_focc;
     // voice
     SatDetector m_sat;
+    FastToneDetector m_fastTone;        // the gate of the orders, in the conversation only
+    bool m_gateRunning = false;
     SatTone m_satTone;
     AmpsRxSpeech m_rxSpeech;
     AmpsTxSpeech m_txSpeech;
