@@ -934,6 +934,7 @@ void CellularWorker::listen(int network, const QString& number, int mode)
         if (m_listener) {
             m_listener->setMode(M::Off);
         }
+        m_listenWriter.discard();
         if (m_audioSink)
         {
             audio->removeAudioSink(&m_audioFifo);
@@ -952,7 +953,7 @@ void CellularWorker::listen(int network, const QString& number, int mode)
     }
     if (!m_audioSink)
     {
-        m_audioFifo.setSize(static_cast<uint32_t>((rate > 0 ? rate : 48000) / 2));   // 0.5 s
+        m_listenWriter.setSampleRate(rate > 0 ? rate : 48000);     // the FIFO resized only when the rate changed
         audio->addAudioSink(&m_audioFifo, &m_inputMessageQueue, -1);
         m_audioSink = true;
     }
@@ -1004,7 +1005,8 @@ void CellularWorker::setConsole(const CellularConsole& console)
         const int rate = audio->getOutputSampleRate(device);
         m_consoleSpeaker = std::make_unique<modemcellular::CallListener>(rate > 0 ? rate : 48000);
         m_consoleSpeaker->setMode(modemcellular::CallListener::Mode::FromPhone);
-        m_consoleFifo.setSize(static_cast<uint32_t>((rate > 0 ? rate : 48000) / 2));
+        m_consoleWriter.discard();
+        m_consoleWriter.setSampleRate(rate > 0 ? rate : 48000);
         audio->addAudioSink(&m_consoleFifo, &m_inputMessageQueue, device);
         m_consoleSink = true;
     }
@@ -1216,8 +1218,10 @@ void CellularWorker::consoleOutput()
     }
     m_consoleFrames.clear();
     const size_t frames = m_consoleSpeaker->take(m_consoleFrames);
-    if (frames > 0 && !m_console.m_speakerMute) {
-        m_consoleFifo.write(reinterpret_cast<const quint8*>(m_consoleFrames.data()), static_cast<uint32_t>(frames));
+    if (m_console.m_speakerMute) {
+        m_consoleWriter.discard();
+    } else if (frames > 0) {
+        m_consoleWriter.push(reinterpret_cast<const AudioSample*>(m_consoleFrames.data()), static_cast<unsigned int>(frames));
     }
 }
 
@@ -1228,8 +1232,10 @@ void CellularWorker::listenOutput()
     }
     m_listenFrames.clear();
     const size_t frames = m_listener->take(m_listenFrames);
-    if (frames > 0 && !m_console.m_speakerMute) {
-        m_audioFifo.write(reinterpret_cast<const quint8*>(m_listenFrames.data()), static_cast<uint32_t>(frames));
+    if (m_console.m_speakerMute) {
+        m_listenWriter.discard();
+    } else if (frames > 0) {
+        m_listenWriter.push(reinterpret_cast<const AudioSample*>(m_listenFrames.data()), static_cast<unsigned int>(frames));
     }
 }
 
