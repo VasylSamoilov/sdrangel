@@ -177,6 +177,23 @@ static void connect(Network& n)
     n.system.satChanged(kVc, 0);
 }
 
+// The phone takes the first repeat of the designation and comes over: its SAT on the voice channel
+// before the system has moved the call there (the designation still going out) is kept and
+// confirms the channel when it does (osmocom 51f43cf39)
+static void testSatBeforeAssignment()
+{
+    Network n;
+    FoccMessage m;
+
+    n.system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+    n.system.nextFocc(kCc, m);              // the designation goes out, the voice channel keyed
+    CHECK(n.system.mode(kVc) == AmpsMode::Silence);
+    n.system.satChanged(kVc, 0);            // the phone is there already
+    n.system.nextFocc(kCc, m);              // the designation is out: the call on the voice channel
+    CHECK(n.system.transactions().size() == 1 && n.system.transactions()[0].state == AmpsSystem::State::Call
+        && n.system.mode(kVc) == AmpsMode::Audio);
+}
+
 // No SAT on the voice channel within 5 s: our release on the FVC, again and again, the network told;
 // the phone's tone of 1 s confirms it
 static void testNoSat()
@@ -838,6 +855,7 @@ int main()
     testRegistration();
     testOrigination();
     testRefused();
+    testSatBeforeAssignment();
     testNoSat();
     testNetworkRelease();
     testSatFade();
