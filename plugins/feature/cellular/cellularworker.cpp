@@ -142,12 +142,8 @@ CellularWorker::CellularWorker(MessageQueue *reports, const QObject *producer, u
 
 CellularWorker::~CellularWorker()
 {
-    if (m_audioSink) {
-        DSPEngine::instance()->getAudioDeviceManager()->removeAudioSink(&m_audioFifo);
-    }
-    if (m_consoleSink) {
-        DSPEngine::instance()->getAudioDeviceManager()->removeAudioSink(&m_consoleFifo);
-    }
+    speakerSink(m_audioFifo, m_audioSink, false);
+    speakerSink(m_consoleFifo, m_consoleSink, false);
     for (std::unique_ptr<Network>& n : m_networks) {
         n->console.reset();
     }
@@ -939,11 +935,7 @@ void CellularWorker::listen(int network, const QString& number, int mode)
             m_listener->setMode(M::Off);
         }
         m_listenWriter.discard();
-        if (m_audioSink)
-        {
-            audio->removeAudioSink(&m_audioFifo);
-            m_audioSink = false;
-        }
+        speakerSink(m_audioFifo, m_audioSink, false);
         if (!m_listenNumber.isEmpty()) {
             log(m_listenNetwork, QString("listening to %1: off").arg(m_listenNumber), Cellular::MsgReportLog::Call);
         }
@@ -958,8 +950,7 @@ void CellularWorker::listen(int network, const QString& number, int mode)
     if (!m_audioSink)
     {
         m_listenWriter.setSampleRate(rate > 0 ? rate : 48000);     // the FIFO resized only when the rate changed
-        audio->addAudioSink(&m_audioFifo, &m_inputMessageQueue, -1);
-        m_audioSink = true;
+        speakerSink(m_audioFifo, m_audioSink, true, -1);
     }
     // another call: the speaker moves there
     if (network != m_listenNetwork || number != m_listenNumber) {
@@ -969,6 +960,24 @@ void CellularWorker::listen(int network, const QString& number, int mode)
     m_listenNetwork = network;
     m_listenNumber = number;
     log(network, QString("listening to %1: %2").arg(number).arg(names[mode]), Cellular::MsgReportLog::Call);
+}
+
+// A speaker's FIFO with an output device: the one place that adds and removes it. Allowed while
+// the device runs; a FIFO moves to another device by off, then on there.
+void CellularWorker::speakerSink(AudioFifo& fifo, bool& registered, bool on, int device)
+{
+    AudioDeviceManager *audio = DSPEngine::instance()->getAudioDeviceManager();
+
+    if (registered)
+    {
+        audio->removeAudioSink(&fifo);
+        registered = false;
+    }
+    if (on)
+    {
+        audio->addAudioSink(&fifo, &m_inputMessageQueue, device);
+        registered = true;
+    }
 }
 
 // An output device reports its rate (it may differ from the one asked). The report names no
@@ -1031,17 +1040,14 @@ void CellularWorker::setConsole(const CellularConsole& console)
     m_micGain = static_cast<float>(std::pow(10.0, std::max(-20, std::min(20, m_console.m_micGainDb)) / 20.0));
     if (newSpeaker)
     {
-        if (m_consoleSink) {
-            audio->removeAudioSink(&m_consoleFifo);
-        }
+        speakerSink(m_consoleFifo, m_consoleSink, false);
         const int device = consoleOutputDevice();
         const int rate = audio->getOutputSampleRate(device);
         m_consoleSpeaker = std::make_unique<modemcellular::CallListener>(rate > 0 ? rate : 48000);
         m_consoleSpeaker->setMode(modemcellular::CallListener::Mode::FromPhone);
         m_consoleWriter.discard();
         m_consoleWriter.setSampleRate(rate > 0 ? rate : 48000);
-        audio->addAudioSink(&m_consoleFifo, &m_inputMessageQueue, device);
-        m_consoleSink = true;
+        speakerSink(m_consoleFifo, m_consoleSink, true, device);
     }
     m_consoleSpeaker->setVolumeDb(m_console.m_volumeDb);
     for (const std::unique_ptr<Network>& n : m_networks)
