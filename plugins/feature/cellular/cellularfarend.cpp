@@ -119,12 +119,12 @@ std::shared_ptr<std::vector<float>> CellularFarEndAudio::loadClip(const QString&
 
 CellularInputAudio::CellularInputAudio(int rate) :
     m_fifo(48000),
+    m_reader(&m_fifo, 0.2, 0.05, rate > 0 ? rate : 48000),  // sizes the FIFO; latency above 200 ms cut to 50 ms
     m_rate(rate > 0 ? rate : 48000),
     m_distance(static_cast<Real>(m_rate / kCallRate)),
     m_remain(0.0f)
 {
     m_resampler.create(kPhases, m_rate, kCutoff, kTapsPerPhase);
-    m_fifo.setSize(static_cast<uint32_t>(m_rate));          // 1 s
 }
 
 CellularMusicInput::CellularMusicInput(const QString& device)
@@ -155,26 +155,22 @@ void CellularInputAudio::drain(qint64 nowMs)
     if (nowMs - m_lastFill < 200) {
         return;
     }
-    const uint32_t available = m_fifo.fill();
-    if (available)
-    {
-        m_block.resize(available);
-        m_fifo.read(reinterpret_cast<quint8*>(m_block.data()), available);
-    }
+    m_reader.readFifo();            // the reader keeps the newest; a call's first block trims it
     m_ready.clear();
 }
 
 void CellularInputAudio::fill(float* samples, int count, qint64 nowMs)
 {
     m_lastFill = nowMs;
-    // what the device delivered, mixed to mono and resampled to 8 kHz
-    const uint32_t available = m_fifo.fill();
-    m_block.resize(available);
-    const uint32_t got = available ? m_fifo.read(reinterpret_cast<quint8*>(m_block.data()), available) : 0;
-
-    for (uint32_t i = 0; i < got; i++)
+    // the device's samples these 8 kHz samples need, mixed to mono and resampled; the rest of the
+    // reader's block is kept for the next call
+    if (m_ready.size() < static_cast<size_t>(count)) {
+        m_reader.prefetch(static_cast<unsigned int>(std::ceil((count - static_cast<int>(m_ready.size())) * m_distance)) + 1);
+    }
+    while (m_ready.size() < static_cast<size_t>(count) && m_reader.remaining() > 0)
     {
-        const Complex in(static_cast<Real>((m_block[i].l + m_block[i].r) / 65536.0), 0.0f);
+        const AudioSample s = m_reader.next();
+        const Complex in(static_cast<Real>((s.l + s.r) / 65536.0), 0.0f);
         Complex o;
         if (m_distance < 1.0f)
         {
@@ -194,8 +190,4 @@ void CellularInputAudio::fill(float* samples, int count, qint64 nowMs)
     std::copy(m_ready.begin(), m_ready.begin() + static_cast<long>(n), samples);
     std::fill(samples + n, samples + count, 0.0f);
     m_ready.erase(m_ready.begin(), m_ready.begin() + static_cast<long>(n));
-    // never more than 0.5 s behind the device
-    if (m_ready.size() > 4000) {
-        m_ready.erase(m_ready.begin(), m_ready.end() - 4000);
-    }
 }
