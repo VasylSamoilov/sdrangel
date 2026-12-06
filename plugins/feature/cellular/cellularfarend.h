@@ -57,6 +57,9 @@ public:
     // the FIFO does not overflow and a call starts with what is said now; call once per block
     void drain(qint64 nowMs);
     int rate() const { return m_rate; }
+    // the device changed its rate: the FIFO and the resampler for it, the old rate's audio dropped;
+    // an unchanged rate changes nothing
+    void setInputRate(int rate);
 
 private:
     AudioFifo m_fifo;
@@ -85,8 +88,12 @@ public:
     int rate() const { return m_input->rate(); }
 
 private:
+    QString m_device;               // empty: the default input
     std::unique_ptr<CellularInputAudio> m_input;
-    MessageQueue m_queue;           // notifications of the device, not used
+    MessageQueue m_queue;           // the device's rate reports
+
+    int deviceIndex() const;
+    void handleReports();
 };
 
 #endif // INCLUDE_FEATURE_CELLULARFAREND_H_
