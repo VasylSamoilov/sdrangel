@@ -302,6 +302,7 @@ private:
     void consoleOutput();
     int consoleOutputDevice() const;
     void applyOutputRates();
+    void speakerSink(AudioFifo& fifo, bool& registered, bool on, int device = -1);
     CellularConsole m_console;
     std::unique_ptr<CellularMusicInput> m_microphone;
     float m_micGain = 1.0f;
