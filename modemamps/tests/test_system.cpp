@@ -543,14 +543,15 @@ static void testOrders()
     CHECK(!n.system.nextFocc(kCc, m) && n.system.transactions().empty());
     n.system.receivedRecc(kCc, phone(0, kOrderAudit, 0, ""));
     CHECK(logged(number + ": Audit confirmed"));
-    CHECK(n.system.messageWaiting(number, 0, 3) == AmpsSystem::OrderResult::Sent);
+    CHECK(n.system.messageWaiting(number, 3) == AmpsSystem::OrderResult::Sent);
     CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderMessageWaiting
         && field(words::kExtendedAddressOrder, m.word2, "ORDQ") == 0 && field(words::kExtendedAddressOrder, m.word2, "LOCAL/MSG_TYPE") == 3);
     CHECK(!n.system.nextFocc(kCc, m));
     // change power is of a call only; values out of range
     CHECK(n.system.changePower(number, 2) == AmpsSystem::OrderResult::NoCall);
     CHECK(n.system.changePower(number, 8) == AmpsSystem::OrderResult::Invalid);
-    CHECK(n.system.messageWaiting(number, 3, 1) == AmpsSystem::OrderResult::Invalid);
+    CHECK(n.system.messageWaiting(number, 32) == AmpsSystem::OrderResult::Invalid);
+    CHECK(n.system.messageWaiting(number, -1) == AmpsSystem::OrderResult::Invalid);
     CHECK(n.system.audit("216217752") == AmpsSystem::OrderResult::Invalid);
 
     // a call to the phone: paged (busy), ringing (message waiting on the FVC, back to ringing)
@@ -584,10 +585,10 @@ static void testOrders()
     }
     CHECK(flash == fvc::flashWithInfo(0, "Hi") && n.system.mode(kVc) == AmpsMode::Audio);
     CHECK(n.system.disableDtmf(number) == AmpsSystem::OrderResult::NoCall);       // ringing: not taken (2.6.4.4 only)
-    CHECK(n.system.messageWaiting(number, 1, 2) == AmpsSystem::OrderResult::Sent);
+    CHECK(n.system.messageWaiting(number, 31) == AmpsSystem::OrderResult::Sent);
     CHECK(n.system.mode(kVc) == AmpsMode::Frame);
     CHECK(n.system.nextFvc(kVc, w) && field(words::kFvcOrder, w, "ORDER") == kOrderMessageWaiting
-        && field(words::kFvcOrder, w, "ORDQ") == 1 && field(words::kFvcOrder, w, "LOCAL/MSG_TYPE") == 2);
+        && field(words::kFvcOrder, w, "ORDQ") == 0 && field(words::kFvcOrder, w, "LOCAL/MSG_TYPE") == 31);
     CHECK(!n.system.nextFvc(kVc, w) && n.system.mode(kVc) == AmpsMode::Audio);
 
     // answered: change power and audit on the FVC, the phone confirms on the RVC

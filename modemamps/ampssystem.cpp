@@ -1135,12 +1135,12 @@ AmpsSystem::OrderResult AmpsSystem::audit(const std::string& number)
     return order(number, kOrderAudit, 0, 0, OrderWhere::Anywhere);
 }
 
-AmpsSystem::OrderResult AmpsSystem::messageWaiting(const std::string& number, int type, int count)
+AmpsSystem::OrderResult AmpsSystem::messageWaiting(const std::string& number, int count)
 {
-    if (type < 0 || type > 2 || count < 0 || count > 31) {
+    if (count < 0 || count > 31) {
         return OrderResult::Invalid;
     }
-    return order(number, kOrderMessageWaiting, static_cast<uint8_t>(type), static_cast<uint8_t>(count), OrderWhere::Anywhere);
+    return order(number, kOrderMessageWaiting, 0, static_cast<uint8_t>(count), OrderWhere::Anywhere);
 }
 
 AmpsSystem::OrderResult AmpsSystem::changePower(const std::string& number, int level)
