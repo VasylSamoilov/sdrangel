@@ -267,7 +267,6 @@ private:
     QFormLayout *m_testForm = nullptr;
     QList<QWidget*> m_testNmtRows;
     QList<QWidget*> m_testAmpsRows;
-    QComboBox *m_ampsMwiType = nullptr;
     QSpinBox *m_ampsMwiCount = nullptr;
     bool isAmpsNetwork(int network) const;
     void showTestSystem();

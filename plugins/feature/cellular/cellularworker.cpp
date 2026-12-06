@@ -770,17 +770,6 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
         order.value = msg.getValue();
         order.text = msg.getText().toStdString();
         order.what = what;
-        if (order.action == Cellular::MsgAction::Mwi)
-        {
-            // the type in the text: voice (or empty), sms, fax; the value the count, 0 clears
-            const QString type = msg.getText().trimmed().toLower();
-            order.type = type == "sms" ? 1 : type == "fax" ? 2 : 0;
-            if (!type.isEmpty() && type != "voice" && type != "sms" && type != "fax")
-            {
-                log(n.id, what + ": refused: the type is voice, sms or fax");
-                return;
-            }
-        }
         const modemamps::AmpsSystem::OrderResult result = ampsOrder(n, order);
         switch (result)
         {
@@ -842,7 +831,7 @@ modemamps::AmpsSystem::OrderResult CellularWorker::ampsOrder(Network& n, const N
     case Cellular::MsgAction::Power:
         return system.changePower(order.number, order.value);
     case Cellular::MsgAction::Mwi:
-        return system.messageWaiting(order.number, order.type, order.value);
+        return system.messageWaiting(order.number, order.value);
     case Cellular::MsgAction::FlashInfo:
         return system.flashWithInfo(order.number, order.text);
     case Cellular::MsgAction::DisableDtmf:

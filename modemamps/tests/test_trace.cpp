@@ -54,7 +54,8 @@ static void testOrderNames()
     CHECK_TEXT(ampsOrderName(kOrderChangePower, 4, 0), "Change Power to Power Level 4");
     CHECK_TEXT(ampsOrderName(kOrderRegistration, 3, 0), "Autonomous Registration - Make whereabouts known");
     CHECK_TEXT(ampsOrderName(kOrderRegistration, 3, 1), "Autonomous Registration - Power Down");
-    CHECK_TEXT(ampsOrderName(kOrderMessageWaiting, 0, 2), "Voice Message Waiting (2)");
+    CHECK_TEXT(ampsOrderName(kOrderMessageWaiting, 0, 2), "Message Waiting (2)");
+    CHECK_TEXT(ampsOrderName(kOrderMessageWaiting, 1, 2), "ORDER 5 ORDQ 1 MSG_TYPE 2");     // reserved (Table 3.7.1-1)
     CHECK_TEXT(ampsOrderName(0x1c, 2, 1), "ORDER 28 ORDQ 2 MSG_TYPE 1");
     CHECK_TEXT(ampsOrderName(kOrderDisableDtmf, 0, 0), "Disable DTMF");
     CHECK_TEXT(ampsOrderName(0x17, 0, 0), "ORDER 23 ORDQ 0 MSG_TYPE 0");     // Message Encryption Mode: not ours

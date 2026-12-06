@@ -1251,21 +1251,16 @@ QWidget *CellularGUI::buildTest()
     form->addRow("Messages waiting", indicators);
     m_testNmtRows = {smsWidget, indicators};
 
-    // AMPS: the message waiting order, its type and the count (0 clears the indicator)
-    m_ampsMwiType = new QComboBox(page);
-    m_ampsMwiType->addItem("Voice", "voice");
-    m_ampsMwiType->addItem("SMS", "sms");
-    m_ampsMwiType->addItem("Fax", "fax");
-    m_ampsMwiType->setToolTip("The kind of messages waiting (TIA/EIA-553-A Table 3.7.1-1, ORDQ)");
+    // AMPS: the message waiting order with the count (0 clears the indicator)
     m_ampsMwiCount = new QSpinBox(page);
     m_ampsMwiCount->setRange(0, 31);
     m_ampsMwiCount->setValue(1);
     m_ampsMwiCount->setSpecialValueText("0 (clear)");
-    m_ampsMwiCount->setToolTip("How many messages wait (MSG_TYPE); 0 clears the indicator");
+    m_ampsMwiCount->setToolTip("How many messages wait (MSG_TYPE, TIA/EIA-553-A Table 3.7.1-1); 0 clears the indicator");
     QPushButton *ampsMwi = new QPushButton("Send", page);
     ampsMwi->setToolTip("The message waiting order: on the control channel to an idle phone, on its voice channel in a call "
         "or while it rings; a phone being paged gets it when it is free. The log shows its confirmation");
-    QWidget *ampsMwiRow = flowRow(page, {m_ampsMwiType, m_ampsMwiCount, ampsMwi});
+    QWidget *ampsMwiRow = flowRow(page, {m_ampsMwiCount, ampsMwi});
     form->addRow("Messages waiting", ampsMwiRow);
     m_testAmpsRows = {flashInfoWidget, ampsMwiRow};
 
@@ -1302,7 +1297,7 @@ QWidget *CellularGUI::buildTest()
     connect(audit, &QPushButton::clicked, this, [act]() { act(Cellular::MsgAction::Audit, QString(), 0); });
     connect(disableDtmf, &QPushButton::clicked, this, [act]() { act(Cellular::MsgAction::DisableDtmf, QString(), 0); });
     connect(ampsMwi, &QPushButton::clicked, this, [this, act]() {
-        act(Cellular::MsgAction::Mwi, m_ampsMwiType->currentData().toString(), m_ampsMwiCount->value());
+        act(Cellular::MsgAction::Mwi, QString(), m_ampsMwiCount->value());
     });
     connect(call, &QPushButton::clicked, this, [act]() { act(Cellular::MsgAction::Call, QString(), 0); });
     connect(release, &QPushButton::clicked, this, [act]() { act(Cellular::MsgAction::Release, QString(), 0); });

@@ -268,15 +268,15 @@ CellularActions:
         called address after its next flash),
         flashinfo (AMPS: the flash with info, text of 1..33 ASCII characters the phone that rings or
         talks shows, as the caller of a waiting call).
-        On AMPS mwi is the message waiting order (value: the count 0..31, 0 clears; text: voice,
-        sms or fax, empty for voice), power the level 0..7, move the handoff to that voice channel;
+        On AMPS mwi is the message waiting order (value: the count 0..31, 0 clears; no text),
+        power the level 0..7, move the handoff to that voice channel;
         sms and hold are NMT's.
     number:
       type: string
       description: "Number of the phone: NMT the country digit and six digits, AMPS the 10 digits."
     text:
       type: string
-      description: "Text of the short message (sms, hold), shown on the phone (flashinfo), when the indicators go (NMT mwi) or their type (AMPS mwi)."
+      description: "Text of the short message (sms, hold), shown on the phone (flashinfo), when the indicators go (NMT mwi)."
     value:
       type: integer
       description: "Flags (NMT mwi), the count (AMPS mwi), power level (power) or channel (move)."

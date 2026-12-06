@@ -93,10 +93,8 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
     case kOrderReorder:
         return "Reorder";
     case kOrderMessageWaiting:
-        if (ordq <= 2)
-        {
-            static const char *kinds[] = {"Voice", "SMS", "G3-Fax"};
-            return std::string(kinds[ordq]) + " Message Waiting" + format(" (%u)", msgType);
+        if (ordq == 0) {
+            return "Message Waiting" + format(" (%u)", msgType);       // the count; other ORDQ reserved (Table 3.7.1-1)
         }
         break;
     case kOrderStopAlert:

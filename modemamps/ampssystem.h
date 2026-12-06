@@ -208,7 +208,8 @@ public:
     // rings or talks (before, it is busy). After the orders the voice channel goes back to what it
     // sent before.
     OrderResult audit(const std::string& number);
-    OrderResult messageWaiting(const std::string& number, int type, int count);   // type 0 voice, 1 SMS, 2 fax; count 0..31, 0 clears
+    // ORDQ 0, MSG_TYPE the count 0..31, 0 clears (553-A Table 3.7.1-1: other ORDQ codes are reserved)
+    OrderResult messageWaiting(const std::string& number, int count);
     OrderResult changePower(const std::string& number, int level);
     // a text to the display of the phone that rings or talks (flash with info: the caller of a
     // waiting call, a second caller text, a notice), 1..33 ASCII characters
