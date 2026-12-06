@@ -24,6 +24,7 @@
 #include <QFile>
 
 #include "audio/audiodevicemanager.h"
+#include "dsp/dspcommands.h"
 #include "dsp/dspengine.h"
 #include "dsp/wavfilerecord.h"
 
@@ -127,10 +128,11 @@ CellularInputAudio::CellularInputAudio(int rate) :
     m_resampler.create(kPhases, m_rate, kCutoff, kTapsPerPhase);
 }
 
-CellularMusicInput::CellularMusicInput(const QString& device)
+CellularMusicInput::CellularMusicInput(const QString& device) :
+    m_device(device)
 {
     AudioDeviceManager *audio = DSPEngine::instance()->getAudioDeviceManager();
-    const int index = device.isEmpty() ? -1 : audio->getInputDeviceIndex(device);
+    const int index = deviceIndex();
     m_input = std::make_unique<CellularInputAudio>(audio->getInputSampleRate(index));
     audio->addAudioSource(m_input->fifo(), &m_queue, index);
 }
@@ -140,14 +142,52 @@ CellularMusicInput::~CellularMusicInput()
     DSPEngine::instance()->getAudioDeviceManager()->removeAudioSource(m_input->fifo());
 }
 
+int CellularMusicInput::deviceIndex() const
+{
+    return m_device.isEmpty() ? -1 : DSPEngine::instance()->getAudioDeviceManager()->getInputDeviceIndex(m_device);
+}
+
+// An input device reports its rate (it may differ from the one asked). The report names no device
+// and may be from another one: the rate stored for this input's device is taken, and only a real
+// change is applied (as the modulators do).
+void CellularMusicInput::handleReports()
+{
+    bool input = false;
+    while (Message *message = m_queue.pop())
+    {
+        if (DSPConfigureAudio::match(*message)
+            && static_cast<const DSPConfigureAudio&>(*message).getAudioType() == DSPConfigureAudio::AudioInput) {
+            input = true;
+        }
+        delete message;
+    }
+    if (input) {
+        m_input->setInputRate(DSPEngine::instance()->getAudioDeviceManager()->getInputSampleRate(deviceIndex()));
+    }
+}
+
 void CellularMusicInput::fill(float* samples, int count)
 {
+    handleReports();
     m_input->fill(samples, count, QDateTime::currentMSecsSinceEpoch());
 }
 
 void CellularMusicInput::drain()
 {
+    handleReports();
     m_input->drain(QDateTime::currentMSecsSinceEpoch());
+}
+
+void CellularInputAudio::setInputRate(int rate)
+{
+    if (!m_reader.setInputSampleRate(rate)) {
+        return;
+    }
+    m_rate = rate;
+    m_distance = static_cast<Real>(m_rate / kCallRate);
+    m_resampler.create(kPhases, m_rate, kCutoff, kTapsPerPhase);
+    m_remain = 0.0f;
+    m_ready.clear();
 }
 
 void CellularInputAudio::drain(qint64 nowMs)
