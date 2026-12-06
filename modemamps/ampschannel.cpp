@@ -93,6 +93,10 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
         m_system.satChanged(m_index, scc);
     });
     m_sat.setToneSink([this](bool on, double) {
+        // the tone is no speech, nor is the noise when the phone's transmitter goes off at its end
+        // (before the end is detected): the meter of the phone's speech pauses while it is on
+        m_toneOn = on;
+        m_rxSpeech.setMeter(m_rxMode == AmpsMode::Audio && !m_toneOn ? &m_rxMeter : nullptr);
         if (on)
         {
             m_toneSince = m_received;
@@ -182,6 +186,7 @@ void AmpsChannel::meterMode(AmpsMode mode)
     if (mode == AmpsMode::Off || mode == AmpsMode::Control) {
         m_meterLive = false;
     }
+    m_toneOn = false;                   // the detector starts afresh with the mode
     m_rxSpeech.setMeter(mode == AmpsMode::Audio ? &m_rxMeter : nullptr);
     m_txSpeech.setMeter(mode == AmpsMode::Audio ? &m_txMeter : nullptr);
 }
