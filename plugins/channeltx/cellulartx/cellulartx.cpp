@@ -51,6 +51,7 @@ CellularTx::CellularTx(DeviceAPI *deviceAPI) :
     m_audioPipe(nullptr),
     m_audioProducer(nullptr),
     m_lead(0),
+    m_running(false),
     m_batches(0),
     m_resets(0),
     m_audioWritten(0),
@@ -159,15 +160,19 @@ void CellularTx::start()
     qDebug("CellularTx::start");
     QMutexLocker mutexLocker(&m_mutex);
 
-    // the audio that piled up while the device did not run is old
+    // the queues start afresh with the device (nothing was queued while it did not run)
     for (const std::unique_ptr<modemcellular::CarrierQueue>& q : m_queues) {
         q->reset();
     }
+    m_running = true;
 }
 
 void CellularTx::stop()
 {
     qDebug("CellularTx::stop");
+    QMutexLocker mutexLocker(&m_mutex);
+
+    m_running = false;
 }
 
 // in the thread of the device
@@ -249,6 +254,10 @@ void CellularTx::writeBatch(const modemcellular::CarrierBatch& batch)
     QMutexLocker mutexLocker(&m_mutex);
 
     m_batches++;
+    // the device does not take the audio: queued it would only overflow (counted as restarts)
+    if (!m_running) {
+        return;
+    }
     if (!m_carriers.empty() && batch.find(m_carriers[0].id) >= 0) {
         m_audioWritten += static_cast<uint64_t>(batch.length);
     }
