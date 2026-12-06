@@ -59,7 +59,7 @@ MESSAGE_CLASS_DEFINITION(Cellular::MsgAction, Message)
 namespace
 {
 const char* const kActionNames[] = {"call", "hangup", "release", "sms", "mwi", "power", "move", "hold", "forget", "listen",
-    "audit", "disabledtmf", "consoledial", "consoleanswer", "consolehangup", "consoledigit", "consolesms"};
+    "audit", "disabledtmf", "consoledial", "consoleanswer", "consolehangup", "consoledigit", "consolesms", "flashinfo"};
 }
 
 bool Cellular::MsgAction::parse(const QString& name, Action& action)
@@ -722,7 +722,7 @@ bool Cellular::handleMessage(const Message& cmd)
             return true;
         }
         // the console's actions may name no network (0: the worker picks the one of the call)
-        const bool console = action.getAction() >= MsgAction::ConsoleDial && action.getNetwork() == 0;
+        const bool console = MsgAction::isConsole(action.getAction()) && action.getNetwork() == 0;
         if (!m_running || (!console && m_active.find(action.getNetwork()) == m_active.end()))
         {
             report(action.getNetwork(), QString("%1 %2: the network is not on the air")
@@ -953,7 +953,8 @@ int Cellular::webapiActionsPost(const QStringList& featureActionsKeys, SWGSDRang
     MsgAction::Action action;
     if (!MsgAction::parse(*actions->getAction(), action))
     {
-        errorMessage = QString("Unknown action %1 (call, hangup, release, sms, mwi, power, move, hold, forget)").arg(*actions->getAction());
+        errorMessage = QString("Unknown action %1 (call, hangup, release, sms, mwi, power, move, hold, forget, listen, audit, "
+            "disabledtmf, flashinfo)").arg(*actions->getAction());
         return 400;
     }
 

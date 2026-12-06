@@ -141,10 +141,13 @@ public:
             ConsoleAnswer,  // answers the call that rings
             ConsoleHangUp,  // ends its call, or refuses the one that rings
             ConsoleDigit,   // a touch tone into its call (text: the key)
-            ConsoleSms      // a short message from the console's number to the phone (text)
+            ConsoleSms,     // a short message from the console's number to the phone (text)
+            FlashInfo       // AMPS: the flash with info, a text shown on the phone in its call (the caller of a waiting call)
         };
         static bool parse(const QString& name, Action& action);
         static const char* name(Action action);
+        // an action of the console (ConsoleDial .. ConsoleSms)
+        static bool isConsole(Action action) { return action >= ConsoleDial && action <= ConsoleSms; }
 
         int getNetwork() const { return m_network; }
         Action getAction() const { return m_action; }
