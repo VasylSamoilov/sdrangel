@@ -23,14 +23,13 @@
 #include "device/deviceuiset.h"
 #include "gui/basicchannelsettingsdialog.h"
 #include "gui/dialogpositioner.h"
-#include "gui/flowlayout.h"
 #include "gui/rollupcontents.h"
 #include "maincore.h"
 #include "plugin/pluginapi.h"
 
+#include "carrierchips.h"
 #include "cellulartx.h"
 #include "cellulartxgui.h"
-#include "speechbox.h"
 
 namespace
 {
@@ -38,17 +37,6 @@ namespace
 // carrier ids are network * 10000 + channel number
 const int kIdStride = 10000;
 const double kAudioRate = 48000.0;
-// the widest line of numbers a box has: its width
-const char * const kWidest = "9999 ms, 99999 empty";
-
-// the name of the network takes the room the line of the channel leaves
-void setBoxText(CellularCarrierBox *box, const QString& name, int channel, const QString& line2, const QString& line3)
-{
-    const QFontMetrics fm = box->fontMetrics();
-    const QString ch = QString(" ch %1").arg(channel);
-    const int room = box->contentsRect().width() - 8 - fm.horizontalAdvance(ch);
-    box->setLines(fm.elidedText(name, Qt::ElideRight, room) + ch + "\n" + line2 + "\n" + line3);
-}
 
 } // namespace
 
@@ -83,10 +71,9 @@ CellularTxGUI::CellularTxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     m_span = new QLabel(carriers);
     m_span->setWordWrap(true);
     layout->addWidget(m_span);
-    QWidget *boxes = new QWidget(carriers);
-    // the boxes flow into as many rows as the width of the window needs
-    m_boxLayout = new FlowLayout(boxes, 0, 3, 3);
-    layout->addWidget(boxes);
+    // the chips flow into as many rows as the width of the window needs
+    m_chips = new CellularCarrierChips(carriers, false);
+    layout->addWidget(m_chips);
     carriers->setMinimumHeight(60);
 
     setSizePolicy(rollupContents->sizePolicy());
@@ -182,30 +169,11 @@ void CellularTxGUI::onMenuDialogCalled(const QPoint& p)
     resetContextMenuType();
 }
 
-void CellularTxGUI::rebuildBoxes(const std::vector<int>& ids)
-{
-    for (CellularCarrierBox *box : m_boxes) {
-        delete box;
-    }
-    m_boxes.clear();
-    for (size_t i = 0; i < ids.size(); i++)
-    {
-        // to the phone: the transmitter sends it
-        CellularCarrierBox *box = new CellularCarrierBox(m_boxLayout->parentWidget(), CellularSpeechPaint::down());
-        box->setFixedWidth(std::max(box->fontMetrics().horizontalAdvance(kWidest) + 12,
-            CellularCarrierBox::meterWidth(box->fontMetrics())));
-        m_boxLayout->addWidget(box);
-        box->show();        // now, not queued as the layout does: fitHeight() needs its size
-        m_boxes.push_back(box);
-    }
-    m_boxIds = ids;
-}
-
-// the boxes flow into as many rows as the width needs: the window takes the height of the rows
+// the chips flow into as many rows as the width needs: the window takes the height of the rows
 // (SDRangel fits a channel window to its contents only when a section rolls up or down)
 void CellularTxGUI::fitHeight()
 {
-    m_boxLayout->parentWidget()->updateGeometry();      // its height for the width is cached
+    m_chips->invalidateHeights();       // their height for the width is cached
     getRollupContents()->arrangeRollups();
     sizeToContents();
     if (isMaximized()) {
@@ -231,51 +199,70 @@ void CellularTxGUI::tick()
 
     const CellularTx::Status status = m_cellularTx->status();
     const double centre = static_cast<double>(m_cellularTx->getDeviceCenterFrequency());
-    QString span = QString("Stream %1 MHz, %2 kS/s").arg(centre / 1e6, 0, 'f', 4).arg(status.sampleRate / 1e3, 0, 'f', 1);
+    QString span = QString("%1 MHz, %2 kS/s").arg(centre / 1e6, 0, 'f', 4).arg(status.sampleRate / 1e3, 0, 'f', 1);
 
     if (status.sampleRate <= 0.0) {
         span = "The device is not running";
     } else if (!status.supported) {
         span += " - not usable: the rate has to be an even multiple of 48 kHz (960 kS/s, 1.92 MS/s ...)";
-    } else if (status.carriers.empty()) {
+    } else if (status.carriers.empty() && status.idle.empty()) {
         span += " - no carriers: start a network in the Cellular feature";
     } else {
-        span += QString(" - lead %1 ms, %2 blocks, %3 restarts")
-            .arg(status.lead / kAudioRate * 1e3, 0, 'f', 0)
-            .arg(status.batches)
-            .arg(status.resets);
+        span += QString(", lead %1 ms").arg(status.lead / kAudioRate * 1e3, 0, 'f', 0);
+    }
+    // the queues ran over while transmitting: only then
+    if (status.resets > 0) {
+        span += QString(", %1 restarts").arg(status.resets);
     }
     m_span->setText(span);
+    m_span->setToolTip(QString("%1 blocks of the network's audio, %2 queue restarts (more than 0.5 s over the lead)")
+        .arg(status.batches).arg(status.resets));
 
-    std::vector<int> ids;
-    for (const modemcellular::CarrierTuning& t : status.carriers) {
-        ids.push_back(t.id);
-    }
-    const bool rebuilt = ids != m_boxIds;
-    if (rebuilt) {
-        rebuildBoxes(ids);
-    }
     const std::map<int, QString> names = m_cellularTx->networkNames();
+    const std::map<int, QString> types = m_cellularTx->carrierTypes();
     const std::map<int, modemcellular::WireSpeech::Carrier> speech = m_cellularTx->speech();
-    for (size_t i = 0; i < m_boxes.size() && i < status.carriers.size(); i++)
-    {
-        const auto s = speech.find(status.carriers[i].id);
-        m_boxes[i]->setSpeech(s != speech.end() ? &s->second : nullptr);
-    }
-    for (size_t i = 0; i < m_boxes.size() && i < status.carriers.size(); i++)
-    {
-        const modemcellular::CarrierTuning& t = status.carriers[i];
+    std::vector<CellularChipView> views;
+    const auto view = [&](const modemcellular::CarrierTuning& t, bool transmitted, size_t queue) {
+        CellularChipView v;
         const int network = t.id / kIdStride;
-        const auto it = names.find(network);
-        const QString name = it != names.end() && !it->second.isEmpty() ? it->second : QString("net %1").arg(network);
-        CellularCarrierBox *box = m_boxes[i];
-
-        box->setToolTip(QString("Network %1 (id %2), channel %3").arg(name).arg(network).arg(t.id % kIdStride));
-        setBoxText(box, name, t.id % kIdStride,
-            QString("%1 kHz").arg(t.offset / 1e3, 0, 'f', 1),
-            QString("%1 ms, %2 empty").arg(status.fill[i] / kAudioRate * 1e3, 0, 'f', 0).arg(status.underruns[i]));
+        const auto name = names.find(network);
+        const auto type = types.find(t.id);
+        v.id = t.id;
+        v.network = name != names.end() && !name->second.isEmpty() ? name->second : QString("Network %1").arg(network);
+        v.type = type != types.end() ? type->second : QString();
+        v.state = transmitted ? CellularChipView::State::Transmitted : CellularChipView::State::Idle;
+        const auto s = speech.find(t.id);
+        v.hasSpeech = s != speech.end();
+        if (v.hasSpeech) {
+            v.speech = s->second;
+        }
+        QStringList tip;
+        tip << QString("%1, channel %2 %3").arg(v.network).arg(t.id % kIdStride).arg(v.type).trimmed();
+        tip << QString("%1 kHz from the centre").arg(t.offset / 1e3, 0, 'f', 1);
+        if (transmitted)
+        {
+            const uint64_t empty = queue < status.underruns.size() ? status.underruns[queue] : 0;
+            tip << QString("Transmitted: %1 ms queued, %2 empty reads")
+                .arg(queue < status.fill.size() ? status.fill[queue] / kAudioRate * 1e3 : 0.0, 0, 'f', 0).arg(empty);
+            v.warn = empty > 0;
+        }
+        else
+        {
+            tip << "Idle: not transmitted now";
+        }
+        if (v.hasSpeech) {
+            tip << cellularSpeechText(v.speech, "To the phone");
+        }
+        v.tooltip = tip.join("\n");
+        views.push_back(v);
+    };
+    for (size_t i = 0; i < status.carriers.size(); i++) {
+        view(status.carriers[i], true, i);
     }
-    if (rebuilt) {
-        fitHeight();        // the boxes have their text now, and their height
+    for (const modemcellular::CarrierTuning& t : status.idle) {
+        view(t, false, 0);
+    }
+    if (m_chips->setViews(views)) {
+        fitHeight();        // the chips are laid out anew: their rows' height
     }
 }
