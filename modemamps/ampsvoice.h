@@ -105,6 +105,37 @@ private:
     uint64_t m_toneWindow;                  // the first window of the tone now on
 };
 
+// The fast detector of the signalling tone (osmocom fast_st_decode): windows of 20 ms, the tone
+// against the noise at 5790 Hz, at quality 0.70 and 0.15 of the FSK deviation (below the slow
+// detector's 0.80 and 0.20), on after 2 windows and off after 2: it sees a tone some 36 ms after it
+// starts (at most 46). It only tells that the tone is there, for the orders to wait; the slow
+// detector times and classifies it.
+class MODEMAMPS_API FastToneDetector
+{
+public:
+    using ToneSink = std::function<void(bool on)>;
+
+    explicit FastToneDetector(double sampleRate);
+
+    void setToneSink(ToneSink sink) { m_toneSink = std::move(sink); }
+    // the deviation in Hz, after the DC filter
+    void process(const float* samples, int length);
+    // forget the state (the tone is off without a call of the sink)
+    void reset();
+    bool tone() const { return m_tone; }
+
+private:
+    void decode();
+
+    ToneSink m_toneSink;
+    std::vector<float> m_window;
+    size_t m_filled;
+    std::vector<double> m_hamming;
+    std::array<Goertzel, 2> m_goertzel;     // the ST, the noise at 5790 Hz
+    bool m_tone;
+    int m_count;
+};
+
 } // namespace modemamps
 
 #endif // MODEMAMPS_AMPSVOICE_H_

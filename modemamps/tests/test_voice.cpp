@@ -136,11 +136,49 @@ static void testSignallingTone()
     CHECK(d.sat() == 1);                    // the SAT stays through the tone
 }
 
+// The fast detector: a tone starting at a random place is seen within 60 ms (2 windows of 20 ms after
+// the one it starts in, which may count), lost within 60 ms of its end; the SAT and a tone at a tenth
+// of the deviation are none (measured here: on 20-40 ms after the start, off 31-51 ms after the end)
+static void testFastTone()
+{
+    std::mt19937 gen(4);
+    std::normal_distribution<double> noise(0.0, 300.0);
+    std::uniform_int_distribution<int> start(0, 959);   // within a window of 20 ms
+    const int block = 48;                               // 1 ms
+
+    for (int k = 0; k < 20; k++)
+    {
+        FastToneDetector d(kRate);
+        SatTone sat(kRate, 0);
+        std::vector<int> events;                        // the ms of each change
+        int ms = 0;
+        d.setToneSink([&events, &ms](bool) { events.push_back(ms); });
+        const int toneStart = 200 + start(gen) / block; // ms
+        const int toneEnd = toneStart + 400;
+        std::vector<float> b(block);
+        for (ms = 0; ms < 800; ms++)
+        {
+            std::fill(b.begin(), b.end(), 0.0f);
+            sat.add(b.data(), block);
+            for (int i = 0; i < block; i++)
+            {
+                const double t = (ms * block + i) / kRate;
+                const bool on = ms >= toneStart && ms < toneEnd;
+                b[i] += static_cast<float>(noise(gen) + (on ? 1.0 : 0.1) * kFskDeviation * std::sin(2.0 * M_PI * kSignallingToneHz * t));
+            }
+            d.process(b.data(), block);
+        }
+        CHECK(events.size() == 2 && events.size() == 2 && events[0] >= toneStart && events[0] <= toneStart + 60
+            && events[1] >= toneEnd && events[1] <= toneEnd + 60);
+    }
+}
+
 int main()
 {
     testSat();
     testLevels();
     testSignallingTone();
+    testFastTone();
 
     if (g_failures == 0) {
         std::printf("all voice channel tone tests passed\n");

@@ -95,7 +95,8 @@ struct AmpsSystem::Transaction
 {
     Transaction(modemcellular::TimerService& timers, AmpsSystem& system) :
         timer(timers, [this, &system]() { system.timeout(this); }),
-        flashTimer(timers, [this, &system]() { system.askCalledAddress(this); })
+        flashTimer(timers, [this, &system]() { system.askCalledAddress(this); }),
+        gateTimer(timers, [this, &system]() { system.toneGateTimeout(this); })
     {
     }
 
@@ -120,6 +121,8 @@ struct AmpsSystem::Transaction
     double flashEnd = -1.0;             // when the last flash ended (its tone off), -1 none
     bool calledAddressAsked = false;    // Send Called-Address sent, the phone's answer awaited
     int handoffTo = -1;                 // the voice channel of a handoff, -1 none
+    bool toneGate = false;              // the fast detector sees the phone's tone (the conversation)
+    modemcellular::Timer gateTimer;     // the slow detector to confirm it
 };
 
 AmpsSystem::AmpsSystem(const modemcellular::Clock& clock, const AmpsSystemConfig& config) :
@@ -989,11 +992,59 @@ AmpsSystem::OrderResult AmpsSystem::order(const std::string& number, uint8_t ord
 }
 
 // The phone in its conversation sends its signalling tone (a flash, or a release beginning). An
-// order it takes then cuts a flash short and makes it invalid (553-A 2.6.4.4): orders wait. While it
-// rings the tone is on all the time; that does not count.
+// order it takes then cuts a flash short and makes it invalid (553-A 2.6.4.4): orders wait. The slow
+// detector sees the tone some 250 ms after it starts, most of a flash: the fast one (the gate) holds
+// the orders from some 36 ms (osmocom a8daf9a7c). An order already started goes to its end. While
+// the phone rings the tone is on all the time; that does not count.
 bool AmpsSystem::toneOn(const Transaction* t) const
 {
-    return t->state == State::Call && t->stStart >= 0.0;
+    return t->state == State::Call && (t->stStart >= 0.0 || t->toneGate);
+}
+
+bool AmpsSystem::toneGateWanted(int channel) const
+{
+    for (const auto& t : m_transactions)
+    {
+        if (t->channel == channel) {
+            return t->state == State::Call;
+        }
+    }
+    return false;
+}
+
+void AmpsSystem::signallingToneGate(int channel, bool on)
+{
+    Transaction* t = valid(channel) ? transactionOn(channel) : nullptr;
+    if (!t) {
+        return;
+    }
+    if (on)
+    {
+        if (t->state != State::Call || m_channels[channel].sat < 0) {
+            return;                         // no tone without the SAT (553-A 3.6.4), as the slow detector
+        }
+        t->toneGate = true;
+        t->gateTimer.start(kToneGateConfirm);
+        return;
+    }
+    if (!t->toneGate) {
+        return;
+    }
+    t->gateTimer.stop();
+    t->toneGate = false;
+    sendOrders(t);                          // unless the slow detector still has the tone
+}
+
+// The gate the slow detector did not confirm: no tone (a weak 10 kHz tone or noise above the fast
+// detector's thresholds, below the slow one's), the orders go (osmocom 01c4e738a)
+void AmpsSystem::toneGateTimeout(Transaction* t)
+{
+    if (!t->toneGate || t->stStart >= 0.0) {
+        return;
+    }
+    t->toneGate = false;
+    log(t->subscriber.number() + ": the fast detector's tone not confirmed in 0.5 s: no tone, the orders go");
+    sendOrders(t);
 }
 
 // The orders waiting on the FVC go out, unless the phone's tone is on
