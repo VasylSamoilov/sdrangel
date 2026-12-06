@@ -94,7 +94,7 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
         }
         m_system.satChanged(m_index, scc);
     });
-    m_sat.setToneSink([this](bool on, double) {
+    m_sat.setToneSink([this](bool on, double, double length) {
         // the tone is no speech, nor is the noise when the phone's transmitter goes off at its end
         // (before the end is detected): the meter of the phone's speech pauses while it is on. It
         // goes on again only with the next block (receive()): the end of a release tone releases
@@ -105,16 +105,15 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
         }
         if (on)
         {
-            m_toneSince = m_received;
             trace(false, "ST on");
         }
         else
         {
             char text[48];
-            std::snprintf(text, sizeof(text), "ST off after %.2f s", static_cast<double>(m_received - m_toneSince) / m_sampleRate);
+            std::snprintf(text, sizeof(text), "ST off, %.2f s long", length);
             trace(false, text);
         }
-        m_system.signallingTone(m_index, on);
+        m_system.signallingTone(m_index, on, length);
     });
     m_rxSpeech.setSink([this](float* s, int n) { m_system.audioFromMobile(m_index, s, n); });
     m_txSpeech.setPull([this](float* s, int n) { m_system.audioToMobile(m_index, s, n); });

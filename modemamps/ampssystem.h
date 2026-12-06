@@ -190,7 +190,9 @@ public:
     void receivedRvcCalledAddress(int channel, const std::string& digits);
     // the SAT of the phone: its colour code, -1 lost
     void satChanged(int channel, int scc);
-    void signallingTone(int channel, bool on);
+    // the phone's signalling tone on or lost; length: at its loss its length from the detector's
+    // windows (s), 0 to time it on the clock from its detection (tests that call this directly)
+    void signallingTone(int channel, bool on, double length = 0.0);
     // the transmitters asking for their next message (FoccTransmitter / FvcTransmitter sources)
     bool nextFocc(int channel, FoccMessage& message);
     bool nextFvc(int channel, uint64_t& word);

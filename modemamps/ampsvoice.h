@@ -19,6 +19,7 @@
 #define MODEMAMPS_AMPSVOICE_H_
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <utility>
 #include <vector>
@@ -58,7 +59,8 @@ private:
 // measured next to them) with osmocom's Hamming window. A window has a SAT when one of the three is
 // 6 dB above the other two, clearly above the noise (quality over 0.85) and at half its deviation
 // (0.35 once it is there); a change counts after 5 windows (333 ms) of the new state. The signalling
-// tone counts at quality 0.8 and a fifth of the FSK deviation, on after 6 windows, off after 4.
+// tone counts at quality 0.8 and a fifth of the FSK deviation, on after 4 windows, off after 4; its
+// length is counted in windows, from the first with the tone to the first without.
 class MODEMAMPS_API SatDetector
 {
 public:
@@ -66,7 +68,9 @@ public:
     using SatSink = std::function<void(int scc, double quality)>;
     // every window while the SAT is there: its quality (osmocom: amps_rx_sat_level, for power control)
     using QualitySink = std::function<void(double quality)>;
-    using ToneSink = std::function<void(bool on, double quality)>;
+    // the signalling tone on (its quality, length 0) or lost (quality 0, its length in s: from the
+    // first window with it to the first without, to +-1 window, on the samples)
+    using ToneSink = std::function<void(bool on, double quality, double length)>;
 
     explicit SatDetector(double sampleRate);
 
@@ -96,6 +100,9 @@ private:
     int m_pendingCount;
     bool m_tone;
     int m_toneCount;
+    double m_windowSeconds;
+    uint64_t m_windows;                     // windows decoded so far
+    uint64_t m_toneWindow;                  // the first window of the tone now on
 };
 
 } // namespace modemamps

@@ -253,6 +253,26 @@ static void testFlashAndHeldTone()
 // A flash and its called address (553-A 2.6.4.4): orders wait while the phone's tone is on (they
 // would cut the flash short); a second after the flash Send Called-Address; the digits are taken only
 // in its window, 10 s from the end of the flash and the round trip; no answer is logged
+// The tone's length is the detector's (its windows), not the time between its detections: a tone
+// timed 0.1 s on the clock but 0.4 s long is a flash, one timed 0.4 s but 0.1 s long is none
+static void testToneLength()
+{
+    Network n(0.5);
+    int flashes = 0;
+
+    n.system.setFlashHandler([&flashes](const AmpsSubscriber&, const std::string&) { flashes++; });
+    connect(n);
+    n.system.signallingTone(kVc, true);
+    n.wait(0.1);
+    n.system.signallingTone(kVc, false, 0.4);
+    CHECK(flashes == 1);
+    n.wait(3.0);
+    n.system.signallingTone(kVc, true);
+    n.wait(0.4);
+    n.system.signallingTone(kVc, false, 0.1);
+    CHECK(flashes == 1 && n.system.transactions().size() == 1);
+}
+
 static void testFlashCalledAddress()
 {
     Network n(0.5);
@@ -696,6 +716,7 @@ int main()
     testFlashAndHeldTone();
     testOrders();
     testAudioTaps();
+    testToneLength();
     testFlashCalledAddress();
     testHandoff();
     testCombined();

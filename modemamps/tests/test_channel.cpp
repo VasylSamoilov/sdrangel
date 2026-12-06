@@ -55,6 +55,7 @@ struct Bench
     SatTone phoneSatTone{kRate, 0};     // and transponds it
     bool onVoice = false;
     bool tone = false;
+    double toneLevel = 1.0;             // of the FSK deviation
     bool carrierLost = false;           // the phone's transmitter off while it is on the channel
     int heardSat = -2;
     std::vector<std::string> calls;
@@ -123,7 +124,7 @@ struct Bench
             {
                 phoneSatTone.add(in.data(), kBlock);
                 for (int i = 0; tone && i < kBlock; i++) {
-                    in[i] += static_cast<float>(kFskDeviation * std::sin(2.0 * kPi * kSignallingToneHz * (t + i / kRate)));
+                    in[i] += static_cast<float>(toneLevel * kFskDeviation * std::sin(2.0 * kPi * kSignallingToneHz * (t + i / kRate)));
                 }
             }
             vc.receive(in.data(), kBlock);
@@ -311,6 +312,42 @@ static void testReleaseNoMeter()
     }
 }
 
+// A flash a little short, long or weak (553-A 2.6.4.4: 400 ms) at any time within the windows is
+// a flash: the tone is on after 4 windows (with 6, 400 ms, many were missed; osmocom d10485806),
+// its length the windows it lasted
+static void testFlashLengths()
+{
+    const double lengths[] = {0.333, 0.367, 0.4, 0.45, 0.55};
+    const double levels[] = {1.0, 0.3};
+    int taken = 0;
+    int tries = 0;
+
+    for (double length : lengths)
+    {
+        for (double level : levels)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                Bench b;
+                int flashes = 0;
+                b.system.setFlashHandler([&flashes](const AmpsSubscriber&, const std::string&) { flashes++; });
+                b.phone.send(reccMessage(0, originationWords()));
+                b.run(1.5);
+                b.onVoice = true;
+                b.run(1.0 + 0.0173 * k);
+                b.toneLevel = level;
+                b.tone = true;
+                b.run(length);
+                b.tone = false;
+                b.run(1.0);
+                tries++;
+                taken += (flashes == 1 && b.clears == 0 && b.system.mode(1) == AmpsMode::Audio) ? 1 : 0;
+            }
+        }
+    }
+    CHECK(taken == tries);
+}
+
 // A handoff through the channels: the new channel's SAT on the air, the order on the old channel,
 // the phone leaves it and transponds the new SAT (colour code 1) on 359: the detector there moves
 // the call, the old channel goes off
@@ -440,6 +477,7 @@ int main()
 {
     testCall();
     testReleaseNoMeter();
+    testFlashLengths();
     testHandoff();
     testCombined();
 
