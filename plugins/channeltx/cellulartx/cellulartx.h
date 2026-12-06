@@ -119,6 +119,7 @@ private:
     std::vector<modemcellular::CarrierTuning> m_carriers;
     std::vector<std::unique_ptr<modemcellular::CarrierQueue>> m_queues;   // parallel to m_carriers
     uint32_t m_lead;
+    bool m_running;                 // the device runs: the network's audio is queued
     uint64_t m_batches;
     uint64_t m_resets;
     uint64_t m_audioWritten;        // audio samples of the first carrier from the network
