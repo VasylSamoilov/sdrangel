@@ -55,6 +55,7 @@ struct Bench
     SatTone phoneSatTone{kRate, 0};     // and transponds it
     bool onVoice = false;
     bool tone = false;
+    bool carrierLost = false;           // the phone's transmitter off while it is on the channel
     int heardSat = -2;
     std::vector<std::string> calls;
     int registrations = 0;
@@ -109,6 +110,15 @@ struct Bench
                 // a message on the RVC in place of the SAT (blank and burst)
                 vcData = vcPhone.render(in.data(), kBlock) > 0;
             }
+            else if (onVoice && carrierLost)
+            {
+                // the phone's transmitter off: the FM demodulator gives noise at full deviation
+                for (int i = 0; i < kBlock; i++)
+                {
+                    m_noise = m_noise * 1103515245u + 12345u;
+                    in[i] = static_cast<float>((static_cast<double>(m_noise >> 8) / 16777216.0 * 2.0 - 1.0) * 2.0 * kVoiceMaxDeviation);
+                }
+            }
             else if (onVoice)
             {
                 phoneSatTone.add(in.data(), kBlock);
@@ -148,6 +158,7 @@ struct Bench
     }
 
     uint64_t m_callSamples = 0;
+    uint32_t m_noise = 1;
 };
 
 // The whole of a phone's call through the channels: the overhead train, a registration and its
@@ -224,15 +235,20 @@ static void testCall()
     CHECK(flashes.size() == 2 && flashes.size() == 2 && flashes[1] == "555123456");
     CHECK(b.clears == 0 && b.system.mode(1) == AmpsMode::Audio);
 
-    // its tone of 1.7 s releases the call, the voice channel goes off
+    // its tone of 1.7 s releases the call, then its transmitter goes off (noise until the tone's
+    // end is detected), the voice channel goes off
+    const modemcellular::SpeechStats before = b.vc.speech().rxCall;
     b.tone = true;
     b.run(1.7);
     b.tone = false;
+    b.carrierLost = true;
     b.run(0.6);
+    b.carrierLost = false;
     CHECK(b.clears == 1 && b.system.mode(1) == AmpsMode::Off);
-    // the call ended; its meters stay readable
+    // the call ended; its meters stay readable; the tone and the noise at its end are no speech
     s = b.vc.speech();
     CHECK(s.call == 1 && !s.live && s.txCall.speech > 0);
+    CHECK(s.rxCall.atLimit == before.atLimit && s.rxCall.peak == before.peak);
     b.onVoice = false;
     b.run(0.1);
     CHECK(b.vcPower == 0.0);
