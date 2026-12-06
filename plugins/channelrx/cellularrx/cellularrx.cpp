@@ -144,6 +144,10 @@ bool CellularRx::handleMessage(const Message& cmd)
                 for (size_t i = 0; i < names.networks.size(); i++) {
                     m_networkNames[names.networks[i]] = QString::fromStdString(names.names[i]);
                 }
+                m_carrierTypes.clear();
+                for (size_t i = 0; i < names.carriers.size(); i++) {
+                    m_carrierTypes[names.carriers[i]] = QString::fromStdString(names.types[i]);
+                }
             }
             return true;
         }
@@ -177,6 +181,13 @@ std::map<int, QString> CellularRx::networkNames() const
     QMutexLocker locker(&m_namesMutex);
 
     return m_networkNames;
+}
+
+std::map<int, QString> CellularRx::carrierTypes() const
+{
+    QMutexLocker locker(&m_namesMutex);
+
+    return m_carrierTypes;
 }
 
 std::map<int, modemcellular::WireSpeech::Carrier> CellularRx::speech() const

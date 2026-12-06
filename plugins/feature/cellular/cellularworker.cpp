@@ -1622,6 +1622,30 @@ void CellularWorker::sendNames(Radio& radio)
             }
             names.networks.push_back(n->id);
             names.names.push_back(name.toStdString());
+            // the type of each carrier on air, for the chips of the channel
+            if (n->ampsStation)
+            {
+                for (size_t k = 0; k < n->ampsStation->carriers().size(); k++)
+                {
+                    const modemamps::AmpsCarrierStatus& c = n->ampsStation->carriers()[k];
+                    if (c.onAir)
+                    {
+                        names.carriers.push_back(n->ampsStation->carrierId(k));
+                        names.types.push_back(modemamps::ampsTypeName(c.config.type));
+                    }
+                }
+            }
+            else
+            {
+                for (size_t k = 0; k < n->station->carriers().size(); k++)
+                {
+                    if (n->station->carriers()[k].onAir)
+                    {
+                        names.carriers.push_back(n->station->carrierId(k));
+                        names.types.push_back(typeName(n->station->carriers()[k].config.type).toStdString());
+                    }
+                }
+            }
         }
     }
     sendTo(radio.channel, modemcellular::encodeNames(names));

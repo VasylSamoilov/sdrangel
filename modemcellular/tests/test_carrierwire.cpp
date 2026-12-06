@@ -157,11 +157,15 @@ static void testNames()
     WireNames names;
     names.networks = {9, 12, 3};
     names.names = {"Bench", "", "K\xc3\xb8" "benhavn"};
+    // the type of each carrier, for the chips of the channels
+    names.carriers = {90353, 90356, 120001};
+    names.types = {"CC/PC", "VC", "CC/TC"};
     std::vector<uint8_t> wire = encodeNames(names);
     WireNames out;
     CHECK(wireKind(wire.data(), wire.size()) == WireKind::Names);
     CHECK(decodeNames(wire.data(), wire.size(), out));
     CHECK(out.networks == names.networks && out.names == names.names);
+    CHECK(out.carriers == names.carriers && out.types == names.types);
 
     // cut short or with a byte too many
     for (size_t cut = 1; cut < wire.size(); cut++) {
@@ -181,10 +185,15 @@ static void testNames()
     names.names.pop_back();
     wire = encodeNames(names);
     CHECK(wireKind(wire.data(), wire.size()) == WireKind::None);
+    names.names.push_back("x");
+    names.types.pop_back();
+    wire = encodeNames(names);
+    CHECK(wireKind(wire.data(), wire.size()) == WireKind::None);
 
     // none: the networks are gone
     wire = encodeNames(WireNames());
-    CHECK(decodeNames(wire.data(), wire.size(), out) && out.networks.empty() && out.names.empty());
+    CHECK(decodeNames(wire.data(), wire.size(), out) && out.networks.empty() && out.names.empty() && out.carriers.empty()
+        && out.types.empty());
 }
 
 // The call meters of the carriers: every count, the energies and the live flag come through.
