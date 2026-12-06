@@ -235,6 +235,37 @@ static void testCall()
     CHECK(flashes.size() == 2 && flashes.size() == 2 && flashes[1] == "555123456");
     CHECK(b.clears == 0 && b.system.mode(1) == AmpsMode::Audio);
 
+    // a word lost: its message is dropped (553-A 2.7.2.1, osmocom 8dfbcc217), not taken with digits
+    // missing: the second word alone (its first lost), a second word with the first's NAWC, and a
+    // second word 0.4 s after the first
+    std::vector<std::string> heard;
+    b.vc.setTraceTap([&heard](bool toPhone, const std::string& text) {
+        if (!toPhone) {
+            heard.push_back(text);
+        }
+    });
+    const auto heardLine = [&heard](const std::string& text) { return std::find(heard.begin(), heard.end(), text) != heard.end(); };
+    std::vector<std::string> logs;
+    b.system.setLogHandler([&logs](const std::string& text) { logs.push_back(text); });
+    b.vcPhone.send(rvcMessage({d2}));
+    b.run(0.3);
+    CHECK(heardLine("called address word dropped: its first word lost"));
+    const uint64_t d2Nawc1 = encodeWord(words::kRvcDigits, {{"F", 0}, {"NAWC", 1}, {"T", 0}, {"DIGIT 1", 6}});
+    b.vcPhone.send(rvcMessage({d1, d2Nawc1}));
+    b.run(0.5);
+    CHECK(heardLine("called address dropped: a word lost (NAWC)"));
+    b.vcPhone.send(rvcMessage({d1}));
+    b.run(0.4);
+    b.vcPhone.send(rvcMessage({d2}));
+    b.run(0.3);
+    CHECK(heardLine("called address dropped: no word for 250 ms"));
+    // none of them reached the system; two words that follow still do (not asked for now: logged)
+    CHECK(logs.empty());
+    b.vcPhone.send(rvcMessage({d1, d2}));
+    b.run(0.3);
+    CHECK(logs.size() == 1 && !logs.empty() && logs[0].find("called address 555123456 not asked for") != std::string::npos);
+    CHECK(flashes.size() == 2 && b.clears == 0);
+
     // its tone of 1.7 s releases the call, then its transmitter goes off (noise until the tone's
     // end is detected), the voice channel goes off
     const modemcellular::SpeechStats before = b.vc.speech().rxCall;
