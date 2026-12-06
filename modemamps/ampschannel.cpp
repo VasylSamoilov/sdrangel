@@ -94,9 +94,13 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     });
     m_sat.setToneSink([this](bool on, double) {
         // the tone is no speech, nor is the noise when the phone's transmitter goes off at its end
-        // (before the end is detected): the meter of the phone's speech pauses while it is on
+        // (before the end is detected): the meter of the phone's speech pauses while it is on. It
+        // goes on again only with the next block (receive()): the end of a release tone releases
+        // the call there, and the rest of this block is still the noise of the phone gone
         m_toneOn = on;
-        m_rxSpeech.setMeter(m_rxMode == AmpsMode::Audio && !m_toneOn ? &m_rxMeter : nullptr);
+        if (on) {
+            m_rxSpeech.setMeter(nullptr);
+        }
         if (on)
         {
             m_toneSince = m_received;
@@ -231,6 +235,8 @@ void AmpsChannel::receive(const float* samples, int length)
         m_rxMode = mode;
         meterMode(mode);
     }
+    // the meter after the phone's tone (the tone sink stops it at once, it goes on again here)
+    m_rxSpeech.setMeter(m_rxMode == AmpsMode::Audio && !m_toneOn ? &m_rxMeter : nullptr);
 
     const float* s = m_filtered.data();
     switch (mode)

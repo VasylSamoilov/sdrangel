@@ -254,6 +254,32 @@ static void testCall()
     CHECK(b.vcPower == 0.0);
 }
 
+// The release at any time within the blocks: the end of its tone is found anywhere in a block, the
+// noise of the phone gone after it is never speech (the meter goes on again only with the next
+// block, where the call is released)
+static void testReleaseNoMeter()
+{
+    for (int k = 0; k < 12; k++)
+    {
+        Bench b;
+        b.phone.send(reccMessage(0, originationWords()));
+        b.run(1.5);
+        b.onVoice = true;
+        b.run(1.0 + 0.0137 * k);        // steps that are no multiple of a block
+        CHECK(b.system.mode(1) == AmpsMode::Audio);
+        const modemcellular::SpeechStats before = b.vc.speech().rxCall;
+        b.tone = true;
+        b.run(1.7);
+        b.tone = false;
+        b.carrierLost = true;
+        b.run(0.6);
+        b.carrierLost = false;
+        CHECK(b.clears == 1 && b.system.mode(1) == AmpsMode::Off);
+        const modemcellular::SpeechStats after = b.vc.speech().rxCall;
+        CHECK(after.speech == before.speech && after.atLimit == before.atLimit && after.peak == before.peak);
+    }
+}
+
 // A handoff through the channels: the new channel's SAT on the air, the order on the old channel,
 // the phone leaves it and transponds the new SAT (colour code 1) on 359: the detector there moves
 // the call, the old channel goes off
@@ -382,6 +408,7 @@ static void testCombined()
 int main()
 {
     testCall();
+    testReleaseNoMeter();
     testHandoff();
     testCombined();
 
