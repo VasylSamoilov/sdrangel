@@ -27,6 +27,7 @@
 #include <QString>
 #include <QStringList>
 
+#include "audio/audioblockwriter.h"
 #include "audio/audiofifo.h"
 #include "util/message.h"
 #include "util/messagequeue.h"
@@ -138,6 +139,8 @@ private slots:
     void handleInputMessages();
 
 private:
+    static constexpr double kSpeakerFifoSeconds = 0.5;     // the FIFOs of the speakers (listen in, console)
+
     struct Radio
     {
         ChannelAPI *channel = nullptr;
@@ -303,6 +306,7 @@ private:
     float m_micGain = 1.0f;
     std::unique_ptr<modemcellular::CallListener> m_consoleSpeaker;
     AudioFifo m_consoleFifo;
+    AudioBlockWriter m_consoleWriter{&m_consoleFifo, kSpeakerFifoSeconds};  // 20 ms blocks, after its FIFO
     bool m_consoleSink = false;
     std::vector<int16_t> m_consoleFrames;
     QDateTime m_consoleSince;
@@ -312,6 +316,7 @@ private:
 
     std::unique_ptr<modemcellular::CallListener> m_listener;
     AudioFifo m_audioFifo;
+    AudioBlockWriter m_listenWriter{&m_audioFifo, kSpeakerFifoSeconds};
     bool m_audioSink = false;                   // m_audioFifo is with the audio device
     int m_listenNetwork = 0;
     QString m_listenNumber;
