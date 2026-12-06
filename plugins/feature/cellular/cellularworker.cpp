@@ -2171,13 +2171,21 @@ void CellularWorker::processBatch(Radio& radio)
         out.carriers.insert(out.carriers.end(), n.txBatch.carriers.begin(), n.txBatch.carriers.end());
         out.samples.insert(out.samples.end(), n.txBatch.samples.begin(), n.txBatch.samples.end());
 
-        for (size_t i = 0; i < n.txBatch.carriers.size() && i < n.levels.size(); i++)
+        // the received level of each channel on the air by its own carrier, not by the transmitted
+        // ones: an idle AMPS voice channel is not transmitted, and is heard
+        const size_t carriers = n.ampsStation ? n.ampsStation->carriers().size() : n.station->carriers().size();
+        size_t channel = 0;
+        for (size_t k = 0; k < carriers && channel < n.levels.size(); k++)
         {
-            const int at = m_rx.find(n.txBatch.carriers[i]);
+            if (!(n.ampsStation ? n.ampsStation->carriers()[k].onAir : n.station->carriers()[k].onAir)) {
+                continue;
+            }
+            const int at = m_rx.find(n.ampsStation ? n.ampsStation->carrierId(k) : n.station->carrierId(k));
 
             if (at >= 0 && static_cast<size_t>(at) < m_rx.levels.size()) {
-                n.levels[i] = m_rx.levels[static_cast<size_t>(at)];
+                n.levels[channel] = m_rx.levels[static_cast<size_t>(at)];
             }
+            channel++;
         }
 
         if (++n.batches % kBlocksPerReport == 0) {
