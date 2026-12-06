@@ -56,6 +56,9 @@ public:
     Mode mode() const { return m_mode; }
     // the volume in dB, at most 0
     void setVolumeDb(double db);
+    // the speaker's device changed its rate: the call goes on at the new rate, nothing dropped
+    void setOutputRate(int outputRate);
+    int outputRate() const { return m_outputRate; }
 
     void fromPhone(const float* samples, int count);
     void toPhone(const float* samples, int count);
