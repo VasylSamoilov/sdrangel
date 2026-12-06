@@ -189,7 +189,7 @@ void CellularWorker::log(int network, const QString& text, Cellular::MsgReportLo
     if (kind == K::Event)
     {
         const QString first = text.section(' ', 0, 0);
-        if (first == "call" || first == "hangup" || first == "release" || first == "move") {
+        if (first == "call" || first == "hangup" || first == "release" || first == "move" || first == "flashinfo") {
             kind = K::Call;
         } else if (first == "sms" || first == "hold") {
             kind = K::Sms;
@@ -514,7 +514,7 @@ void CellularWorker::speechToPhone(int id, const QString& number, const float *s
 
 void CellularWorker::action(const Cellular::MsgAction& msg)
 {
-    if (msg.getAction() >= Cellular::MsgAction::ConsoleDial)
+    if (Cellular::MsgAction::isConsole(msg.getAction()))
     {
         consoleAction(msg);
         return;
@@ -540,7 +540,8 @@ void CellularWorker::action(const Cellular::MsgAction& msg)
         ampsAction(n, msg, what);
         return;
     }
-    if (msg.getAction() == Cellular::MsgAction::Audit || msg.getAction() == Cellular::MsgAction::DisableDtmf)
+    if (msg.getAction() == Cellular::MsgAction::Audit || msg.getAction() == Cellular::MsgAction::DisableDtmf
+        || msg.getAction() == Cellular::MsgAction::FlashInfo)
     {
         log(n.id, what + ": refused: an order of AMPS");
         return;
@@ -695,6 +696,7 @@ void CellularWorker::action(const Cellular::MsgAction& msg)
         return;
     case Cellular::MsgAction::Audit:            // AMPS only: refused above
     case Cellular::MsgAction::DisableDtmf:
+    case Cellular::MsgAction::FlashInfo:
     case Cellular::MsgAction::ConsoleDial:      // the console's: consoleAction()
     case Cellular::MsgAction::ConsoleAnswer:
     case Cellular::MsgAction::ConsoleHangUp:
@@ -760,7 +762,7 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
     case Cellular::MsgAction::Audit:
     case Cellular::MsgAction::DisableDtmf:
     case Cellular::MsgAction::Mwi:
-    case Cellular::MsgAction::Sms:      // AMPS has no short messages: the flash with info, a text to the display
+    case Cellular::MsgAction::FlashInfo:    // a text to the display of the phone in its call
     {
         Network::PendingAmpsOrder order;
         order.number = number;
@@ -786,14 +788,14 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
             log(n.id, what + ": started");
             return;
         case modemamps::AmpsSystem::OrderResult::NoCall:
-            log(n.id, what + (order.action == Cellular::MsgAction::Sms
+            log(n.id, what + (order.action == Cellular::MsgAction::FlashInfo
                 ? ": refused: AMPS shows a text only to a phone that rings or talks (flash with info)"
                 : order.action == Cellular::MsgAction::DisableDtmf ? ": refused: the phone takes it only in a conversation"
                 : ": refused: the phone has no call on a voice channel"));
             return;
         case modemamps::AmpsSystem::OrderResult::Invalid:
             log(n.id, what + (order.action == Cellular::MsgAction::Power ? ": refused: the level is 0 to 7"
-                : order.action == Cellular::MsgAction::Sms ? ": refused: the text is 1 to 33 ASCII characters"
+                : order.action == Cellular::MsgAction::FlashInfo ? ": refused: the text is 1 to 33 ASCII characters"
                 : ": refused: the count is 0 (clears) to 31"));
             return;
         case modemamps::AmpsSystem::OrderResult::Busy:
@@ -809,8 +811,9 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
         return;
     case Cellular::MsgAction::Forget:
         return;         // the book is the feature's: it does it
+    case Cellular::MsgAction::Sms:
     case Cellular::MsgAction::Hold:
-        log(n.id, what + ": refused: AMPS has no short messages to keep");
+        log(n.id, what + ": refused: AMPS has no short messages (flashinfo shows a text on the phone in its call)");
         return;
     case Cellular::MsgAction::Move:
     {
@@ -840,7 +843,7 @@ modemamps::AmpsSystem::OrderResult CellularWorker::ampsOrder(Network& n, const N
         return system.changePower(order.number, order.value);
     case Cellular::MsgAction::Mwi:
         return system.messageWaiting(order.number, order.type, order.value);
-    case Cellular::MsgAction::Sms:
+    case Cellular::MsgAction::FlashInfo:
         return system.flashWithInfo(order.number, order.text);
     case Cellular::MsgAction::DisableDtmf:
         return system.disableDtmf(order.number);

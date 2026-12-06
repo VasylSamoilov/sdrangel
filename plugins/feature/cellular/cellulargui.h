@@ -256,19 +256,17 @@ private:
     QComboBox *m_testPhone;
     QLabel *m_testState;
     QLineEdit *m_smsText;
+    QLineEdit *m_flashInfoText = nullptr;   // AMPS: the call waiting info
     QComboBox *m_powerLevel;
     QComboBox *m_moveChannel;               // "any free" (0) and the network's voice channels
     QPushButton *m_testRelease;
     QPushButton *m_testPower;
     QPushButton *m_testMove;
-    // the rows of one system (fields of m_testForm; their labels go with them), the NMT only
-    // buttons of a shared row, and the AMPS message waiting
+    // the rows of one system (fields of m_testForm; their labels go with them), and the AMPS
+    // message waiting
     QFormLayout *m_testForm = nullptr;
     QList<QWidget*> m_testNmtRows;
     QList<QWidget*> m_testAmpsRows;
-    QList<QWidget*> m_testNmtOnly;
-    QLabel *m_testSmsLabel = nullptr;
-    QPushButton *m_testSmsSend = nullptr;
     QComboBox *m_ampsMwiType = nullptr;
     QSpinBox *m_ampsMwiCount = nullptr;
     bool isAmpsNetwork(int network) const;

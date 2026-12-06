@@ -1216,24 +1216,40 @@ QWidget *CellularGUI::buildTest()
     QPushButton *keep = new QPushButton("Keep", page);
     keep->setToolTip("The SMS centre keeps the message until the phone calls the centre for its waiting messages, "
         "e.g. after an SMS indicator");
-    QHBoxLayout *smsRow = new QHBoxLayout();
+    QWidget *smsWidget = new QWidget(page);
+    QHBoxLayout *smsRow = new QHBoxLayout(smsWidget);
+    smsRow->setContentsMargins(0, 0, 0, 0);
     smsRow->setSpacing(3);
     smsRow->addWidget(m_smsText, 1);
-    QWidget *table = codepageTableButton(page, m_smsText, [this]() { return m_testNetwork->currentData().toInt(); });
+    QWidget *table = codepageTableButton(smsWidget, m_smsText, [this]() { return m_testNetwork->currentData().toInt(); });
     smsRow->addWidget(table);
     smsRow->addWidget(sms);
     smsRow->addWidget(keep);
-    form->addRow("SMS", smsRow);
-    m_testSmsLabel = qobject_cast<QLabel*>(form->labelForField(smsRow));
-    m_testSmsSend = sms;
-    m_testNmtOnly = {table, keep};
+    form->addRow("SMS", smsWidget);
+
+    // AMPS: the flash with info, a text the phone shows in its call (the caller of a waiting call)
+    m_flashInfoText = new QLineEdit(page);
+    m_flashInfoText->setPlaceholderText("Text shown on the phone in its call");
+    m_flashInfoText->setToolTip("Up to 33 ASCII characters the phone shows in its call, as the caller of a waiting call: "
+        "the flash with info (TIA/EIA-553-A 3.7.2.1)");
+    m_flashInfoText->setMinimumWidth(80);
+    QPushButton *flashInfo = new QPushButton("Send", page);
+    flashInfo->setToolTip("The flash with info goes on the voice channel of the phone that rings or talks; the log shows "
+        "its confirmation");
+    QWidget *flashInfoWidget = new QWidget(page);
+    QHBoxLayout *flashInfoRow = new QHBoxLayout(flashInfoWidget);
+    flashInfoRow->setContentsMargins(0, 0, 0, 0);
+    flashInfoRow->setSpacing(3);
+    flashInfoRow->addWidget(m_flashInfoText, 1);
+    flashInfoRow->addWidget(flashInfo);
+    form->addRow("Call waiting info", flashInfoWidget);
 
     QWidget *indicators = indicatorRow(page, [this](int flags) {
         requestAction(m_testNetwork->currentData().toInt(), m_testPhone->currentText().trimmed(),
             Cellular::MsgAction::Mwi, QString(), flags);
     });
     form->addRow("Messages waiting", indicators);
-    m_testNmtRows = {indicators};
+    m_testNmtRows = {smsWidget, indicators};
 
     // AMPS: the message waiting order, its type and the count (0 clears the indicator)
     m_ampsMwiType = new QComboBox(page);
@@ -1251,7 +1267,7 @@ QWidget *CellularGUI::buildTest()
         "or while it rings; a phone being paged gets it when it is free. The log shows its confirmation");
     QWidget *ampsMwiRow = flowRow(page, {m_ampsMwiType, m_ampsMwiCount, ampsMwi});
     form->addRow("Messages waiting", ampsMwiRow);
-    m_testAmpsRows = {ampsMwiRow};
+    m_testAmpsRows = {flashInfoWidget, ampsMwiRow};
 
     m_powerLevel = new QComboBox();
     m_powerLevel->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -1292,6 +1308,7 @@ QWidget *CellularGUI::buildTest()
     connect(release, &QPushButton::clicked, this, [act]() { act(Cellular::MsgAction::Release, QString(), 0); });
     connect(sms, &QPushButton::clicked, this, [this, act]() { act(Cellular::MsgAction::Sms, m_smsText->text(), 0); });
     connect(keep, &QPushButton::clicked, this, [this, act]() { act(Cellular::MsgAction::Hold, m_smsText->text(), 0); });
+    connect(flashInfo, &QPushButton::clicked, this, [this, act]() { act(Cellular::MsgAction::FlashInfo, m_flashInfoText->text(), 0); });
     connect(power, &QPushButton::clicked, this, [this, act]() {
         act(Cellular::MsgAction::Power, QString(), m_powerLevel->currentData().toInt());
     });
@@ -1314,8 +1331,8 @@ bool CellularGUI::isAmpsNetwork(int network) const
     return n && n->isAmps();
 }
 
-// The rows of the Test tab for the system of its network: AMPS has the flash with info for a text,
-// the message waiting order with a count, power levels 0..7 and the audit; no SMS centre, no move
+// The rows of the Test tab for the system of its network: AMPS has the call waiting info (flash with
+// info) in place of SMS, the message waiting order with a count, power levels 0..7, the audit
 void CellularGUI::showTestSystem()
 {
     const bool amps = isAmpsNetwork(m_testNetwork->currentData().toInt());
@@ -1332,21 +1349,6 @@ void CellularGUI::showTestSystem()
     for (QWidget *w : m_testAmpsRows) {
         show(w, amps);
     }
-    for (QWidget *w : m_testNmtOnly) {
-        w->setVisible(!amps);
-    }
-    if (m_testSmsLabel) {
-        m_testSmsLabel->setText(amps ? "Text" : "SMS");
-    }
-    m_smsText->setPlaceholderText(amps ? "Text to the display of the phone in its call" : "Short message to the phone");
-    m_smsText->setToolTip(amps
-        ? "Up to 33 ASCII characters shown on the phone in its call: the flash with info (TIA/EIA-553-A 3.7.2.1), "
-          "e.g. the caller of a waiting call"
-        : "Text of a short message to the phone (NMT Doc 450-3 Annex 24)");
-    m_testSmsSend->setToolTip(amps
-        ? "The flash with info goes on the voice channel of the phone's call; the log shows its confirmation"
-        : "The phone is paged and called without ringing, the message goes over the data link of the call; "
-          "the log tells whether the phone took it");
     m_testMove->setToolTip(amps
         ? "Hands the call of the phone off to that voice channel (TIA/EIA-553-A handoff order); the call moves when the "
           "phone's SAT is heard there"
@@ -2001,21 +2003,36 @@ void CellularGUI::phoneMenu(const QPoint& pos)
     menu.addAction("Hang up", this, [=]() { requestAction(network, number, Cellular::MsgAction::HangUp, QString(), 0); });
     menu.addAction("Release", this, [=]() { requestAction(network, number, Cellular::MsgAction::Release, QString(), 0); });
     menu.addSeparator();
-    menu.addAction("SMS...", this, [=]() {
-        bool ok = false;
-        const QString text = QInputDialog::getText(this, "SMS", QString("Short message to %1").arg(number), QLineEdit::Normal, QString(), &ok);
-        if (ok) {
-            requestAction(network, number, Cellular::MsgAction::Sms, text, 0);
-        }
-    });
-    menu.addAction("Keep SMS...", this, [=]() {
-        bool ok = false;
-        const QString text = QInputDialog::getText(this, "Keep SMS", QString("Message the centre keeps for %1").arg(number),
-            QLineEdit::Normal, QString(), &ok);
-        if (ok) {
-            requestAction(network, number, Cellular::MsgAction::Hold, text, 0);
-        }
-    });
+    if (isAmpsNetwork(network))
+    {
+        // AMPS has no short messages: a text the phone shows in its call
+        menu.addAction("Call waiting info...", this, [=]() {
+            bool ok = false;
+            const QString text = QInputDialog::getText(this, "Call waiting info",
+                QString("Text %1 shows in its call (up to 33 characters)").arg(number), QLineEdit::Normal, QString(), &ok);
+            if (ok) {
+                requestAction(network, number, Cellular::MsgAction::FlashInfo, text, 0);
+            }
+        });
+    }
+    else
+    {
+        menu.addAction("SMS...", this, [=]() {
+            bool ok = false;
+            const QString text = QInputDialog::getText(this, "SMS", QString("Short message to %1").arg(number), QLineEdit::Normal, QString(), &ok);
+            if (ok) {
+                requestAction(network, number, Cellular::MsgAction::Sms, text, 0);
+            }
+        });
+        menu.addAction("Keep SMS...", this, [=]() {
+            bool ok = false;
+            const QString text = QInputDialog::getText(this, "Keep SMS", QString("Message the centre keeps for %1").arg(number),
+                QLineEdit::Normal, QString(), &ok);
+            if (ok) {
+                requestAction(network, number, Cellular::MsgAction::Hold, text, 0);
+            }
+        });
+    }
     QMenu *indicator = menu.addMenu("Messages waiting");
     indicator->setToolTipsVisible(true);
     for (const Indicator& i : kIndicators)
