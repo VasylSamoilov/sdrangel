@@ -263,6 +263,8 @@ void CellularTx::writeBatch(const modemcellular::CarrierBatch& batch)
         q.write(batch.carrier(static_cast<size_t>(at)), static_cast<size_t>(batch.length));
         if (q.fill() > m_lead + kOverrun)
         {
+            qWarning("CellularTx::writeBatch: carrier %d: %zu samples queued, more than 0.5 s over the lead of %u: the queue restarts",
+                m_carriers[i].id, q.fill(), m_lead);
             q.reset();
             m_resets++;
         }
