@@ -14,11 +14,18 @@ The top and bottom bars of the channel window are described [here](../../../sdrg
 
 <h3>1: Stream</h3>
 
-The center frequency and sample rate of the device. The sample rate has to be an even multiple of 48 kHz (960 kS/s, 1.92 MS/s, 2.4 MS/s ...); the plugin says so when it is not. It also says when no network uses the device.
+The center frequency and sample rate of the device; the tooltip has the number of blocks received. The sample rate has to be an even multiple of 48 kHz (960 kS/s, 1.92 MS/s, 2.4 MS/s ...); the plugin says so when it is not. It also says when no network uses the device.
 
-<h3>2: Carrier boxes</h3>
+<h3>2: Carriers</h3>
 
-One box per carrier: the name of the network (the tooltip has its id) and the channel number, the offset of the carrier from the center of the stream in kHz, and the received level in dB of full scale. A level around -100 dB is noise: no phone is transmitting. The boxes go into more rows when the window is narrow.
+One chip per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its chips. A chip shows:
+
+* The channel number: on green when a call is on the carrier.
+* The type of the channel (CC/PC, VC, CC/TC, TC ...).
+* The level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. The pause share is the grey bar at the left, then where the speech samples are from -40 to +4 dB of the reference, with the limit as a dotted red line.
+* The received level as a thin bar from -100 to 0 dB of full scale. Near -100 dB is noise: no phone is transmitting.
+
+The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The chips go into more rows when the window is narrow.
 
 <h2>Notes</h2>
 

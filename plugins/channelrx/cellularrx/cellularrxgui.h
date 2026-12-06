@@ -31,12 +31,11 @@ class PluginAPI;
 class DeviceUISet;
 class BasebandSampleSink;
 class CellularRx;
-class FlowLayout;
 class QLabel;
-class CellularCarrierBox;
+class CellularCarrierChips;
 
-// The span of the stream and one small box per carrier: which network and channel, where it is
-// in the stream, the level it receives.
+// The span of the stream and a status chip per carrier: its type, a call on it, the call's speech
+// from the phone, the level it receives; in its tooltip where it is in the stream and the numbers.
 class CellularRxGUI : public ChannelGUI
 {
     Q_OBJECT
@@ -66,7 +65,6 @@ private:
     ~CellularRxGUI() override;
 
     void displaySettings();
-    void rebuildBoxes(const std::vector<int>& ids);
     void fitHeight();
     void resizeEvent(QResizeEvent *event) override;
 
@@ -78,9 +76,7 @@ private:
     CellularRx* m_cellularRx;
     MessageQueue m_inputMessageQueue;
     QLabel *m_span;
-    FlowLayout *m_boxLayout;
-    std::vector<CellularCarrierBox*> m_boxes;
-    std::vector<int> m_boxIds;
+    CellularCarrierChips *m_chips;
     unsigned int m_tickCount;
 
 private slots:

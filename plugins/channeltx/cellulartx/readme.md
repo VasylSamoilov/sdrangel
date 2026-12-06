@@ -16,11 +16,18 @@ The top and bottom bars of the channel window are described [here](../../../sdrg
 
 <h3>1: Stream</h3>
 
-The center frequency and sample rate of the device, the lead of the queues in ms, the number of blocks received and how often a queue was restarted because audio piled up. The sample rate has to be an even multiple of 48 kHz (960 kS/s, 1.92 MS/s, 2.4 MS/s ...); the plugin says so when it is not.
+The center frequency and sample rate of the device and the lead of the queues in ms. When a queue had to restart because audio piled up while transmitting (more than 0.5 s over the lead), the number of restarts follows; each one is also in the log. The tooltip has the number of blocks received. The sample rate has to be an even multiple of 48 kHz (960 kS/s, 1.92 MS/s, 2.4 MS/s ...); the plugin says so when it is not.
 
-<h3>2: Carrier boxes</h3>
+<h3>2: Carriers</h3>
 
-One box per carrier: the name of the network (the tooltip has its id) and the channel number, the offset of the carrier from the center of the stream in kHz, the milliseconds of audio in its queue and how many times the queue ran empty. The fill should stay near the lead. A queue that runs empty over and over means that the device takes audio faster than the receiver delivers it (or the lead is too small): the carrier then has gaps and phones lose frames. The boxes go into more rows when the window is narrow.
+One chip per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its chips. A chip shows:
+
+* The channel number: on red when the carrier is transmitted, in grey when it is configured but not transmitted now (an idle AMPS voice channel sends no power).
+* The type of the channel (CC/PC, VC, CC/TC, TC ...).
+* An orange "!" when its queue ran empty.
+* The level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. The pause share is the grey bar at the left, then where the speech samples are from -40 to +4 dB of the reference, with the limit as a dotted red line.
+
+The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the milliseconds of audio in its queue and how many times the queue ran empty, and the numbers of the call's speech. The fill should stay near the lead. A queue that runs empty over and over means that the device takes audio faster than the receiver delivers it (or the lead is too small): the carrier then has gaps and phones lose frames. The chips go into more rows when the window is narrow.
 
 <h2>Notes</h2>
 
