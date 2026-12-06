@@ -301,6 +301,7 @@ private:
     void reportConsole();
     void consoleOutput();
     int consoleOutputDevice() const;
+    void applyOutputRates();
     CellularConsole m_console;
     std::unique_ptr<CellularMusicInput> m_microphone;
     float m_micGain = 1.0f;

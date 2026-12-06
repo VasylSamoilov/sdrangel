@@ -25,6 +25,7 @@
 #include "audio/audiodeviceinfo.h"
 #include "audio/audiodevicemanager.h"
 #include "channel/channelapi.h"
+#include "dsp/dspcommands.h"
 #include "dsp/dspengine.h"
 #include "maincore.h"
 #include "radiopagingpage.h"
@@ -177,6 +178,9 @@ void CellularWorker::handleInputMessages()
             rename(static_cast<const MsgNames&>(*message));
         } else if (MsgConsole::match(*message)) {
             setConsole(static_cast<const MsgConsole&>(*message).m_console);
+        } else if (DSPConfigureAudio::match(*message)
+            && static_cast<const DSPConfigureAudio&>(*message).getAudioType() == DSPConfigureAudio::AudioOutput) {
+            applyOutputRates();
         }
         delete message;
     }
@@ -965,6 +969,35 @@ void CellularWorker::listen(int network, const QString& number, int mode)
     m_listenNetwork = network;
     m_listenNumber = number;
     log(network, QString("listening to %1: %2").arg(number).arg(names[mode]), Cellular::MsgReportLog::Call);
+}
+
+// An output device reports its rate (it may differ from the one asked). The report names no
+// device and may be from another one: each speaker takes the rate stored for its own device, and
+// only a real change is applied.
+void CellularWorker::applyOutputRates()
+{
+    AudioDeviceManager *audio = DSPEngine::instance()->getAudioDeviceManager();
+
+    if (m_listener && m_audioSink)
+    {
+        const int rate = audio->getOutputSampleRate(-1);
+        if (rate > 0 && rate != m_listenWriter.getSampleRate())
+        {
+            m_listenWriter.discard();
+            m_listener->setOutputRate(rate);
+            m_listenWriter.setSampleRate(rate);
+        }
+    }
+    if (m_consoleSpeaker && m_consoleSink)
+    {
+        const int rate = audio->getOutputSampleRate(consoleOutputDevice());
+        if (rate > 0 && rate != m_consoleWriter.getSampleRate())
+        {
+            m_consoleWriter.discard();
+            m_consoleSpeaker->setOutputRate(rate);
+            m_consoleWriter.setSampleRate(rate);
+        }
+    }
 }
 
 // ---- the console ----
