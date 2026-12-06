@@ -181,11 +181,42 @@ static void testOutputRate()
     CHECK(again.size() / 2 > 8820 - 100 && again.size() / 2 < 8820 + 100);
 }
 
+// Speech far above the reference (a phone shouting into the microphone): the speaker saturates at
+// -1 dB of full scale, it does not wrap and never reaches full scale.
+static void testSaturation()
+{
+    CallListener l(kOut);
+    l.setMode(CallListener::Mode::Both);
+    std::vector<int16_t> out;
+    for (int b = 0; b < 25; b++)
+    {
+        const std::vector<float> a = tone(1000.0, 8.0, 160, b * 160);     // 2 x full scale on the speaker
+        l.fromPhone(a.data(), 160);
+        l.toPhone(a.data(), 160);
+        l.take(out);
+    }
+    const int limit = static_cast<int>(std::lround(32767.0 * std::pow(10.0, -1.0 / 20.0)));
+    int high = 0, low = 0;
+    size_t wrapped = 0;
+    for (size_t i = 2 * 480; i + 2 < out.size(); i++)
+    {
+        high = std::max(high, static_cast<int>(out[i]));
+        low = std::min(low, static_cast<int>(out[i]));
+        // the same side 1 frame on: a 1 kHz tone at 48 kHz moves by much less than half the range
+        if (std::abs(static_cast<int>(out[i + 2]) - static_cast<int>(out[i])) > 32767) {
+            wrapped++;
+        }
+    }
+    CHECK(high == limit && low == -limit);
+    CHECK(wrapped == 0);
+}
+
 int main()
 {
     testModes();
     testOneDirection();
     testOutputRate();
+    testSaturation();
     if (g_failures == 0) {
         std::printf("all call listener tests passed\n");
     }

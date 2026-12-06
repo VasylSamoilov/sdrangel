@@ -32,9 +32,12 @@ const double kTapsPerPhase = 24.0 / kPhases;
 // a direction that stopped: the other may be this far ahead before it is taken as silence
 const size_t kAhead = 1600;
 
+// the speaker saturates 1 dB below full scale (headroom for the device's own processing)
+const double kMaxPcm = 32767.0 * 0.891250938;   // 10^(-1/20)
+
 int16_t toPcm(double v)
 {
-    const double s = std::max(-32767.0, std::min(32767.0, v * 32767.0));
+    const double s = std::clamp(v * 32767.0, -kMaxPcm, kMaxPcm);
     return static_cast<int16_t>(std::lround(s));
 }
 
