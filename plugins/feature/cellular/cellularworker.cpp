@@ -1594,6 +1594,12 @@ void CellularWorker::updateTuning(Radio& radio)
         {
             const std::vector<modemcellular::CarrierTuning> t = n->ampsStation ? n->ampsStation->txTuning() : n->station->txTuning();
             tuning.carriers.insert(tuning.carriers.end(), t.begin(), t.end());
+            // NMT sends all its carriers all the time
+            if (n->ampsStation)
+            {
+                const std::vector<modemcellular::CarrierTuning> idle = n->ampsStation->txIdleTuning();
+                tuning.idle.insert(tuning.idle.end(), idle.begin(), idle.end());
+            }
         }
     }
     sendTo(radio.channel, modemcellular::encodeTuning(tuning));

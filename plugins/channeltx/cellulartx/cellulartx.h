@@ -63,6 +63,7 @@ public:
         std::vector<modemcellular::CarrierTuning> carriers;
         std::vector<size_t> fill;
         std::vector<uint64_t> underruns;
+        std::vector<modemcellular::CarrierTuning> idle;     // configured, not transmitted now
     };
 
     CellularTx(DeviceAPI *deviceAPI);
@@ -118,6 +119,7 @@ private:
     std::unique_ptr<modemcellular::CarrierTransmitter> m_transmitter;
     std::vector<modemcellular::CarrierTuning> m_carriers;
     std::vector<std::unique_ptr<modemcellular::CarrierQueue>> m_queues;   // parallel to m_carriers
+    std::vector<modemcellular::CarrierTuning> m_idle;   // not transmitted: shown only
     uint32_t m_lead;
     bool m_running;                 // the device runs: the network's audio is queued
     uint64_t m_batches;
@@ -134,7 +136,8 @@ private:
 
     bool handleMessage(const Message& cmd) override;
     void makeTransmitter();
-    void setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers, uint32_t lead);
+    void setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers, uint32_t lead,
+        const std::vector<modemcellular::CarrierTuning>& idle);
     void useAudioPipe(const QObject *producer, bool carriers);
     bool controllerAlive(const QObject *producer);
     void dropAudioPipe();

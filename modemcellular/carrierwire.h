@@ -55,6 +55,9 @@ struct WireTuning
 {
     std::vector<CarrierTuning> carriers;
     uint32_t lead = 0;          // transmitter: samples of lead of the queues
+    // transmitter: the carriers of its networks not transmitted now (an idle AMPS voice channel),
+    // for its display only
+    std::vector<CarrierTuning> idle;
 };
 
 struct WireTxStatus

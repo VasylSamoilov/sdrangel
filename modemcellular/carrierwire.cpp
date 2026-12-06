@@ -187,13 +187,17 @@ std::vector<uint8_t> encodeTuning(const WireTuning& tuning)
     Writer w(WireKind::Tuning);
 
     w.put(tuning.lead);
-    w.put(static_cast<uint32_t>(tuning.carriers.size()));
-    for (const CarrierTuning& t : tuning.carriers)
+    // the carriers, then the idle ones: a count, then id, offset, passband and spacing each
+    for (const std::vector<CarrierTuning>* list : {&tuning.carriers, &tuning.idle})
     {
-        w.put(static_cast<int32_t>(t.id));
-        w.put(t.offset);
-        w.put(t.passband);
-        w.put(t.spacing);
+        w.put(static_cast<uint32_t>(list->size()));
+        for (const CarrierTuning& t : *list)
+        {
+            w.put(static_cast<int32_t>(t.id));
+            w.put(t.offset);
+            w.put(t.passband);
+            w.put(t.spacing);
+        }
     }
     return w.take();
 }
@@ -203,18 +207,23 @@ bool decodeTuning(const uint8_t* data, size_t size, WireTuning& tuning)
     Reader r(data, size, WireKind::Tuning);
 
     tuning.lead = r.get<uint32_t>();
-    const uint32_t n = r.get<uint32_t>();
-    // id, offset, passband and spacing per carrier
-    if (!r.ok() || n > kMaxCarriers || size != 1 + 4 + 4 + n * (4 + 3 * sizeof(double)) || tuning.lead > 10 * 48000) {
+    if (!r.ok() || tuning.lead > 10 * 48000) {
         return false;
     }
-    tuning.carriers.resize(n);
-    for (CarrierTuning& t : tuning.carriers)
+    for (std::vector<CarrierTuning>* list : {&tuning.carriers, &tuning.idle})
     {
-        t.id = r.get<int32_t>();
-        t.offset = r.get<double>();
-        t.passband = r.get<double>();
-        t.spacing = r.get<double>();
+        const uint32_t n = r.get<uint32_t>();
+        if (!r.ok() || n > kMaxCarriers) {
+            return false;
+        }
+        list->resize(n);
+        for (CarrierTuning& t : *list)
+        {
+            t.id = r.get<int32_t>();
+            t.offset = r.get<double>();
+            t.passband = r.get<double>();
+            t.spacing = r.get<double>();
+        }
     }
     return r.done();
 }

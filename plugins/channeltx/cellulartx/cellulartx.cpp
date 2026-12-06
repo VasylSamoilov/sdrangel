@@ -221,9 +221,12 @@ void CellularTx::makeTransmitter()
     });
 }
 
-void CellularTx::setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers, uint32_t lead)
+void CellularTx::setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers, uint32_t lead,
+    const std::vector<modemcellular::CarrierTuning>& idle)
 {
     QMutexLocker mutexLocker(&m_mutex);
+
+    m_idle = idle;
 
     // the carriers that stay keep their queue (their audio and their lead)
     std::vector<std::unique_ptr<modemcellular::CarrierQueue>> queues(carriers.size());
@@ -296,6 +299,7 @@ CellularTx::Status CellularTx::status() const
         s.fill.push_back(q->fill());
         s.underruns.push_back(q->underruns());
     }
+    s.idle = m_idle;
     return s;
 }
 
@@ -335,7 +339,7 @@ bool CellularTx::handleMessage(const Message& cmd)
 
             if (modemcellular::decodeTuning(data, size, tuning))
             {
-                setCarriers(tuning.carriers, tuning.lead);
+                setCarriers(tuning.carriers, tuning.lead, tuning.idle);
                 useAudioPipe(packet.getPipeSource(), !tuning.carriers.empty());
             }
             return true;
