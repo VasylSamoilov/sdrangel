@@ -41,7 +41,7 @@
 // - control: the FOCC from the system's messages; the RECC to the system
 // - voice: speech and SAT, SAT alone, or FVC orders in place of the speech; the SAT and signalling
 //   tone of the phone, its RVC orders and its speech to the system
-// What is received passes the DC filter first (osmocom: 300 Hz, before the FSK and the SAT). A change
+// What is received passes the DC filter first (osmocom: 100 Hz, before the FSK and the SAT). A change
 // of mode starts the receivers and the modulator afresh (osmocom's amps_set_dsp_mode).
 namespace modemamps
 {

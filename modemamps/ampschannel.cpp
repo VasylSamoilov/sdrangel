@@ -29,8 +29,10 @@ namespace modemamps
 namespace
 {
 
-// osmocom: the DC filter ahead of the FSK and the SAT (its emphasis state's high pass)
-const double kDcCutoff = 300.0;
+// osmocom: the DC filter ahead of the FSK and the SAT (its emphasis state's high pass), 100 Hz since
+// 9400c217c: the speech path's own 300 Hz high passes make the band (at 300 Hz this one took 3 dB of
+// the speech there); fast enough for the 3 ms of RECC dotting (osmocom: 30 Hz is not)
+const double kDcCutoff = 100.0;
 // the RVC: the longest wait for the next word of a message (s)
 const double kRvcNextWordMax = 0.25;
 

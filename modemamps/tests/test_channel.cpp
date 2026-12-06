@@ -56,6 +56,9 @@ struct Bench
     bool onVoice = false;
     bool tone = false;
     double toneLevel = 1.0;             // of the FSK deviation
+    double speechHz = 0.0;              // the phone's speech: a tone of 2.9 kHz deviation, 0 none
+    std::vector<float> fromPhone;       // the speech of the phone to the network
+    AmpsRxSpeech* reference = nullptr;  // fed what the voice channel receives
     bool carrierLost = false;           // the phone's transmitter off while it is on the channel
     int heardSat = -2;
     std::vector<std::string> calls;
@@ -89,7 +92,8 @@ struct Bench
         });
         system.setClearHandler([this](const AmpsSubscriber&) { clears++; });
         // the network sends a 1 kHz tone at the speech level
-        system.setAudioHandlers(nullptr, [this](const AmpsSubscriber&, float* s, int n) {
+        system.setAudioHandlers([this](const AmpsSubscriber&, const float* s, int n) { fromPhone.insert(fromPhone.end(), s, s + n); },
+            [this](const AmpsSubscriber&, float* s, int n) {
             for (int i = 0; i < n; i++) {
                 s[i] = static_cast<float>(std::sin(2.0 * kPi * 1000.0 * (m_callSamples++) / 8000.0));
             }
@@ -126,6 +130,12 @@ struct Bench
                 for (int i = 0; tone && i < kBlock; i++) {
                     in[i] += static_cast<float>(toneLevel * kFskDeviation * std::sin(2.0 * kPi * kSignallingToneHz * (t + i / kRate)));
                 }
+                for (int i = 0; speechHz > 0.0 && i < kBlock; i++) {
+                    in[i] += static_cast<float>(2900.0 * std::sin(2.0 * kPi * speechHz * (t + i / kRate)));
+                }
+            }
+            if (reference) {
+                reference->process(in.data(), kBlock);
             }
             vc.receive(in.data(), kBlock);
             std::fill(in.begin(), in.end(), 0.0f);
@@ -350,6 +360,42 @@ static void testFlashLengths()
 
 // An order given 100 ms into a flash (before the slow detector sees the tone, some 250 ms) waits for
 // its end: the fast detector's gate holds it; the flash is taken, then the order goes
+// The phone's speech through the voice channel as through the speech path alone (its 300 Hz high
+// passes make the band): the DC filter ahead of it takes nearly nothing at the band edge (osmocom
+// 9400c217c: 100 Hz, 0.11 dB at 311 Hz after the expander; at 300 Hz it took 5.5 dB there)
+static double rmsDb(const std::vector<float>& s, size_t from)
+{
+    double sum = 0.0;
+    for (size_t i = from; i < s.size(); i++) {
+        sum += static_cast<double>(s[i]) * s[i];
+    }
+    return 10.0 * std::log10(sum / static_cast<double>(s.size() - from) + 1e-30);
+}
+
+static void testSpeechBandEdge()
+{
+    // tones not locked to the SAT (5970 Hz): with 1000 Hz the SAT's rest after the notch keeps its
+    // phase to the tone, and the noise gate (a dead zone) gives a level that depends on that phase
+    for (double hz : {311.0, 1013.0})
+    {
+        Bench b;
+        b.phone.send(reccMessage(0, originationWords()));
+        b.run(1.5);
+        b.onVoice = true;
+        b.run(1.0);
+        CHECK(b.system.mode(1) == AmpsMode::Audio);
+        AmpsRxSpeech reference(kRate);
+        std::vector<float> heard;
+        reference.setSink([&heard](float* s, int n) { heard.insert(heard.end(), s, s + n); });
+        b.reference = &reference;
+        b.speechHz = hz;
+        b.fromPhone.clear();
+        b.run(2.0);
+        const double channel = rmsDb(b.fromPhone, 8000), alone = rmsDb(heard, 8000);
+        CHECK(b.fromPhone.size() >= 15000 && heard.size() >= 15000 && std::fabs(channel - alone) < 0.5);
+    }
+}
+
 static void testOrderInFlash()
 {
     for (int k = 0; k < 6; k++)
@@ -508,6 +554,7 @@ int main()
     testCall();
     testReleaseNoMeter();
     testFlashLengths();
+    testSpeechBandEdge();
     testOrderInFlash();
     testHandoff();
     testCombined();
