@@ -354,6 +354,9 @@ static void testCombined()
     run(0.6);
     CHECK(system.mode(0) == AmpsMode::Control && system.transactions().empty());
     CHECK(std::find(sent.begin(), sent.end(), "the control channel again") != sent.end());
+    // the call's meters ended with the call (the channel is the control channel again, not off)
+    const AmpsChannel::Speech m = ch.speech();
+    CHECK(m.call == 1 && !m.live);
     onVoice = false;
     focc.words.clear();
     run(1.0);

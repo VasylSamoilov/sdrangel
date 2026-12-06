@@ -178,7 +178,8 @@ void AmpsChannel::meterMode(AmpsMode mode)
         }
         m_meterLimitedStart = m_txSpeech.limited();
     }
-    if (mode == AmpsMode::Off) {
+    // the call ends when the channel leaves it: off, or the combined channel the control channel again
+    if (mode == AmpsMode::Off || mode == AmpsMode::Control) {
         m_meterLive = false;
     }
     m_rxSpeech.setMeter(mode == AmpsMode::Audio ? &m_rxMeter : nullptr);
