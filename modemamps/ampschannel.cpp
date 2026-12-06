@@ -31,6 +31,8 @@ namespace
 
 // osmocom: the DC filter ahead of the FSK and the SAT (its emphasis state's high pass)
 const double kDcCutoff = 300.0;
+// the RVC: the longest wait for the next word of a message (s)
+const double kRvcNextWordMax = 0.25;
 
 } // namespace
 
@@ -138,12 +140,33 @@ bool AmpsChannel::burst(const ReverseBurst& b)
         trace(false, describeRvc(b.word()));
     }
     // the called address (T 0), the answer to Send Called-Address: 8 digits a word, F 1 the first,
-    // NAWC the words still to come
+    // NAWC the words still to come (553-A 2.7.2.1). A word that does not follow the one before (F 0
+    // with no message coming, or a NAWC not one less) or comes more than 250 ms after it means a
+    // word was lost: the message is dropped, not taken with digits missing (as osmocom 8dfbcc217;
+    // a word block is 48 ms)
     if (b.valid() && wordField(words::kRvcDigits, b.word(), "T") == 0)
     {
         const uint64_t w = b.word();
-        if (wordField(words::kRvcDigits, w, "F") == 1) {
+        const int nawc = static_cast<int>(wordField(words::kRvcDigits, w, "NAWC"));
+        const bool late = static_cast<double>(m_received - m_calledWordAt) > kRvcNextWordMax * m_sampleRate;
+
+        m_calledWordAt = m_received;
+        if (wordField(words::kRvcDigits, w, "F") == 1)
+        {
             m_calledAddress.clear();
+            m_calledNawc = nawc;
+        }
+        else if (m_calledNawc == 0 || nawc != m_calledNawc - 1 || late)
+        {
+            trace(false, m_calledNawc == 0 ? "called address word dropped: its first word lost"
+                : late ? "called address dropped: no word for 250 ms" : "called address dropped: a word lost (NAWC)");
+            m_calledAddress.clear();
+            m_calledNawc = 0;
+            return false;
+        }
+        else
+        {
+            m_calledNawc = nawc;
         }
         for (int i = 1; i <= 8; i++)
         {
@@ -152,11 +175,12 @@ bool AmpsChannel::burst(const ReverseBurst& b)
                 m_calledAddress += d;
             }
         }
-        if (wordField(words::kRvcDigits, w, "NAWC") != 0) {
+        if (nawc != 0) {
             return true;                    // the next word follows
         }
         m_system.receivedRvcCalledAddress(m_index, m_calledAddress);
         m_calledAddress.clear();
+        m_calledNawc = 0;
         return false;
     }
     if (b.valid() && wordField(words::kRvcOrderConfirmation, b.word(), "T") == 1)

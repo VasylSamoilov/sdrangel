@@ -93,6 +93,8 @@ private:
     bool m_toneOn = false;              // the phone's signalling tone, as the detector has it
     int m_tracedSat = -1;               // the SAT last shown, -1 none or lost
     std::string m_calledAddress;        // the RVC's called address being received
+    int m_calledNawc = 0;               // its words still due (NAWC of the last word), 0 none coming
+    uint64_t m_calledWordAt = 0;        // when its last word came (samples)
     AmpsMode m_rxMode;
     AmpsMode m_txMode;
     modemcellular::BiquadHighpass m_dcFilter;
