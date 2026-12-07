@@ -155,7 +155,7 @@ struct CellularSettings
     QByteArray m_book;
     Serializable *m_rollupState;
     // order and sizes of the columns of the networks and carriers tables (size 0: hidden, -1: auto)
-    static constexpr int kNetworkColumns = 7;
+    static constexpr int kNetworkColumns = 8;          // keys 30-37 and 40-47
     static constexpr int kCarrierColumns = 10;
     QList<int> m_networkColumnIndexes;
     QList<int> m_networkColumnSizes;

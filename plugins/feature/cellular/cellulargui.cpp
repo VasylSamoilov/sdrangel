@@ -100,6 +100,7 @@ enum NetworkColumn
     NetY1,
     NetArea,
     NetCarriers,
+    NetDevices,         // R0 / T1: the device sets of the receiver and the transmitter
     NetColCount
 };
 
@@ -223,6 +224,24 @@ QWidget *flowRow(QWidget *parent, const QList<QWidget*>& widgets)
         flow->addWidget(w);
     }
     return row;
+}
+
+// A device set of a network as the lists of the dialog show it: "R0 TestSource 835.725 MHz",
+// or why it cannot serve
+QString deviceSetText(int index, bool tx)
+{
+    QString error;
+    const std::vector<DeviceSet*>& sets = MainCore::instance()->getDeviceSets();
+
+    if (index < 0 || index >= static_cast<int>(sets.size()) || !sets[index] || !sets[index]->m_deviceAPI
+        || !Cellular::findRadio(index, tx, error))
+    {
+        return QString("%1%2: %3").arg(tx ? "T" : "R").arg(index).arg(error.isEmpty() ? QString("no such device set") : error);
+    }
+    DeviceAPI *api = sets[index]->m_deviceAPI;
+    const double centre = tx ? (api->getSampleSink() ? api->getSampleSink()->getCenterFrequency() : 0.0)
+        : (api->getSampleSource() ? api->getSampleSource()->getCenterFrequency() : 0.0);
+    return QString("%1%2 %3 %4 MHz").arg(tx ? "T" : "R").arg(index).arg(api->getHardwareId()).arg(centre / 1e6, 0, 'f', 3);
 }
 
 void setCell(QTableWidget *table, int row, int col, const QString& text)
@@ -1497,14 +1516,15 @@ QWidget *CellularGUI::buildNetworks()
     QVBoxLayout *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    m_networks = makeTable(page, {"State", "Name", "System", "Country", "Y1", "Area", "Carriers"});
+    m_networks = makeTable(page, {"State", "Name", "System", "Country", "Y1", "Area", "Carriers", "Devices"});
+    m_networks->horizontalHeaderItem(NetDevices)->setToolTip("The device sets of the network: the receiver (R) and the transmitter (T)");
     m_networks->horizontalHeaderItem(NetOn)->setToolTip("Tick: the network goes on the air while the tester runs (switch "
         "one on or off without touching the others). The text: what it does now, and why it is off with the fix "
         "(e.g. the frequency to centre a device on)");
     m_networks->setToolTip("The networks of the tester; double click to edit one, right click to copy a cell. "
         "Right click on the header: show or hide columns; drag a header to move a column");
     CellularColumns::setup(m_networks, &m_settings.m_networkColumnIndexes, &m_settings.m_networkColumnSizes,
-        {"    centre the transmitter on 880.7250 MHz", "Y1=8 test", "NMT-450", "FI - Finland", "8 (test)", "12", "10:cctc, 18:tc:1"});
+        {"    centre the transmitter on 880.7250 MHz", "Y1=8 test", "NMT-450", "FI - Finland", "8 (test)", "12", "10:cctc, 18:tc:1", "R10 / T11"});
     copyMenu(m_networks);
     layout->addWidget(m_networks);
     QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a network (off until switched on)");
@@ -2408,6 +2428,7 @@ void CellularGUI::displaySettings()
             : n.m_y1 >= 0 ? QString("%1 (test)").arg(n.m_y1) : country ? QString::number(country->y) : QString("?"));
         setCell(m_networks, row, NetArea, n.isAmps() ? QString() : QString::number(n.m_area));
         setCell(m_networks, row, NetCarriers, n.m_carriers);
+        setCell(m_networks, row, NetDevices, QString("R%1 / T%2").arg(n.m_rxDeviceSetIndex).arg(n.m_txDeviceSetIndex));
         if (n.m_id == selected) {
             m_networks->selectionModel()->select(m_networks->model()->index(row, 0),
                 QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
@@ -2638,6 +2659,15 @@ void CellularGUI::showNetworkStates()
         QTableWidgetItem *item = m_networks->item(row, NetOn);
         if (!item) {
             continue;
+        }
+        // the devices as they are now (a device may be retuned or removed meanwhile)
+        if (QTableWidgetItem *devices = m_networks->item(row, NetDevices))
+        {
+            const QString tip = QString("Receiver: %1\nTransmitter: %2")
+                .arg(deviceSetText(n.m_rxDeviceSetIndex, false)).arg(deviceSetText(n.m_txDeviceSetIndex, true));
+            if (devices->toolTip() != tip) {
+                devices->setToolTip(tip);
+            }
         }
         const auto it = m_status.constFind(n.m_id);
         QString text;
