@@ -43,7 +43,8 @@ struct CellularCallSpeech
     quint64 call = 0;                           // the channel's count of calls, 0: none
     bool live = false;                          // the call is on
     QDateTime ended;                            // when it ended (not live)
-    modemcellular::SpeechStats rxRecent, txRecent;     // the last 2 s
+    modemcellular::SpeechStats rxRecent, txRecent;     // the last 2 s (with speech: see held)
+    bool rxHeld = false, txHeld = false;        // a pause: the recent is the last 2 s that had speech
     modemcellular::SpeechStats rxCall, txCall;         // the whole call
     quint64 limited = 0;                        // blocks the transmitter's limiter scaled
     int listen = 0;                             // listened to: 0 no, 1 both sides, 2 from the phone, 3 to it

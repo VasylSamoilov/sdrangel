@@ -211,6 +211,8 @@ private:
         {
             uint64_t call = 0;
             bool live = false;
+            // the last 2 s with speech of this call, each way: shown through a pause (no blinking)
+            modemcellular::SpeechStats rxLast, txLast;
         };
         std::vector<SpeechSeen> speechSeen;
         // the call of a phone, by number: "call to 43664558 (echo)", "call from 3726136 (phone)";
