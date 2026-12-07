@@ -106,6 +106,11 @@ struct CellularNetworkSettings
     bool networkConfig(modemnmt::NmtNetworkConfig& config, QString& error) const;
 
     bool isAmps() const { return m_system == SystemAmps; }
+    // the standard of its phones: their key in the book
+    modemcellular::Standard standard() const
+    {
+        return m_system == SystemNmt900 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
+    }
     // The AMPS carriers, comma separated: channel:type[:scc]. The type is cc (the control and paging
     // channel) or vc (a voice channel); the SAT colour code 0..2 of a voice channel, if not given,
     // is the network's (scc). False with a reason if the text cannot be read.

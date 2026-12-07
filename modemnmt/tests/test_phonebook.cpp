@@ -32,7 +32,10 @@ static int g_failures = 0;
         } \
     } while (0)
 
-static const System k450 = System::Nmt450;
+static const modemcellular::Standard k450 = modemcellular::Standard::Nmt450;
+// the values are saved with the book: they stay
+static_assert(static_cast<int>(modemcellular::Standard::Nmt450) == 450, "saved value");
+static_assert(static_cast<int>(modemcellular::Standard::Nmt900) == 900, "saved value");
 static const std::string kPhone = "3726136";
 
 // Learned values fill the record; a typed value wins and learning leaves it; clearing a typed
@@ -105,7 +108,7 @@ static void testKeysAndAreas()
     NmtPhoneBook book;
 
     book.record(k450, kPhone);
-    book.record(System::Nmt900, kPhone);
+    book.record(standardOf(System::Nmt900), kPhone);
     CHECK(book.size() == 2);
     CHECK(book.learnArea(k450, kPhone, 8, 3));
     CHECK(!book.learnArea(k450, kPhone, 8, 3));
@@ -113,9 +116,9 @@ static void testKeysAndAreas()
     CHECK(book.learnArea(k450, kPhone, 8, 3));
     CHECK(book.find(k450, kPhone)->areas.size() == 2);
     CHECK(book.find(k450, kPhone)->areas.front() == std::make_pair(8, 3));
-    CHECK(book.forget(System::Nmt900, kPhone));
+    CHECK(book.forget(standardOf(System::Nmt900), kPhone));
     CHECK(book.size() == 1);
-    CHECK(!book.find(System::Nmt900, kPhone));
+    CHECK(!book.find(standardOf(System::Nmt900), kPhone));
 }
 
 int main()

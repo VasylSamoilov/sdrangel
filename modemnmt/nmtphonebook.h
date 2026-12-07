@@ -23,12 +23,19 @@
 #include <utility>
 #include <vector>
 
+#include "calltypes.h"
 #include "export.h"
 #include "nmtnumbers.h"
 #include "nmtphoneinfo.h"
 
 namespace modemnmt
 {
+
+// the standard of an NMT system: the key of its phones in the book
+inline modemcellular::Standard standardOf(System system)
+{
+    return system == System::Nmt900 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
+}
 
 // A value of a phone's record: learned from the phone or typed by the user. Typed wins: learning
 // does not change a typed value. Clearing a typed value gives it back to learning.
@@ -43,7 +50,7 @@ struct MODEMNMT_API NmtPhoneRecord
 {
     enum Field { Name, Notes, Password, SmsCentre, VoiceMail, VoiceMailCode, FieldCount };
 
-    System system = System::Nmt450;
+    modemcellular::Standard system = modemcellular::Standard::Nmt450;
     std::string number;                             // country digit and six digits
     NmtBookField fields[FieldCount];
     std::vector<NmtPhoneInfo::Seen> dialled;        // the newest first
@@ -62,23 +69,23 @@ public:
     static const size_t kMaxList = 5;
 
     // the record, made if there is none
-    NmtPhoneRecord& record(System system, const std::string& number);
-    const NmtPhoneRecord *find(System system, const std::string& number) const;
-    bool forget(System system, const std::string& number);
+    NmtPhoneRecord& record(modemcellular::Standard system,const std::string& number);
+    const NmtPhoneRecord *find(modemcellular::Standard system,const std::string& number) const;
+    bool forget(modemcellular::Standard system,const std::string& number);
     std::vector<const NmtPhoneRecord*> all() const;
     size_t size() const { return m_records.size(); }
 
     // Observations: true if the record changed.
-    bool learnPassword(System system, const std::string& number, const std::string& password);
-    bool learnDialled(System system, const std::string& number, const std::string& dialled, int y1, int area);
+    bool learnPassword(modemcellular::Standard system,const std::string& number, const std::string& password);
+    bool learnDialled(modemcellular::Standard system,const std::string& number, const std::string& dialled, int y1, int area);
     // the phone sent a message to / asked for its messages on this number; it becomes its SMS
     // centre unless one is typed
-    bool learnSmsCentre(System system, const std::string& number, const std::string& centre, int y1, int area);
-    bool learnArea(System system, const std::string& number, int y1, int area);
+    bool learnSmsCentre(modemcellular::Standard system,const std::string& number, const std::string& centre, int y1, int area);
+    bool learnArea(modemcellular::Standard system,const std::string& number, int y1, int area);
 
     // The user's value; an empty value gives the field back to learning (its learned value is gone
     // until learned again). True if the record changed.
-    bool edit(System system, const std::string& number, NmtPhoneRecord::Field field, const std::string& value);
+    bool edit(modemcellular::Standard system,const std::string& number, NmtPhoneRecord::Field field, const std::string& value);
 
     // A record from elsewhere (settings, Web API): its typed values win, its learned values only
     // fill what is not known, its lists merge (nothing known is lost).
@@ -86,7 +93,7 @@ public:
 
 private:
     using Key = std::pair<int, std::string>;
-    static Key key(System system, const std::string& number) { return Key(static_cast<int>(system), number); }
+    static Key key(modemcellular::Standard system,const std::string& number) { return Key(static_cast<int>(system), number); }
     static void mergeList(std::vector<NmtPhoneInfo::Seen>& into, const std::vector<NmtPhoneInfo::Seen>& from);
 
     std::map<Key, NmtPhoneRecord> m_records;

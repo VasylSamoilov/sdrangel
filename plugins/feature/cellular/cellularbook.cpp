@@ -101,7 +101,9 @@ bool fromBytes(const QByteArray& bytes, modemnmt::NmtPhoneBook& book)
         if (fields < 0 || fields > 64) {
             return false;
         }
-        r.system = system == static_cast<qint32>(modemnmt::System::Nmt900) ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450;
+        r.system = system == static_cast<qint32>(modemcellular::Standard::Nmt900) ? modemcellular::Standard::Nmt900
+            : system == static_cast<qint32>(modemcellular::Standard::Amps) ? modemcellular::Standard::Amps
+            : modemcellular::Standard::Nmt450;
         r.number = number.toStdString();
         for (qint32 f = 0; f < fields; f++)
         {

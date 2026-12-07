@@ -41,7 +41,7 @@ enum Role
     StateColour,                // QColor of the dot
     Chips,                      // QStringList "text|background colour"
     Number,                     // QString
-    System,                     // int (modemnmt::System)
+    System,                     // int (modemcellular::Standard)
     Network                     // int: the network it was heard on last, 0 none
 };
 }

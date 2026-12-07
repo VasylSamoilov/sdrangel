@@ -177,18 +177,18 @@ public:
     public:
         enum Kind { Password, Dialled, SmsCentre, Area };
         Kind m_kind;
-        modemnmt::System m_system;
+        modemcellular::Standard m_system;
         std::string m_number;
         std::string m_value;
         int m_y1;
         int m_area;
-        static MsgBookLearn* create(Kind kind, modemnmt::System system, const std::string& number, const std::string& value,
+        static MsgBookLearn* create(Kind kind, modemcellular::Standard system, const std::string& number, const std::string& value,
                 int y1 = 0, int area = 0) {
             return new MsgBookLearn(kind, system, number, value, y1, area);
         }
 
     private:
-        MsgBookLearn(Kind kind, modemnmt::System system, const std::string& number, const std::string& value, int y1, int area) :
+        MsgBookLearn(Kind kind, modemcellular::Standard system, const std::string& number, const std::string& value, int y1, int area) :
             Message(), m_kind(kind), m_system(system), m_number(number), m_value(value), m_y1(y1), m_area(area) { }
     };
     // feature -> GUI: a record as it is now (or that it is gone)
@@ -210,16 +210,16 @@ public:
         MESSAGE_CLASS_DECLARATION
 
     public:
-        modemnmt::System m_system;
+        modemcellular::Standard m_system;
         std::string m_number;
         int m_field;
         std::string m_value;
-        static MsgBookEdit* create(modemnmt::System system, const std::string& number, int field, const std::string& value) {
+        static MsgBookEdit* create(modemcellular::Standard system, const std::string& number, int field, const std::string& value) {
             return new MsgBookEdit(system, number, field, value);
         }
 
     private:
-        MsgBookEdit(modemnmt::System system, const std::string& number, int field, const std::string& value) :
+        MsgBookEdit(modemcellular::Standard system, const std::string& number, int field, const std::string& value) :
             Message(), m_system(system), m_number(number), m_field(field), m_value(value) { }
     };
     // GUI -> feature: the book of loaded settings replaces the feature's (CellularBook bytes);

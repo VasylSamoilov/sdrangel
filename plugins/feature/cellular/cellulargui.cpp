@@ -1232,34 +1232,34 @@ QWidget *CellularGUI::buildPhones()
         "networks hear comes back)");
     layout->addWidget(flowRow(page, {add, edit, forget}));
 
-    auto selected = [this](modemnmt::System& system, QString& number) {
+    auto selected = [this](modemcellular::Standard& system, QString& number) {
         const QModelIndexList rows = m_phones->selectionModel()->selectedRows();
         const QTableWidgetItem *item = rows.isEmpty() ? nullptr : m_phones->item(rows.first().row(), MobileName);
         if (!item) {
             return false;
         }
-        system = static_cast<modemnmt::System>(item->data(CellularMobileRole::System).toInt());
-        number = item->data(CellularMobileRole::Number).toString();
+        system = static_cast<modemcellular::Standard>(item->data(CellularMobileRole::System).toInt());
+        number =item->data(CellularMobileRole::Number).toString();
         return true;
     };
     connect(m_phones, &QTableWidget::customContextMenuRequested, this, &CellularGUI::phoneMenu);
     connect(m_phones, &QTableWidget::itemSelectionChanged, this, &CellularGUI::showSpeech);
     connect(m_phones, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
         if (const QTableWidgetItem *item = m_phones->item(row, MobileName)) {
-            editMobile(static_cast<modemnmt::System>(item->data(CellularMobileRole::System).toInt()),
+            editMobile(static_cast<modemcellular::Standard>(item->data(CellularMobileRole::System).toInt()),
                 item->data(CellularMobileRole::Number).toString());
         }
     });
     connect(add, &QToolButton::clicked, this, &CellularGUI::addMobile);
     connect(edit, &QToolButton::clicked, this, [this, selected]() {
-        modemnmt::System system;
+        modemcellular::Standard system;
         QString number;
         if (selected(system, number)) {
             editMobile(system, number);
         }
     });
     connect(forget, &QToolButton::clicked, this, [this, selected]() {
-        modemnmt::System system;
+        modemcellular::Standard system;
         QString number;
         if (selected(system, number)) {
             forgetMobile(system, number);
@@ -2091,7 +2091,7 @@ void CellularGUI::phoneMenu(const QPoint& pos)
         return;
     }
     const QString number = numberItem->data(CellularMobileRole::Number).toString();
-    const modemnmt::System system = static_cast<modemnmt::System>(numberItem->data(CellularMobileRole::System).toInt());
+    const modemcellular::Standard system = static_cast<modemcellular::Standard>(numberItem->data(CellularMobileRole::System).toInt());
     // the network that heard it last acts; a phone no network heard: the one of the Test tab
     const int heardOn = numberItem->data(CellularMobileRole::Network).toInt();
     const int network = heardOn ? heardOn : m_testNetwork->currentData().toInt();
@@ -2170,10 +2170,10 @@ void CellularGUI::phoneMenu(const QPoint& pos)
 
 // ---- the book ----
 
-modemnmt::System CellularGUI::systemOf(int network) const
+modemcellular::Standard CellularGUI::systemOf(int network) const
 {
     const CellularNetworkSettings *n = m_settings.network(network);
-    return n && n->m_system == 1 ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450;
+    return n ? n->standard() : modemcellular::Standard::Nmt450;
 }
 
 // What the phone does on the networks now: the network that heard it last gives the state; the
@@ -2219,7 +2219,7 @@ QString CellularGUI::liveText(const QString& number, int& network, QColor& colou
     return state;
 }
 
-int CellularGUI::mobileRow(modemnmt::System system, const QString& number) const
+int CellularGUI::mobileRow(modemcellular::Standard system, const QString& number) const
 {
     for (int row = 0; row < m_phones->rowCount(); row++)
     {
@@ -2236,9 +2236,9 @@ int CellularGUI::mobileRow(modemnmt::System system, const QString& number) const
 // phones come at the end; a forgotten phone that no network hears goes.
 void CellularGUI::showMobiles()
 {
-    struct Key { modemnmt::System system; QString number; };
+    struct Key { modemcellular::Standard system; QString number; };
     std::vector<Key> keys;
-    const auto add = [&keys](modemnmt::System system, const QString& number) {
+    const auto add = [&keys](modemcellular::Standard system, const QString& number) {
         if (std::none_of(keys.begin(), keys.end(), [&](const Key& k) { return k.system == system && k.number == number; })) {
             keys.push_back({system, number});
         }
@@ -2322,7 +2322,7 @@ void CellularGUI::showMobiles()
     {
         const QTableWidgetItem *item = m_phones->item(row, MobileName);
         const QString number = item ? item->data(CellularMobileRole::Number).toString() : QString();
-        const modemnmt::System system = static_cast<modemnmt::System>(item ? item->data(CellularMobileRole::System).toInt() : 0);
+        const modemcellular::Standard system = static_cast<modemcellular::Standard>(item ? item->data(CellularMobileRole::System).toInt() : 0);
         const bool keep = std::any_of(keys.begin(), keys.end(), [&](const Key& k) { return k.system == system && k.number == number; });
         if (!keep)
         {
@@ -2336,7 +2336,7 @@ void CellularGUI::showMobiles()
     showSpeech();       // the followed call's radio line
 }
 
-void CellularGUI::editMobile(modemnmt::System system, const QString& number)
+void CellularGUI::editMobile(modemcellular::Standard system, const QString& number)
 {
     const modemnmt::NmtPhoneRecord *found = m_book.find(system, number.toStdString());
     modemnmt::NmtPhoneRecord record;
@@ -2373,14 +2373,14 @@ void CellularGUI::addMobile()
     if (!ok || number.size() != 7 || number.contains(QRegularExpression("[^0-9]"))) {
         return;
     }
-    const modemnmt::System system = systemOf(m_testNetwork->currentData().toInt());
+    const modemcellular::Standard system = systemOf(m_testNetwork->currentData().toInt());
     // a record with no name yet: the feature makes it and sends it back
     m_cellular->getInputMessageQueue()->push(Cellular::MsgBookEdit::create(system, number.toStdString(),
         modemnmt::NmtPhoneRecord::Name, std::string()));
     editMobile(system, number);
 }
 
-void CellularGUI::forgetMobile(modemnmt::System system, const QString& number)
+void CellularGUI::forgetMobile(modemcellular::Standard system, const QString& number)
 {
     if (QMessageBox::question(this, "Forget", QString("Forget the phone %1 and what was learned of it?").arg(number))
             != QMessageBox::Yes) {

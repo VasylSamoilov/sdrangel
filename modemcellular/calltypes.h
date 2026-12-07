@@ -51,6 +51,20 @@ enum class NumberType
     International
 };
 
+// The standard a phone works by: with its number it identifies the phone (the phone book).
+// The values are saved: they stay.
+enum class Standard
+{
+    Nmt450 = 450,
+    Nmt900 = 900,
+    Amps = 800
+};
+
+inline const char *standardName(Standard standard)
+{
+    return standard == Standard::Amps ? "AMPS" : standard == Standard::Nmt900 ? "NMT-900" : "NMT-450";
+}
+
 } // namespace modemcellular
 
 #endif // MODEMCELLULAR_CALLTYPES_H_
