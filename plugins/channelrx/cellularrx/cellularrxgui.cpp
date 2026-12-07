@@ -28,6 +28,7 @@
 #include "plugin/pluginapi.h"
 
 #include "carrierchips.h"
+#include "carrierradio.h"
 #include "cellularrx.h"
 #include "cellularrxgui.h"
 
@@ -203,7 +204,7 @@ void CellularRxGUI::tick()
     if (status.sampleRate <= 0.0) {
         span = "The device is not running";
     } else if (!status.supported) {
-        span += " - not usable: the rate has to be an even multiple of 48 kHz (960 kS/s, 1.92 MS/s ...)";
+        span += " - not usable: " + QString::fromStdString(modemcellular::CarrierRadio::rateAdvice(status.sampleRate));
     } else if (status.carriers.empty()) {
         span += " - no carriers: start a network in the Cellular feature";
     }

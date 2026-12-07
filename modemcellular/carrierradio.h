@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "carrierbatch.h"
@@ -58,6 +59,11 @@ public:
     static bool rateSupported(double streamRate);
     // the factor from the stream rate to the audio rate, 0 if the rate is not supported
     static int decimation(double streamRate);
+    // the supported rates next to a stream rate (multiples of 96 kHz): the highest at or below it
+    // (0 if there is none) and the lowest at or above it
+    static void nearestRates(double streamRate, double& below, double& above);
+    // what to tell the user of a rate that is not supported: the rule and the rates next to it
+    static std::string rateAdvice(double streamRate);
 };
 
 // Receiver: stream samples in, a batch of all carriers per block out.
