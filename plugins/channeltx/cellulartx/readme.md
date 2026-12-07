@@ -22,7 +22,7 @@ The center frequency and sample rate of the device and the lead of the queues in
 
 One chip per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its chips. A chip shows:
 
-* The channel number: on red when the carrier is transmitted, in grey when it is configured but not transmitted now (an idle AMPS voice channel sends no power).
+* The channel number: on red when the carrier is transmitted, in grey when it is configured but not transmitted now (an idle AMPS, TACS or JTACS voice channel sends no power).
 * The type of the channel (CC/PC, VC, CC/TC, TC ...).
 * An orange "!" when its queue ran empty.
 * The level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
