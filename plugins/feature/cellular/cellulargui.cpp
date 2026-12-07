@@ -1658,11 +1658,15 @@ void CellularGUI::editNetwork(int id)
     if (!current) {
         return;
     }
-    // the channels other networks take on the same receiver or transmitter
+    // the channels other networks take on the same receiver or transmitter; a channel number is a
+    // frequency only in its plan: networks of the same system and country (AMPS has no grid)
     QMap<int, QString> others;
     for (const CellularNetworkSettings& n : m_settings.m_networks)
     {
         if (n.m_id == id || (n.m_rxDeviceSetIndex != current->m_rxDeviceSetIndex && n.m_txDeviceSetIndex != current->m_txDeviceSetIndex)) {
+            continue;
+        }
+        if (current->isAmps() || n.m_system != current->m_system || n.m_country != current->m_country) {
             continue;
         }
         std::vector<modemnmt::NmtCarrierConfig> carriers;
