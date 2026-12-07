@@ -1582,6 +1582,11 @@ QWidget *CellularGUI::buildNetworks()
             {
                 n.m_enabled = item->checkState() == Qt::Checked;
                 applySettings();
+                // a network switched off sends no more reports: its state, the summary and the
+                // carriers change now
+                showNetworkStates();
+                showSummary();
+                showCarriers();
             }
         }
     });
@@ -2762,7 +2767,8 @@ void CellularGUI::showSummary()
             calls += it->calls;
         }
     }
-    m_summary->setText(QString("%1 on the air, %2 registered, %3 calls").arg(onAir).arg(registered).arg(calls));
+    m_summary->setText(QString("%1 on the air, %2 registered, %3 %4").arg(onAir).arg(registered).arg(calls)
+        .arg(calls == 1 ? "call" : "calls"));
 }
 
 // Next to the tick of each network: what it does now. On the air in green; off with the reason
