@@ -15,7 +15,12 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
+#include <vector>
+
+#include "carrierradio.h"
 
 #include "ampsbasestation.h"
 #include "phone.h"
@@ -162,11 +167,80 @@ static void testRefused()
     CHECK(!e.bind({{1, 835.680e6, 96000.0}}, {{2, 880.680e6, 96000.0}}) && !e.running());
 }
 
+// The control channel through the carrier radio at the stream rate: a phone reads as many words
+// as straight from the base station, at a multiple of 96 kHz and at rates that need the
+// resampler; the bits are as good as at the reference rate (its quality, mean and worst)
+static void testRadioPath(double rate, double& meanAir, double& worstAir)
+{
+    AmpsBaseStation bs(network());
+    FoccReader direct;
+    FoccReader overAir;
+
+    CHECK(bs.bind({{1, 835.725e6, rate}}, {{2, 880.725e6, rate}}));
+    modemcellular::CarrierTransmitter radioTx(rate);
+    modemcellular::CarrierReceiver phoneRx(rate);
+    radioTx.setCarriers(bs.txTuning());
+    phoneRx.setCarriers(bs.txTuning());
+    std::vector<float> pending;
+    radioTx.setAudioSource([&pending](size_t, float* audio, size_t count) {
+        const size_t n = std::min(count, pending.size());
+        std::copy(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(n), audio);
+        std::fill(audio + n, audio + count, 0.0f);
+        pending.erase(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(n));
+    });
+    phoneRx.setBatchHandler([&overAir](const modemcellular::CarrierBatch& b) { overAir.process(b.carrier(0), b.length); });
+
+    std::vector<std::complex<float>> stream(static_cast<size_t>(rate / 100.0));
+    for (int b = 0; b < 300; b++)       // 3 s
+    {
+        modemcellular::CarrierBatch rx;
+        modemcellular::CarrierBatch tx;
+        rx.reset(static_cast<uint64_t>(b) * kBlock, kBlock, {10353, 10356, 10359, 10362});
+        bs.process(rx, tx);
+        direct.process(tx.carrier(0), kBlock);
+        pending.insert(pending.end(), tx.carrier(0), tx.carrier(0) + kBlock);
+        radioTx.pull(stream.data(), stream.size());
+        phoneRx.feed(stream.data(), stream.size());
+    }
+    // the quality of the bits (the words alone hide noise: BCH and the vote of 5 repeats)
+    const auto stats = [](const std::vector<double>& q, double& mean, double& worst) {
+        mean = 0.0;
+        worst = 1e9;
+        for (double v : q)
+        {
+            mean += v;
+            worst = std::min(worst, v);
+        }
+        mean /= q.empty() ? 1.0 : static_cast<double>(q.size());
+    };
+    double meanDirect, worstDirect;
+    stats(direct.qualities, meanDirect, worstDirect);
+    stats(overAir.qualities, meanAir, worstAir);
+    std::printf("control channel at %.0f kS/s: %zu words over the air, %zu straight; bit quality mean %.3f worst %.3f (straight %.3f, %.3f)\n",
+        rate / 1e3, overAir.words.size(), direct.words.size(), meanAir, worstAir, meanDirect, worstDirect);
+    // the channel filters cost a little (0.05 at 1.92 MS/s), well above osmocom's best of 0.68
+    CHECK(meanAir > meanDirect - 0.08 && worstAir > 0.68);
+    CHECK(direct.words.size() > 50);
+    CHECK(overAir.words.size() + 2 >= direct.words.size());
+    // the same words in the same order (the radio delays them a little)
+    for (size_t i = 0; i < overAir.words.size() && i < direct.words.size(); i++) {
+        CHECK(overAir.words[i] == direct.words[i]);
+    }
+}
+
 int main()
 {
     testBind();
     testProcess();
     testRefused();
+    double refMean = 0.0, refWorst = 0.0;
+    testRadioPath(1920000.0, refMean, refWorst);
+    for (double rate : {2000000.0, 1234567.0, 5000000.0})
+    {
+        double mean = 0.0, worst = 0.0;
+        testRadioPath(rate, mean, worst);
+        CHECK(mean > refMean - 0.005 && worst > refWorst - 0.03);
+    }
 
     if (g_failures == 0) {
         std::printf("all base station tests passed\n");

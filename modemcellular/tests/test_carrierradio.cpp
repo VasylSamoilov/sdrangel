@@ -264,9 +264,10 @@ static void testNoCarriers()
 // carriers (a 16 bit device takes 1.0 as +32768: one too many).
 static void testLevel()
 {
+    for (double rate : {960000.0, 2000000.0})
     for (size_t carriers : {1u, 2u, 4u, 8u})
     {
-        CarrierTransmitter tx(960000.0);
+        CarrierTransmitter tx(rate);
         std::vector<CarrierTuning> t;
         for (size_t i = 0; i < carriers; i++) {
             t.push_back({static_cast<int>(i + 1), -100000.0 + 25000.0 * static_cast<double>(i), 9000.0, 25000.0});
@@ -291,7 +292,7 @@ static void testLevel()
                 peak = std::max(peak, static_cast<double>(std::max(std::fabs(v.real()), std::fabs(v.imag()))));
             }
         }
-        std::printf("%zu carriers: peak %.4f of full scale\n", carriers, peak);
+        std::printf("%.0f kS/s, %zu carriers: peak %.4f of full scale\n", rate / 1e3, carriers, peak);
         CHECK(peak < 0.96);
         CHECK(peak > 0.8 / static_cast<double>(carriers));
     }
