@@ -68,6 +68,8 @@ public:
 
     explicit CarrierReceiver(double streamRate);
     ~CarrierReceiver();
+    CarrierReceiver(const CarrierReceiver&) = delete;
+    CarrierReceiver& operator=(const CarrierReceiver&) = delete;
 
     bool valid() const { return m_decimation > 0; }
     // a new set of carriers starts a new block (the sample count goes on)
@@ -106,6 +108,8 @@ public:
 
     explicit CarrierTransmitter(double streamRate);
     ~CarrierTransmitter();
+    CarrierTransmitter(const CarrierTransmitter&) = delete;
+    CarrierTransmitter& operator=(const CarrierTransmitter&) = delete;
 
     bool valid() const { return m_decimation > 0; }
     void setCarriers(const std::vector<CarrierTuning>& carriers);
