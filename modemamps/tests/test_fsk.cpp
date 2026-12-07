@@ -68,11 +68,11 @@ struct Result
 // Modulates the bits at the rate (the bit clock of the sender off by ppm), adds noise (Hz rms) and
 // receives the data after the word sync, as the frame receiver will.
 static Result loop(double rate, const std::vector<uint8_t>& data, double noise, double ppm, unsigned seed,
-    double trackGain = ManchesterDemodulator::kDefaultTrackGain)
+    double trackGain = ManchesterDemodulator::kDefaultTrackGain, const AmpsAir& air = kAmps)
 {
     const std::vector<uint8_t> bits = burst(data, 30);
-    ManchesterModulator mod(rate, kAmps.bitRate * (1.0 + ppm * 1e-6), kAmps.fskDeviation);
-    ManchesterDemodulator demod(rate, kAmps.bitRate, kAmps.fskDeviation);
+    ManchesterModulator mod(rate, air.bitRate * (1.0 + ppm * 1e-6), air.fskDeviation);
+    ManchesterDemodulator demod(rate, air.bitRate, air.fskDeviation);
     demod.setTrackGain(trackGain);
     std::mt19937 gen(seed);
     std::normal_distribution<double> gauss(0.0, noise);
@@ -199,6 +199,26 @@ static void testNoiseAndClock()
     }
 }
 
+// TACS: 8 kbit/s at 6.4 kHz (osmocom); the same coding, through and through, with the noise scaled
+// to the deviation and the clock 100 ppm off
+static void testTacs()
+{
+    const AmpsAir& tacs = ampsAir(AmpsVariant::Tacs);
+    const std::vector<uint8_t> data = randomBits(480, 9);
+
+    CHECK(tacs.bitRate == 8000.0 && tacs.fskDeviation == 6400.0);
+    for (double rate : {48000.0, 96000.0})
+    {
+        const Result r = loop(rate, data, 0.0, 0.0, 10, ManchesterDemodulator::kDefaultTrackGain, tacs);
+        CHECK(r.found && errors(r.data, data) == 0);
+        CHECK(r.level > 0.85 && r.level < 1.05);
+        const Result noisy = loop(rate, data, 1600.0, 100.0, 11, ManchesterDemodulator::kDefaultTrackGain, tacs);
+        CHECK(noisy.found && errors(noisy.data, data) == 0);
+        const Result slow = loop(rate, data, 1600.0, -100.0, 12, ManchesterDemodulator::kDefaultTrackGain, tacs);
+        CHECK(slow.found && errors(slow.data, data) == 0);
+    }
+}
+
 // In a frame the clock follows the crossings in the middle of the bits: a sender 1000 ppm off
 // (half a bit over the 480 bits) is received; free running (osmocom) it is not
 static void testClockTracking()
@@ -265,6 +285,7 @@ int main()
     testNoiseAndClock();
     testClockTracking();
     testNoiseOnly();
+    testTacs();
 
     if (g_failures == 0) {
         std::printf("all FSK tests passed\n");

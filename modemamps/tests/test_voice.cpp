@@ -174,12 +174,85 @@ static void testFastTone()
     }
 }
 
+// 20 windows of the SAT of air (scc 1) and a tone of toneHz at the FSK deviation of the phone's system,
+// and noise of 300 Hz rms, into the detectors of air: whether they found the SAT and the tone
+struct Found
+{
+    bool sat = false;
+    bool tone = false;
+    bool fastTone = false;
+};
+
+static Found detect(const AmpsAir& air, double toneHz, double toneDeviation)
+{
+    std::mt19937 gen(5);
+    std::normal_distribution<double> noise(0.0, 300.0);
+    SatDetector d(air, kRate);
+    FastToneDetector fast(air, kRate);
+    SatTone sat(air, kRate, 1);
+    Found found;
+    std::vector<float> block(kWindow);
+
+    d.setSatSink([&found](int scc, double) { found.sat = found.sat || scc == 1; });
+    d.setToneSink([&found](bool on, double, double) { found.tone = found.tone || on; });
+    fast.setToneSink([&found](bool on) { found.fastTone = found.fastTone || on; });
+    for (int w = 0; w < 20; w++)
+    {
+        std::fill(block.begin(), block.end(), 0.0f);
+        sat.add(block.data(), kWindow);
+        for (int i = 0; i < kWindow; i++)
+        {
+            const double t = (w * kWindow + i) / kRate;
+            block[i] += static_cast<float>(noise(gen) + toneDeviation * std::sin(2.0 * M_PI * toneHz * t));
+        }
+        d.process(block.data(), kWindow);
+        fast.process(block.data(), kWindow);
+    }
+    return found;
+}
+
+// TACS (osmocom): the SAT at 1.7 kHz deviation, the signalling tone at 8 kHz with the FSK at 6.4 kHz;
+// the detectors of one system do not take the other's tone
+static void testTacs()
+{
+    const AmpsAir& tacs = ampsAir(AmpsVariant::Tacs);
+    const AmpsAir& jtacs = ampsAir(AmpsVariant::Jtacs);
+
+    CHECK(tacs.satDeviation == 1700.0 && tacs.signallingToneHz == 8000.0 && tacs.fskDeviation == 6400.0);
+    CHECK(jtacs.satDeviation == tacs.satDeviation && jtacs.signallingToneHz == tacs.signallingToneHz && jtacs.bitRate == tacs.bitRate);
+
+    // the SAT's peak
+    SatTone sat(tacs, kRate, 0);
+    std::vector<float> b(4800, 0.0f);
+    double peak = 0.0;
+    sat.add(b.data(), 4800);
+    for (float v : b) {
+        peak = std::max(peak, static_cast<double>(std::fabs(v)));
+    }
+    CHECK(std::fabs(peak - 1700.0) < 5.0);
+
+    Found f = detect(tacs, 8000.0, tacs.fskDeviation);
+    CHECK(f.sat && f.tone && f.fastTone);
+    f = detect(tacs, 10000.0, tacs.fskDeviation);
+    CHECK(f.sat && !f.tone && !f.fastTone);
+    f = detect(kAmps, 8000.0, kAmps.fskDeviation);
+    CHECK(f.sat && !f.tone && !f.fastTone);
+    f = detect(kAmps, 10000.0, kAmps.fskDeviation);
+    CHECK(f.sat && f.tone && f.fastTone);
+    // the tone at a fifth of the TACS deviation (the slow detector's level 0.2) and below
+    f = detect(tacs, 8000.0, 0.3 * tacs.fskDeviation);
+    CHECK(f.tone);
+    f = detect(tacs, 8000.0, 0.1 * tacs.fskDeviation);
+    CHECK(!f.tone && !f.fastTone);
+}
+
 int main()
 {
     testSat();
     testLevels();
     testSignallingTone();
     testFastTone();
+    testTacs();
 
     if (g_failures == 0) {
         std::printf("all voice channel tone tests passed\n");
