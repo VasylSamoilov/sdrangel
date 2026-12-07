@@ -22,6 +22,7 @@
 #include <cmath>
 #include <functional>
 
+#include "cellularsystem.h"
 #include "ffsk.h"
 #include "nmtmodem.h"
 #include "phone.h"
@@ -371,6 +372,60 @@ static void testCentreOfThePhone()
     }
 }
 
+// With a network's dialplan the rules decide what is an SMS call, as the Cellular feature wires it:
+// the rule "the caller's SMS centre" takes the network's number and the phone's own; without the
+// rule neither is one (the call goes to the exchange).
+static void testDialplanDecides()
+{
+    using modemcellular::DialRule;
+    const auto wire = [](Station& s, modemcellular::CellularSystem& cellular) {
+        cellular.setSmsCentreCheck([&s](const std::string& caller, const std::string& dialled) {
+            NmtSubscriber subscriber;
+            subscriber.country = caller.empty() ? '0' : caller[0];
+            subscriber.number = caller.size() > 1 ? caller.substr(1) : std::string();
+            return s.system.isSmsCentreNumber(subscriber, dialled);
+        });
+        s.system.setSmsCallFilter([&cellular](const NmtSubscriber& subscriber, const std::string& dialled) {
+            const std::string number = std::string(1, subscriber.country) + subscriber.number;
+            return cellular.route(number, dialled).target == DialRule::Target::SmsCentre;
+        });
+        s.system.setSmscNumber("767");
+        s.system.setSmsCentreOf([&s](const NmtSubscriber& subscriber) {
+            return subscriber.number == s.phone.number ? std::string("000501") : std::string();
+        });
+    };
+    DialRule sms;
+    sms.match = DialRule::Match::SmsCentre;
+    sms.target = DialRule::Target::SmsCentre;
+    DialRule any;
+    any.match = DialRule::Match::Any;
+    any.target = DialRule::Target::Refuse;
+
+    for (const char *number : {"767", "000501"})
+    {
+        Station s;
+        modemcellular::CellularSystem cellular(s.clock, modemcellular::ToneSet::Denmark);
+        cellular.setDialplan({sms, any});
+        wire(s, cellular);
+        s.dialCentre(number);
+        CHECK(s.tc->state() == State::Sms);
+        CHECK(s.calls.dialled.empty());
+        s.system.setSmsCallFilter(nullptr);
+        s.system.setSmsCentreOf(nullptr);
+    }
+    {
+        Station s;
+        modemcellular::CellularSystem cellular(s.clock, modemcellular::ToneSet::Denmark);
+        cellular.setDialplan({any});                // the SMS rule removed
+        wire(s, cellular);
+        s.dialCentre("767");
+        CHECK(s.tc->state() != State::Sms);
+        CHECK(!s.calls.dialled.empty());
+        s.system.setSmsCallFilter(nullptr);
+        s.system.setSmsCentreOf(nullptr);
+    }
+}
+
 // The handler refuses the message, or there is no handler: the phone gets an RP-ERROR.
 static void testRefused()
 {
@@ -518,6 +573,7 @@ int main()
     testPhoneAsks();
     testPhoneFetches();
     testCentreOfThePhone();
+    testDialplanDecides();
     testRefused();
     testNumbersAndSilence();
     testToPhone();
