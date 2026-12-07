@@ -30,6 +30,7 @@
 #include "SWGFeatureSettings.h"
 #include "SWGFeatureReport.h"
 #include "SWGCellularSettings.h"
+#include "SWGCellularConsole.h"
 #include "SWGCellularNetworkSettings.h"
 #include "SWGCellularReport.h"
 #include "SWGCellularNetworkReport.h"
@@ -999,6 +1000,28 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
     }
     s->setRgbColor(static_cast<qint32>(settings.m_rgbColor));
 
+    if (!s->getConsole()) {
+        s->setConsole(new SWGSDRangel::SWGCellularConsole());
+    }
+    SWGSDRangel::SWGCellularConsole *console = s->getConsole();
+    const CellularConsole& c = settings.m_console;
+    // the strings of an object made by its parent's init() are not allocated
+    const auto setString = [](QString *field, QString value, const std::function<void(QString*)>& set) {
+        if (field) {
+            *field = value;
+        } else {
+            set(new QString(value));
+        }
+    };
+    setString(console->getNumber(), c.m_number, [console](QString *v) { console->setNumber(v); });
+    setString(console->getSpeaker(), c.m_speaker, [console](QString *v) { console->setSpeaker(v); });
+    setString(console->getMicrophone(), c.m_microphone, [console](QString *v) { console->setMicrophone(v); });
+    console->setVolumeDb(c.m_volumeDb);
+    console->setMicGainDb(c.m_micGainDb);
+    console->setAutoAnswer(c.m_autoAnswer ? 1 : 0);
+    console->setSpeakerMute(c.m_speakerMute ? 1 : 0);
+    console->setMicMute(c.m_micMute ? 1 : 0);
+
     QList<SWGSDRangel::SWGCellularNetworkSettings*> *list = s->getNetworks();
     if (list)
     {
@@ -1068,6 +1091,34 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
     }
     if (featureSettingsKeys.contains("rgbColor")) {
         settings.m_rgbColor = static_cast<quint32>(s->getRgbColor());
+    }
+    if (SWGSDRangel::SWGCellularConsole *console = s->getConsole())
+    {
+        CellularConsole& c = settings.m_console;
+        if (featureSettingsKeys.contains("console.number") && console->getNumber()) {
+            c.m_number = *console->getNumber();
+        }
+        if (featureSettingsKeys.contains("console.speaker") && console->getSpeaker()) {
+            c.m_speaker = *console->getSpeaker();
+        }
+        if (featureSettingsKeys.contains("console.microphone") && console->getMicrophone()) {
+            c.m_microphone = *console->getMicrophone();
+        }
+        if (featureSettingsKeys.contains("console.volumeDb")) {
+            c.m_volumeDb = std::min(0, console->getVolumeDb());
+        }
+        if (featureSettingsKeys.contains("console.micGainDb")) {
+            c.m_micGainDb = std::max(-20, std::min(20, console->getMicGainDb()));
+        }
+        if (featureSettingsKeys.contains("console.autoAnswer")) {
+            c.m_autoAnswer = console->getAutoAnswer() != 0;
+        }
+        if (featureSettingsKeys.contains("console.speakerMute")) {
+            c.m_speakerMute = console->getSpeakerMute() != 0;
+        }
+        if (featureSettingsKeys.contains("console.micMute")) {
+            c.m_micMute = console->getMicMute() != 0;
+        }
     }
     if (!featureSettingsKeys.contains("networks") || !s->getNetworks()) {
         return;

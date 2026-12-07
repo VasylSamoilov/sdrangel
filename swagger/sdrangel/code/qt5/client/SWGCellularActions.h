@@ -13,7 +13,7 @@
 /*
  * SWGCellularActions.h
  *
- * Cellular actions: the tester acts on a phone of a network
+ * Cellular actions: the tester acts on a phone of a network, and the console calls
  */
 
 #ifndef SWGCellularActions_H_

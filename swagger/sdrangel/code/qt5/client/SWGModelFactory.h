@@ -94,6 +94,7 @@
 #include "SWGCapture.h"
 #include "SWGCellularActions.h"
 #include "SWGCellularCarrierReport.h"
+#include "SWGCellularConsole.h"
 #include "SWGCellularMobile.h"
 #include "SWGCellularNetworkReport.h"
 #include "SWGCellularNetworkSettings.h"
@@ -901,6 +902,11 @@ namespace SWGSDRangel {
     }
     if(QString("SWGCellularCarrierReport").compare(type) == 0) {
       SWGCellularCarrierReport *obj = new SWGCellularCarrierReport();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGCellularConsole").compare(type) == 0) {
+      SWGCellularConsole *obj = new SWGCellularConsole();
       obj->init();
       return obj;
     }

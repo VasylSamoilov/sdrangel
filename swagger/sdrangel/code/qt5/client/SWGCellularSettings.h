@@ -13,7 +13,7 @@
 /*
  * SWGCellularSettings.h
  *
- * Cellular base station controller: the NMT networks it runs on the Cellular Rx and Cellular Tx channels
+ * Cellular base station controller: the NMT and AMPS networks it runs on the Cellular Rx and Cellular Tx channels
  */
 
 #ifndef SWGCellularSettings_H_
@@ -22,6 +22,7 @@
 #include <QJsonObject>
 
 
+#include "SWGCellularConsole.h"
 #include "SWGCellularMobile.h"
 #include "SWGCellularNetworkSettings.h"
 #include <QList>
@@ -44,6 +45,9 @@ public:
     virtual QJsonObject* asJsonObject() override;
     virtual void fromJsonObject(QJsonObject &json) override;
     virtual SWGCellularSettings* fromJson(QString &jsonString) override;
+
+    SWGCellularConsole* getConsole();
+    void setConsole(SWGCellularConsole* console);
 
     qint32 getLeadMs();
     void setLeadMs(qint32 lead_ms);
@@ -70,6 +74,9 @@ public:
     virtual bool isSet() override;
 
 private:
+    SWGCellularConsole* console;
+    bool m_console_isSet;
+
     qint32 lead_ms;
     bool m_lead_ms_isSet;
 

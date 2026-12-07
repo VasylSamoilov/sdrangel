@@ -28,6 +28,8 @@ SWGCellularSettings::SWGCellularSettings(QString* json) {
 }
 
 SWGCellularSettings::SWGCellularSettings() {
+    console = nullptr;
+    m_console_isSet = false;
     lead_ms = 0;
     m_lead_ms_isSet = false;
     log_enabled = 0;
@@ -50,6 +52,8 @@ SWGCellularSettings::~SWGCellularSettings() {
 
 void
 SWGCellularSettings::init() {
+    console = new SWGCellularConsole();
+    m_console_isSet = false;
     lead_ms = 0;
     m_lead_ms_isSet = false;
     log_enabled = 0;
@@ -68,6 +72,9 @@ SWGCellularSettings::init() {
 
 void
 SWGCellularSettings::cleanup() {
+    if(console != nullptr) { 
+        delete console;
+    }
 
 
     if(log_filename != nullptr) { 
@@ -104,6 +111,8 @@ SWGCellularSettings::fromJson(QString &json) {
 
 void
 SWGCellularSettings::fromJsonObject(QJsonObject &pJson) {
+    ::SWGSDRangel::setValue(&console, pJson["console"], "SWGCellularConsole", "SWGCellularConsole");
+    
     ::SWGSDRangel::setValue(&lead_ms, pJson["leadMs"], "qint32", "");
     
     ::SWGSDRangel::setValue(&log_enabled, pJson["logEnabled"], "qint32", "");
@@ -134,6 +143,9 @@ SWGCellularSettings::asJson ()
 QJsonObject*
 SWGCellularSettings::asJsonObject() {
     QJsonObject* obj = new QJsonObject();
+    if((console != nullptr) && (console->isSet())){
+        toJsonValue(QString("console"), console, obj, QString("SWGCellularConsole"));
+    }
     if(m_lead_ms_isSet){
         obj->insert("leadMs", QJsonValue(lead_ms));
     }
@@ -157,6 +169,16 @@ SWGCellularSettings::asJsonObject() {
     }
 
     return obj;
+}
+
+SWGCellularConsole*
+SWGCellularSettings::getConsole() {
+    return console;
+}
+void
+SWGCellularSettings::setConsole(SWGCellularConsole* console) {
+    this->console = console;
+    this->m_console_isSet = true;
 }
 
 qint32
@@ -234,6 +256,9 @@ bool
 SWGCellularSettings::isSet(){
     bool isObjectUpdated = false;
     do{
+        if(console && console->isSet()){
+            isObjectUpdated = true; break;
+        }
         if(m_lead_ms_isSet){
             isObjectUpdated = true; break;
         }
