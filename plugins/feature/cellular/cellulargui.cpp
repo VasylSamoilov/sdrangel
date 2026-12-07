@@ -946,9 +946,9 @@ void CellularNetworkDialog::read(CellularNetworkSettings& s) const
     s.m_smscNumber = m_smsc->text();
     s.m_smsCodepage = m_smsCodepage->currentIndex() > 0 ? m_smsCodepage->currentData().toString() : QString();
     // a network that changes between NMT and the AMPS family keeps its rules, unless they are the
-    // defaults of the other system (then it gets its own: AMPS has no SMS centre)
+    // defaults of the system it had (then it gets those of its new one: AMPS has no SMS centre)
     const bool nmt = !s.isAmpsFamily();
-    if (s.m_dialplan == CellularDialRule::defaults(!nmt)) {
+    if (nmt == m_settings.isAmpsFamily() && s.m_dialplan == CellularDialRule::defaults(!nmt)) {
         s.m_dialplan = CellularDialRule::defaults(nmt);
     }
     s.m_rxDeviceSetIndex = m_rxDeviceSet->currentData().toInt();

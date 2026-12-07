@@ -16,6 +16,7 @@
 ///////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <functional>
 
 #include <QDebug>
 #include <QRegularExpression>
@@ -118,30 +119,69 @@ SWGSDRangel::SWGCellularDialRule *dialRuleToApi(const CellularDialRule& r)
     return a;
 }
 
-// a rule as the web API gives it; a field it leaves out is 0 or empty (an echo delay of 0: 1000 ms)
-CellularDialRule dialRuleFromApi(SWGSDRangel::SWGCellularDialRule& a)
+// a rule as the web API gives it; a field it leaves out (given false) keeps the value of a new rule
+// (any number to an echo of 1 s, 0 dB; music looped)
+CellularDialRule dialRuleFromApi(SWGSDRangel::SWGCellularDialRule& a, const std::function<bool(const char*)>& given)
 {
     CellularDialRule r;
     const auto text = [](QString *s) { return s ? s->trimmed() : QString(); };
-    r.m_match = std::max(0, std::min(static_cast<int>(CellularDialRule::MatchSmsCentre), a.getMatch()));
-    r.m_pattern = text(a.getPattern());
-    r.m_minLength = std::max(0, std::min(32, a.getMinLength()));
-    r.m_maxLength = std::max(0, std::min(32, a.getMaxLength()));
-    r.m_dialStrip = std::max(0, std::min(32, a.getDialStrip()));
-    r.m_dialAdd = text(a.getDialAdd());
-    r.m_callerStrip = std::max(0, std::min(32, a.getCallerStrip()));
-    r.m_callerAdd = text(a.getCallerAdd());
-    r.m_callerSet = text(a.getCallerSet());
-    r.m_target = std::max(0, std::min(static_cast<int>(CellularDialRule::TargetRefuse), a.getTarget()));
-    r.m_cause = std::max(0, std::min(static_cast<int>(CellularDialRule::CauseOutOfOrder), a.getCause()));
-    r.m_farEnd.m_echoDelayMs = a.getEchoDelay() == 0 ? 1000 : std::max(200, std::min(3000, a.getEchoDelay()));
-    r.m_farEnd.m_echoLevelDb = std::max(-30, std::min(0, a.getEchoLevel()));
-    r.m_farEnd.m_echoAnnounce = a.getEchoAnnounce() != 0;
-    r.m_farEnd.m_musicSource = std::max(0, std::min(2, a.getMusicSource()));
-    r.m_farEnd.m_musicFile = text(a.getMusicFile());
-    r.m_farEnd.m_musicInput = text(a.getMusicInput());
-    r.m_farEnd.m_musicLevelDb = std::max(-30, std::min(0, a.getMusicLevel()));
-    r.m_farEnd.m_musicLoop = a.getMusicLoop() != 0;
+    if (given("match")) {
+        r.m_match = std::max(0, std::min(static_cast<int>(CellularDialRule::MatchSmsCentre), a.getMatch()));
+    }
+    if (given("pattern")) {
+        r.m_pattern = text(a.getPattern());
+    }
+    if (given("minLength")) {
+        r.m_minLength = std::max(0, std::min(32, a.getMinLength()));
+    }
+    if (given("maxLength")) {
+        r.m_maxLength = std::max(0, std::min(32, a.getMaxLength()));
+    }
+    if (given("dialStrip")) {
+        r.m_dialStrip = std::max(0, std::min(32, a.getDialStrip()));
+    }
+    if (given("dialAdd")) {
+        r.m_dialAdd = text(a.getDialAdd());
+    }
+    if (given("callerStrip")) {
+        r.m_callerStrip = std::max(0, std::min(32, a.getCallerStrip()));
+    }
+    if (given("callerAdd")) {
+        r.m_callerAdd = text(a.getCallerAdd());
+    }
+    if (given("callerSet")) {
+        r.m_callerSet = text(a.getCallerSet());
+    }
+    if (given("target")) {
+        r.m_target = std::max(0, std::min(static_cast<int>(CellularDialRule::TargetRefuse), a.getTarget()));
+    }
+    if (given("cause")) {
+        r.m_cause = std::max(0, std::min(static_cast<int>(CellularDialRule::CauseOutOfOrder), a.getCause()));
+    }
+    if (given("echoDelay")) {
+        r.m_farEnd.m_echoDelayMs = std::max(200, std::min(3000, a.getEchoDelay()));
+    }
+    if (given("echoLevel")) {
+        r.m_farEnd.m_echoLevelDb = std::max(-30, std::min(0, a.getEchoLevel()));
+    }
+    if (given("echoAnnounce")) {
+        r.m_farEnd.m_echoAnnounce = a.getEchoAnnounce() != 0;
+    }
+    if (given("musicSource")) {
+        r.m_farEnd.m_musicSource = std::max(0, std::min(2, a.getMusicSource()));
+    }
+    if (given("musicFile")) {
+        r.m_farEnd.m_musicFile = text(a.getMusicFile());
+    }
+    if (given("musicInput")) {
+        r.m_farEnd.m_musicInput = text(a.getMusicInput());
+    }
+    if (given("musicLevel")) {
+        r.m_farEnd.m_musicLevelDb = std::max(-30, std::min(0, a.getMusicLevel()));
+    }
+    if (given("musicLoop")) {
+        r.m_farEnd.m_musicLoop = a.getMusicLoop() != 0;
+    }
     return r;
 }
 
@@ -1270,12 +1310,18 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         if (given("dialplan") && item->getDialplan())
         {
             n.m_dialplan.clear();
+            int rule = 0;
             for (SWGSDRangel::SWGCellularDialRule *r : *item->getDialplan())
             {
+                const QString prefix = QString("networks[%1].dialplan[%2].").arg(index).arg(rule++);
                 if (r) {
-                    n.m_dialplan.append(dialRuleFromApi(*r));
+                    n.m_dialplan.append(dialRuleFromApi(*r, [&](const char *field) { return featureSettingsKeys.contains(prefix + field); }));
                 }
             }
+        }
+        else if (!existing)
+        {
+            n.m_dialplan = CellularDialRule::defaults(!n.isAmpsFamily());     // a new network: the defaults of its system
         }
         if (given("callLimit")) {
             n.m_callLimitS = std::max(0, std::min(3600, item->getCallLimit()));

@@ -1074,6 +1074,13 @@ void CellularWorker::setDialplan(Network& n, const QList<CellularDialRule>& rule
         plan.push_back(rule);
     }
 
+    // an input of the rules of before that a call still plays goes on being drained until the call ends
+    for (const std::shared_ptr<CellularMusicInput>& input : n.musicInputs)
+    {
+        if (input.use_count() > 1) {
+            n.retiredInputs.push_back(input);
+        }
+    }
     n.musicInputs = std::move(inputs);
     n.farEnd = lastFarEnd;
     n.music = lastMusic;
@@ -2482,6 +2489,18 @@ void CellularWorker::processBatch(Radio& radio)
     {
         for (const std::shared_ptr<CellularMusicInput>& input : n->musicInputs) {
             input->drain();
+        }
+        for (auto it = n->retiredInputs.begin(); it != n->retiredInputs.end();)
+        {
+            if (it->use_count() == 1)
+            {
+                it = n->retiredInputs.erase(it);    // its call has ended
+            }
+            else
+            {
+                (*it)->drain();
+                ++it;
+            }
         }
     }
 }
