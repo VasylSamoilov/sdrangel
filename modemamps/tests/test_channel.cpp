@@ -20,7 +20,7 @@
 #include "ampschannel.h"
 #include "phone.h"
 
-static const uint32_t kMin1 = ReccAssembler::min1Of("2177526");
+static const uint32_t kMin1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2177526");
 static const uint16_t kMin2 = ReccAssembler::min2Of("216");
 
 static std::vector<uint64_t> registrationWords()
@@ -30,9 +30,9 @@ static std::vector<uint64_t> registrationWords()
         encodeWord(words::kReccSerial, {{"NAWC", 0}, {"SERIAL", 0xe0ec3aac}})};
 }
 
-static std::vector<uint64_t> originationWords()
+static std::vector<uint64_t> originationWords(uint32_t min1 = kMin1)
 {
-    return {encodeWord(words::kReccA, {{"F", 1}, {"NAWC", 3}, {"T", 1}, {"S", 1}, {"E", 1}, {"SCM", 0xa}, {"MIN1", kMin1}}),
+    return {encodeWord(words::kReccA, {{"F", 1}, {"NAWC", 3}, {"T", 1}, {"S", 1}, {"E", 1}, {"SCM", 0xa}, {"MIN1", min1}}),
         encodeWord(words::kReccB, {{"NAWC", 2}, {"ORDER", kOrderPage}, {"MIN2", kMin2}}),
         encodeWord(words::kReccSerial, {{"NAWC", 1}, {"SERIAL", 0xe0ec3aac}}),
         encodeWord(words::kReccDigits, {{"NAWC", 0}, {"DIGIT 1", 5}, {"DIGIT 2", 5}, {"DIGIT 3", 5}})};
@@ -217,7 +217,7 @@ static void testCall()
     AmpsSubscriber phone;
     phone.min1 = kMin1;
     phone.min2 = kMin2;
-    CHECK(s.call == 1 && s.live && s.number == phone.number());
+    CHECK(s.call == 1 && s.live && s.number == phone.number(AmpsVariant::Amps));
     CHECK(s.txRecent.samples > 0 && s.txRecent.levelDb() > -3.0 && s.txRecent.levelDb() < 3.0);
     CHECK(s.rxRecent.samples > 0 && s.rxRecent.levelDb() < -30.0);
 
@@ -446,7 +446,7 @@ static void testHandoff()
     AmpsSubscriber phone;
     phone.min1 = kMin1;
     phone.min2 = kMin2;
-    CHECK(b.system.handoff(phone.number(), 359) == AmpsSystem::OrderResult::Sent);
+    CHECK(b.system.handoff(phone.number(AmpsVariant::Amps), 359) == AmpsSystem::OrderResult::Sent);
     b.run(0.3);
     CHECK(std::find(sent.begin(), sent.end(), "Handoff: CHAN 359, SCC 1, VMAC 4") != sent.end());
     CHECK(b.vc2Power > 0.0);                            // the new channel's SAT is on the air
@@ -523,16 +523,16 @@ static void testCombined()
     s.min2 = kMin2;
     std::vector<std::string> logs;
     system.setLogHandler([&logs](const std::string& text) { logs.push_back(text); });
-    CHECK(system.audit(s.number()) == AmpsSystem::OrderResult::Sent);
+    CHECK(system.audit(s.number(AmpsVariant::Amps)) == AmpsSystem::OrderResult::Sent);
     run(0.3);
     onVoice = false;
     phone.send(rvcMessage({encodeWord(words::kRvcOrderConfirmation, {{"F", 1}, {"NAWC", 0}, {"T", 1}, {"ORDER", kOrderAudit}})}));
     run(0.3);
     onVoice = true;
     run(0.2);
-    CHECK(std::find(logs.begin(), logs.end(), s.number() + ": Audit confirmed") != logs.end());
+    CHECK(std::find(logs.begin(), logs.end(), s.number(AmpsVariant::Amps) + ": Audit confirmed") != logs.end());
     // the network releases: the release order on the FVC of this channel, the phone confirms with its tone
-    CHECK(system.releaseCall(s.number()));
+    CHECK(system.releaseCall(s.number(AmpsVariant::Amps)));
     run(0.5);
     CHECK(std::find(sent.begin(), sent.end(), "Release") != sent.end());      // on the FVC of this channel
     tone = true;
@@ -550,9 +550,91 @@ static void testCombined()
     CHECK(heardWord(focc.words, [](uint64_t w) { return wordField(words::kControlFiller, w, "OHD") == kOhdControlFiller; }));
 }
 
+// TACS on one combined channel (323): the phone at 8 kbit/s and 6.4 kHz calls, gets the voice channel,
+// transponds the SAT; an audit by its number (the TACS MIN1 coding); the release confirmed with its
+// tone at 8 kHz
+static void testCombinedTacs()
+{
+    const AmpsAir& tacs = ampsAir(AmpsVariant::Tacs);
+    const uint32_t min1 = ReccAssembler::min1Of(AmpsVariant::Tacs, "2177526");
+    modemcellular::SampleClock clock{kRate};
+    AmpsSystemConfig c;
+    c.variant = AmpsVariant::Tacs;
+    c.si.sid = 54;
+    c.channels = {{323, AmpsChannelType::ControlPagingVoice, 0}};
+    AmpsSystem system(clock, c);
+    AmpsChannel ch(system, 0, kRate);
+    FoccReader focc(tacs);
+    FoccReader amps;                    // a reader of AMPS's 10 kbit/s does not take it
+    PhoneTx phone(tacs);
+    SatTone phoneSat{tacs, kRate, 0};
+    bool onVoice = false;
+    bool tone = false;
+    double t = 0.0;
+    std::vector<std::string> sent;
+    std::vector<std::string> logs;
+    std::vector<float> in(kBlock), out(kBlock);
+    const auto run = [&](double seconds) {
+        for (int b = 0; b < static_cast<int>(seconds * 100.0); b++)
+        {
+            phone.render(in.data(), kBlock);
+            if (onVoice) {
+                phoneSat.add(in.data(), kBlock);
+            }
+            for (int i = 0; tone && i < kBlock; i++) {
+                in[i] += static_cast<float>(tacs.fskDeviation * std::sin(2.0 * kPi * tacs.signallingToneHz * (t + i / kRate)));
+            }
+            ch.receive(in.data(), kBlock);
+            ch.render(out.data(), kBlock);
+            focc.process(out.data(), kBlock);
+            amps.process(out.data(), kBlock);
+            clock.advance(kBlock);
+            system.run();
+            t += kBlock / kRate;
+        }
+    };
+
+    system.setCallHandler([](const AmpsSubscriber&, const std::string&) { return true; });
+    system.setLogHandler([&logs](const std::string& text) { logs.push_back(text); });
+    ch.setTraceTap([&sent](bool toPhone, const std::string& text) {
+        if (toPhone) {
+            sent.push_back(text);
+        }
+    });
+    run(1.0);
+    CHECK(heardWord(focc.words, [](uint64_t w) { return wordField(words::kControlFiller, w, "OHD") == kOhdControlFiller; }));
+    CHECK(amps.words.empty());
+    phone.send(reccMessage(0, originationWords(min1)));
+    run(1.0);
+    CHECK(heardWord(focc.words, [](uint64_t w) {
+        return wordField(words::kExtendedAddressChannel, w, "T1T2") == kT1T2Next && wordField(words::kExtendedAddressChannel, w, "CHAN") == 323;
+    }));
+    CHECK(std::find(logs.begin(), logs.end(), "2162177526: call to 555") != logs.end());
+    onVoice = true;
+    run(1.0);
+    CHECK(system.mode(0) == AmpsMode::Audio && system.transactions().size() == 1);
+    CHECK(ch.speech().number == "2162177526");
+    CHECK(system.audit("2162177526") == AmpsSystem::OrderResult::Sent);
+    run(0.3);
+    onVoice = false;
+    phone.send(rvcMessage({encodeWord(words::kRvcOrderConfirmation, {{"F", 1}, {"NAWC", 0}, {"T", 1}, {"ORDER", kOrderAudit}})}));
+    run(0.3);
+    onVoice = true;
+    run(0.2);
+    CHECK(std::find(logs.begin(), logs.end(), "2162177526: Audit confirmed") != logs.end());
+    CHECK(system.releaseCall("2162177526"));
+    run(0.5);
+    tone = true;
+    run(1.8);
+    tone = false;
+    run(0.6);
+    CHECK(system.mode(0) == AmpsMode::Control && system.transactions().empty());
+}
+
 int main()
 {
     testCall();
+    testCombinedTacs();
     testReleaseNoMeter();
     testFlashLengths();
     testSpeechBandEdge();

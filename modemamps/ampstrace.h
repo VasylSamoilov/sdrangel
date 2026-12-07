@@ -37,12 +37,12 @@ namespace modemamps
 MODEMAMPS_API std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType);
 
 // FOCC: "Page to 2162177526", "Initial Voice Channel Designation to 2162177526: CHAN 356, SCC 0,
-// VMAC 4"
-MODEMAMPS_API std::string describeFocc(const FoccMessage& message);
+// VMAC 4"; the number as the system codes the MIN
+MODEMAMPS_API std::string describeFocc(AmpsVariant variant, const FoccMessage& message);
 
 // RECC: "Origination from 2162177526 to 555, ESN 0x..., SCM 0x...", "Page Response from ...",
 // "Autonomous Registration - Make whereabouts known from ..."
-MODEMAMPS_API std::string describeRecc(const ReccMessage& message);
+MODEMAMPS_API std::string describeRecc(AmpsVariant variant, const ReccMessage& message);
 
 // RVC: "Order Confirmation: Release"; a called-address word by its digits
 MODEMAMPS_API std::string describeRvc(uint64_t word);

@@ -794,8 +794,8 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
         modemcellular::Cause cause = modemcellular::Cause::Normal;
         std::unique_ptr<modemcellular::AudioEndpoint> endpoint = testFarEnd(n);
         bool registered = false;
-        system.forEachRegistered([&registered, &number](const modemamps::AmpsSubscriber& s) {
-            registered = registered || s.number() == number;
+        system.forEachRegistered([&registered, &number, &system](const modemamps::AmpsSubscriber& s) {
+            registered = registered || s.number(system.config().variant) == number;
         });
         const bool ok = n.caller->call(number, "", n.ampsBridge->legOf(number), std::move(endpoint), &cause);
         if (ok) {
@@ -2215,16 +2215,17 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
         log(id, QString::fromStdString(text), Cellular::MsgReportLog::Event);
     });
     // listening in and the touch tones, as NMT's
-    system.setAudioTaps([this, id](const modemamps::AmpsSubscriber& s, const float *samples, int count) {
-            speechFromPhone(id, QString::fromStdString(s.number()), samples, count);
+    const modemamps::AmpsVariant variant = system.config().variant;
+    system.setAudioTaps([this, id, variant](const modemamps::AmpsSubscriber& s, const float *samples, int count) {
+            speechFromPhone(id, QString::fromStdString(s.number(variant)), samples, count);
         },
-        [this, id](const modemamps::AmpsSubscriber& s, const float *samples, int count) {
-            speechToPhone(id, QString::fromStdString(s.number()), samples, count);
+        [this, id, variant](const modemamps::AmpsSubscriber& s, const float *samples, int count) {
+            speechToPhone(id, QString::fromStdString(s.number(variant)), samples, count);
         });
     // the digits the user dialled with a flash go to the log as touch tones do (osmocom: logged)
-    system.setFlashHandler([this, id](const modemamps::AmpsSubscriber& s, const std::string& digits) {
+    system.setFlashHandler([this, id, variant](const modemamps::AmpsSubscriber& s, const std::string& digits) {
         if (!digits.empty()) {
-            log(id, QString("flash from %1 with the digits %2").arg(QString::fromStdString(s.number())).arg(QString::fromStdString(digits)),
+            log(id, QString("flash from %1 with the digits %2").arg(QString::fromStdString(s.number(variant))).arg(QString::fromStdString(digits)),
                 Cellular::MsgReportLog::Tone);
         }
     });
@@ -2742,7 +2743,7 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
             {
                 if (t.channel == index)
                 {
-                    row.phone = QString::fromStdString(t.subscriber.number());
+                    row.phone = QString::fromStdString(t.subscriber.number(system->config().variant));
                     row.state = modemamps::AmpsSystem::stateName(t.state);
                 }
             }
@@ -2778,9 +2779,10 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
 
     if (system)
     {
-        system->forEachRegistered([msg](const modemamps::AmpsSubscriber& s) {
+        const modemamps::AmpsVariant variant = system->config().variant;
+        system->forEachRegistered([msg, variant](const modemamps::AmpsSubscriber& s) {
             Cellular::MsgReportStatus::Phone phone;
-            phone.number = QString::fromStdString(s.number());
+            phone.number = QString::fromStdString(s.number(variant));
             phone.registered = true;
             msg->m_phones.append(phone);
         });

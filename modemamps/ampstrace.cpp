@@ -28,9 +28,9 @@ namespace modemamps
 namespace
 {
 
-std::string number(uint32_t min1, uint16_t min2)
+std::string number(AmpsVariant variant, uint32_t min1, uint16_t min2)
 {
-    return ReccAssembler::min2Digits(min2) + ReccAssembler::min1Digits(min1);
+    return ReccAssembler::min2Digits(min2) + ReccAssembler::min1Digits(variant, min1);
 }
 
 std::string format(const char *fmt, unsigned a, unsigned b = 0, unsigned c = 0)
@@ -155,11 +155,11 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
     return format("ORDER %u ORDQ %u MSG_TYPE %u", order, ordq, msgType);
 }
 
-std::string describeFocc(const FoccMessage& m)
+std::string describeFocc(AmpsVariant variant, const FoccMessage& m)
 {
     const uint32_t min1 = static_cast<uint32_t>(wordField(words::kAbbreviatedAddress, m.word1, "MIN1"));
     const uint16_t min2 = static_cast<uint16_t>(wordField(words::kExtendedAddressOrder, m.word2, "MIN2"));
-    const std::string to = " to " + number(min1, min2);
+    const std::string to = " to " + number(variant, min1, min2);
 
     if (wordField(words::kExtendedAddressOrder, m.word2, "SCC") == 3)
     {
@@ -173,9 +173,9 @@ std::string describeFocc(const FoccMessage& m)
         static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "VMAC")));
 }
 
-std::string describeRecc(const ReccMessage& m)
+std::string describeRecc(AmpsVariant variant, const ReccMessage& m)
 {
-    const std::string from = " from " + number(m.min1, m.min2);
+    const std::string from = " from " + number(variant, m.min1, m.min2);
     std::string text;
 
     if (m.order == kOrderPage && m.ordq == 0 && m.msgType == 0) {

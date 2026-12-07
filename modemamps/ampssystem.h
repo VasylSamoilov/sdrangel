@@ -64,8 +64,8 @@ struct MODEMAMPS_API AmpsSubscriber
     uint32_t esn = 0;
     uint8_t scm = 0;
 
-    // the 10 digits of the MIN: area code (MIN2) and number (MIN1)
-    std::string number() const;
+    // the 10 digits of the MIN: area code (MIN2) and number (MIN1), as the system codes them
+    std::string number(AmpsVariant variant) const;
 };
 
 struct AmpsChannelConfig

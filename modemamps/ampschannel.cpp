@@ -64,7 +64,7 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
 
     m_assembler.setSystemInfo(system.config().si);
     m_assembler.setMessageSink([this](const ReccMessage& m) {
-        trace(false, describeRecc(m));
+        trace(false, describeRecc(m_system.config().variant, m));
         m_system.receivedRecc(m_index, m);
     });
     m_assembler.setDropSink([this](const char *reason) { trace(false, std::string("(a message dropped: ") + reason + ")"); });
@@ -74,7 +74,7 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_focc.setMessageSource([this](FoccMessage& m) {
         const bool any = m_system.nextFocc(m_index, m);
         if (any) {
-            trace(true, describeFocc(m));
+            trace(true, describeFocc(m_system.config().variant, m));
         }
         return any;
     });
@@ -213,7 +213,7 @@ void AmpsChannel::meterMode(AmpsMode mode)
         for (const AmpsSystem::TransactionInfo& t : m_system.transactions())
         {
             if (t.channel == m_index) {
-                m_meterNumber = t.subscriber.number();
+                m_meterNumber = t.subscriber.number(m_system.config().variant);
             }
         }
         m_meterLimitedStart = m_txSpeech.limited();

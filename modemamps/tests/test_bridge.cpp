@@ -53,7 +53,7 @@ struct Station
         m.ordq = ordq;
         m.msgType = msgType;
         m.min2 = ReccAssembler::min2Of(number.substr(0, 3));
-        m.min1 = ReccAssembler::min1Of(number.substr(3));
+        m.min1 = ReccAssembler::min1Of(AmpsVariant::Amps, number.substr(3));
         m.dialled = dialled;
         return m;
     }

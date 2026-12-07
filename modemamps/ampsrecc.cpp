@@ -54,8 +54,15 @@ const int kMaxWords = 8;                // A, B and up to 6 more (osmocom: too m
 
 } // namespace
 
-std::string ReccAssembler::min1Digits(uint32_t min1)
+std::string ReccAssembler::min1Digits(AmpsVariant variant, uint32_t min1)
 {
+    if (variant != AmpsVariant::Amps)
+    {
+        const int first = static_cast<int>(min1 >> 20);
+        const std::string digit = (first >= 1 && first <= 10) ? std::string(1, minChar(first)) : "?";
+
+        return digit + threeDigits(static_cast<int>((min1 >> 10) & 0x3ff)) + threeDigits(static_cast<int>(min1 & 0x3ff));
+    }
     const int thousands = static_cast<int>((min1 >> 10) & 0xf);
     const std::string middle = (thousands >= 1 && thousands <= 10) ? std::string(1, minChar(thousands)) : "?";
 
@@ -67,12 +74,17 @@ std::string ReccAssembler::min2Digits(uint16_t min2)
     return threeDigits(min2);
 }
 
-uint32_t ReccAssembler::min1Of(const std::string& digits)
+uint32_t ReccAssembler::min1Of(AmpsVariant variant, const std::string& digits)
 {
     if (digits.size() != 7) {
         return 0;
     }
     const char* d = digits.c_str();
+    if (variant != AmpsVariant::Amps)
+    {
+        return (static_cast<uint32_t>(minDigit(d[0])) << 20) | (static_cast<uint32_t>(threeOf(d + 1)) << 10)
+            | static_cast<uint32_t>(threeOf(d + 4));
+    }
     return (static_cast<uint32_t>(threeOf(d)) << 14) | (static_cast<uint32_t>(minDigit(d[3])) << 10)
         | static_cast<uint32_t>(threeOf(d + 4));
 }

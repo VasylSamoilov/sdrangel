@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "ampssysinfo.h"
+#include "ampsvariant.h"
 #include "export.h"
 
 // The messages of the phones on the reverse control channel, from their words, as osmocom-analog's
@@ -72,10 +73,12 @@ public:
     // the burst had no word with a right parity: a message being received is given up
     void lost();
 
-    // the 7 digit number of a MIN1 and the 3 digits of a MIN2 (TIA/EIA-553-A 2.3.1)
-    static std::string min1Digits(uint32_t min1);
+    // the 7 digit number of a MIN1 and the 3 digits of a MIN2 (TIA/EIA-553-A 2.3.1). AMPS: MIN1 is 3
+    // digits (10 bits), 1 digit (4 bits, 0 coded 10), 3 digits; TACS and JTACS (osmocom): 1 digit
+    // (4 bits), 3 digits, 3 digits
+    static std::string min1Digits(AmpsVariant variant, uint32_t min1);
     static std::string min2Digits(uint16_t min2);
-    static uint32_t min1Of(const std::string& digits);  // 7 digits
+    static uint32_t min1Of(AmpsVariant variant, const std::string& digits);  // 7 digits
     static uint16_t min2Of(const std::string& digits);  // 3 digits
 
 private:

@@ -45,7 +45,7 @@ static int g_failures = 0;
         } \
     } while (0)
 
-static const uint32_t kMin1 = ReccAssembler::min1Of("2177526");
+static const uint32_t kMin1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2177526");
 static const uint16_t kMin2 = ReccAssembler::min2Of("216");
 
 static void testOrderNames()
@@ -65,10 +65,10 @@ static void testOrderNames()
 
 static void testFocc()
 {
-    CHECK_TEXT(describeFocc(FoccMessage::order(0, kMin1, kMin2, kOrderPage, 0, 0)), "Page to 2162177526");
-    CHECK_TEXT(describeFocc(FoccMessage::order(0, kMin1, kMin2, kOrderRegistration, 3, 0)),
+    CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::order(0, kMin1, kMin2, kOrderPage, 0, 0)), "Page to 2162177526");
+    CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::order(0, kMin1, kMin2, kOrderRegistration, 3, 0)),
         "Autonomous Registration - Make whereabouts known to 2162177526");
-    CHECK_TEXT(describeFocc(FoccMessage::voiceChannel(0, kMin1, kMin2, 1, 4, 356)),
+    CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::voiceChannel(0, kMin1, kMin2, 1, 4, 356)),
         "Initial Voice Channel Designation to 2162177526: CHAN 356, SCC 1, VMAC 4");
 }
 
@@ -82,12 +82,12 @@ static void testRecc()
     m.hasEsn = true;
     m.esn = 0x8212345f;
     m.dialled = "555";
-    CHECK_TEXT(describeRecc(m), "Origination from 2162177526 to 555, ESN 0x8212345f, SCM 0x0a");
+    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Origination from 2162177526 to 555, ESN 0x8212345f, SCM 0x0a");
 
     m.t = 0;
     m.dialled.clear();
     m.hasEsn = false;
-    CHECK_TEXT(describeRecc(m), "Page Response from 2162177526, SCM 0x0a");
+    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Page Response from 2162177526, SCM 0x0a");
 
     m.t = 1;
     m.order = kOrderRegistration;
@@ -95,7 +95,7 @@ static void testRecc()
     m.hasPci = true;
     m.mspc = 1;
     m.mscap = 0;
-    CHECK_TEXT(describeRecc(m), "Autonomous Registration - Make whereabouts known from 2162177526, SCM 0x0a, MSPC 1, MSCAP 0");
+    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Autonomous Registration - Make whereabouts known from 2162177526, SCM 0x0a, MSPC 1, MSCAP 0");
 }
 
 static void testRvc()

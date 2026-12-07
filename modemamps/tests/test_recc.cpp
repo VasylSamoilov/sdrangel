@@ -34,7 +34,7 @@ static int g_failures = 0;
         } \
     } while (0)
 
-static const uint32_t kMin1 = ReccAssembler::min1Of("5551234");
+static const uint32_t kMin1 = ReccAssembler::min1Of(AmpsVariant::Amps, "5551234");
 static const uint16_t kMin2 = ReccAssembler::min2Of("312");
 
 struct Received
@@ -149,11 +149,35 @@ static void testBroken()
 // The MIN of a number and back (TIA/EIA-553-A 2.3.1: 0 counts as 10)
 static void testMin()
 {
-    CHECK(ReccAssembler::min1Digits(kMin1) == "5551234" && ReccAssembler::min2Digits(kMin2) == "312");
-    CHECK(ReccAssembler::min1Digits(ReccAssembler::min1Of("0000000")) == "0000000");
-    CHECK(ReccAssembler::min1Of("1111111") == ((0u << 14) | (1u << 10) | 0u));
+    const AmpsVariant amps = AmpsVariant::Amps;
+
+    CHECK(ReccAssembler::min1Digits(amps, kMin1) == "5551234" && ReccAssembler::min2Digits(kMin2) == "312");
+    CHECK(ReccAssembler::min1Digits(amps, ReccAssembler::min1Of(amps, "0000000")) == "0000000");
+    CHECK(ReccAssembler::min1Of(amps, "1111111") == ((0u << 14) | (1u << 10) | 0u));
     CHECK(ReccAssembler::min2Of("000") == 999 && ReccAssembler::min2Of("111") == 0);
-    CHECK(ReccAssembler::min1Of("123") == 0);
+    CHECK(ReccAssembler::min1Of(amps, "123") == 0);
+}
+
+// TACS and JTACS (osmocom amps.c): MIN1 is 1 digit (4 bits, 0 coded 10) and two of 3 digits; MIN2 as
+// AMPS's
+static void testMinTacs()
+{
+    for (AmpsVariant v : {AmpsVariant::Tacs, AmpsVariant::Jtacs})
+    {
+        CHECK(ReccAssembler::min1Of(v, "1111111") == ((1u << 20) | (0u << 10) | 0u));
+        // the first digit 0 is 10 (osmocom 32cefbbff); 123 -> 12, 456 -> 345
+        CHECK(ReccAssembler::min1Of(v, "0123456") == ((10u << 20) | (12u << 10) | 345u));
+        for (const char *n : {"0123456", "3456789", "1234567", "9000000", "0000000"}) {
+            CHECK(ReccAssembler::min1Digits(v, ReccAssembler::min1Of(v, n)) == n);
+        }
+        CHECK(ReccAssembler::min1Digits(v, 0u) == "?" + std::string("111111"));      // digit 0 is no digit
+        CHECK(ReccAssembler::min1Of(v, "123") == 0);
+    }
+    // the same number is other bits in AMPS and TACS
+    CHECK(ReccAssembler::min1Of(AmpsVariant::Amps, "3456789") != ReccAssembler::min1Of(AmpsVariant::Tacs, "3456789"));
+    // a JTACS number: 440 and 7 digits
+    CHECK(ReccAssembler::min2Digits(ReccAssembler::min2Of("440")) + ReccAssembler::min1Digits(AmpsVariant::Jtacs,
+        ReccAssembler::min1Of(AmpsVariant::Jtacs, "1234567")) == "4401234567");
 }
 
 int main()
@@ -163,6 +187,7 @@ int main()
     testPageResponse();
     testBroken();
     testMin();
+    testMinTacs();
 
     if (g_failures == 0) {
         std::printf("all RECC tests passed\n");

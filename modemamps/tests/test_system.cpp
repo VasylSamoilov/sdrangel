@@ -88,7 +88,7 @@ static ReccMessage phone(uint8_t t, uint8_t order, uint8_t ordq, const std::stri
     m.t = t;
     m.order = order;
     m.ordq = ordq;
-    m.min1 = ReccAssembler::min1Of("2177526");
+    m.min1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2177526");
     m.min2 = ReccAssembler::min2Of("216");
     m.esn = 0xe0ec3aac;
     m.hasEsn = true;
@@ -112,12 +112,12 @@ static void testRegistration()
     CHECK(n.system.nextFocc(kCc, m));
     CHECK(field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderRegistration);
     CHECK(field(words::kExtendedAddressOrder, m.word2, "ORDQ") == 3);
-    CHECK(field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of("2177526"));
+    CHECK(field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of(AmpsVariant::Amps, "2177526"));
     CHECK(!n.system.nextFocc(kCc, m));
     CHECK(n.system.transactions().empty());
     CHECK(n.system.registeredCount() == 1);
     int seen = 0;
-    n.system.forEachRegistered([&seen](const AmpsSubscriber& s) { seen += s.number() == "2162177526"; });
+    n.system.forEachRegistered([&seen](const AmpsSubscriber& s) { seen += s.number(AmpsVariant::Amps) == "2162177526"; });
     CHECK(seen == 1);
 
     // a power down (MSG_TYPE 1) is acknowledged the same way, and the phone is gone
@@ -560,7 +560,7 @@ static void testAudioTaps()
     std::vector<float> s(160, 0.1f);
 
     n.system.setAudioHandlers([](const AmpsSubscriber&, const float*, int) {}, [](const AmpsSubscriber&, float*, int) {});
-    n.system.setAudioTaps([&from](const AmpsSubscriber& p, const float*, int c) { from += p.number() == "2162177526" ? c : 0; },
+    n.system.setAudioTaps([&from](const AmpsSubscriber& p, const float*, int c) { from += p.number(AmpsVariant::Amps) == "2162177526" ? c : 0; },
         [&to](const AmpsSubscriber&, const float*, int c) { to += c; });
     n.system.audioFromMobile(kVc, s.data(), 160);
     CHECK(from == 0);
@@ -676,7 +676,7 @@ static void testOrders()
     CHECK(n.system.audit(number) == AmpsSystem::OrderResult::Sent);
     CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "SCC") == 3
         && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderAudit
-        && field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of("2177526"));
+        && field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of(AmpsVariant::Amps, "2177526"));
     CHECK(!n.system.nextFocc(kCc, m) && n.system.transactions().empty());
     n.system.receivedRecc(kCc, phone(0, kOrderAudit, 0, ""));
     CHECK(logged(number + ": Audit confirmed"));

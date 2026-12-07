@@ -39,9 +39,9 @@ const char *ampsModeName(AmpsMode mode)
     return "";
 }
 
-std::string AmpsSubscriber::number() const
+std::string AmpsSubscriber::number(AmpsVariant variant) const
 {
-    return ReccAssembler::min2Digits(min2) + ReccAssembler::min1Digits(min1);
+    return ReccAssembler::min2Digits(min2) + ReccAssembler::min1Digits(variant, min1);
 }
 
 const char *AmpsSystem::stateName(State state)
@@ -155,7 +155,7 @@ AmpsSystem::Transaction* AmpsSystem::create(const AmpsSubscriber& subscriber, St
     t->subscriber = subscriber;
     t->state = state;
     t->channel = channel;
-    log(subscriber.number() + ": " + stateName(state));
+    log(subscriber.number(m_config.variant) + ": " + stateName(state));
     return t;
 }
 
@@ -188,7 +188,7 @@ void AmpsSystem::goIdle(int channel)
 void AmpsSystem::setState(Transaction* transaction, State state)
 {
     transaction->state = state;
-    log(transaction->subscriber.number() + ": " + stateName(state));
+    log(transaction->subscriber.number(m_config.variant) + ": " + stateName(state));
 }
 
 AmpsSystem::Transaction* AmpsSystem::transactionOf(uint32_t min1, uint16_t min2)
@@ -281,7 +281,7 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         if (!t || (t->state != State::Page && t->state != State::PageSend && t->state != State::PageReply))
         {
             // osmocom: a page response nobody paged for is rejected
-            log(subscriber.number() + ": page response without a page");
+            log(subscriber.number(m_config.variant) + ": page response without a page");
             if (!t) {
                 create(subscriber, State::Reject, channel);
             }
@@ -295,7 +295,7 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         const int vc = freeVoiceChannel();
         if (vc < 0)
         {
-            log(subscriber.number() + ": page response, no voice channel free");
+            log(subscriber.number(m_config.variant) + ": page response, no voice channel free");
             callFailed(t, modemcellular::Cause::NoChannel);
             setState(t, State::Reject);
             return;
@@ -322,9 +322,9 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         t->ordq = m.ordq;
         t->order = m.order;
         if (m.msgType == 1) {
-            m_registered.erase(subscriber.number());
+            m_registered.erase(subscriber.number(m_config.variant));
         } else {
-            m_registered[subscriber.number()] = subscriber;
+            m_registered[subscriber.number(m_config.variant)] = subscriber;
         }
         if (m_registrationHandler) {
             m_registrationHandler(subscriber, m.msgType == 1);
@@ -336,23 +336,23 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
     {
         if (transactionOf(m.min1, m.min2))
         {
-            log(subscriber.number() + ": origination while a transaction is going on, ignored");
+            log(subscriber.number(m_config.variant) + ": origination while a transaction is going on, ignored");
             return;
         }
         const int vc = freeVoiceChannel();
         if (vc < 0)
         {
-            log(subscriber.number() + ": call to " + m.dialled + ", no voice channel free");
+            log(subscriber.number(m_config.variant) + ": call to " + m.dialled + ", no voice channel free");
             reorder(subscriber, channel);
             return;
         }
         if (!m_callHandler || !m_callHandler(subscriber, m.dialled))
         {
-            log(subscriber.number() + ": call to " + m.dialled + " refused");
+            log(subscriber.number(m_config.variant) + ": call to " + m.dialled + " refused");
             reorder(subscriber, channel);
             return;
         }
-        log(subscriber.number() + ": call to " + m.dialled);
+        log(subscriber.number(m_config.variant) + ": call to " + m.dialled);
         Transaction* t = create(subscriber, State::MoAssign, channel);
         t->voiceChannel = vc;
         return;
@@ -363,7 +363,7 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
     if (m.t == 0 && (m.order == kOrderAudit || (m.order == kOrderMessageWaiting && m.ordq == 0)
         || (m.order == kOrderAlert && m.ordq == 1 && m.msgType == 0)))
     {
-        log(subscriber.number() + ": " + (m.order == kOrderMessageWaiting ? std::string("Message Waiting") : ampsOrderName(m.order, m.ordq, 0))
+        log(subscriber.number(m_config.variant) + ": " + (m.order == kOrderMessageWaiting ? std::string("Message Waiting") : ampsOrderName(m.order, m.ordq, 0))
             + " confirmed");
         return;
     }
@@ -373,12 +373,12 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
     if (m.order == kOrderProtocolCapability && m.ordq == 4 && (m.msgType == 0 || (m.t == 1 && m.msgType == 1)))
     {
         static const char* const kMpci[] = {"553-A, 553 or IS-54A", "627 dual-mode", "IS-95 dual-mode", "IS-136 dual-mode"};
-        log(subscriber.number() + (m.t == 0 ? ": Protocol Capability Indicator confirmed" : ": protocol capability registration")
+        log(subscriber.number(m_config.variant) + (m.t == 0 ? ": Protocol Capability Indicator confirmed" : ": protocol capability registration")
             + ": MPCI " + std::to_string(m.mpci) + ", " + kMpci[m.mpci & 3] + " mobile station");
         return;
     }
 
-    log(subscriber.number() + ": unsupported RECC message, ORDER " + std::to_string(m.order) + " ORDQ "
+    log(subscriber.number(m_config.variant) + ": unsupported RECC message, ORDER " + std::to_string(m.order) + " ORDQ "
         + std::to_string(m.ordq) + " MSG_TYPE " + std::to_string(m.msgType));
 }
 
@@ -465,7 +465,7 @@ void AmpsSystem::assignVoiceChannel(Transaction* t)
 
     if (!valid(vc) || m_channels[vc].busy)
     {
-        log(t->subscriber.number() + ": the voice channel is not free any more");
+        log(t->subscriber.number(m_config.variant) + ": the voice channel is not free any more");
         if (t->mt) {
             callFailed(t, modemcellular::Cause::NoChannel);
         } else if (m_clearHandler) {
@@ -514,7 +514,7 @@ bool AmpsSystem::startCall(const std::string& number, modemcellular::Cause* caus
     }
     AmpsSubscriber subscriber;
     subscriber.min2 = ReccAssembler::min2Of(number.substr(0, 3));
-    subscriber.min1 = ReccAssembler::min1Of(number.substr(3));
+    subscriber.min1 = ReccAssembler::min1Of(m_config.variant, number.substr(3));
     const auto it = m_registered.find(number);
     if (it != m_registered.end()) {
         subscriber = it->second;
@@ -561,7 +561,7 @@ void AmpsSystem::phoneReleased(Transaction* t)
 {
     const int channel = t->channel;
 
-    log(t->subscriber.number() + ": released by the phone");
+    log(t->subscriber.number(m_config.variant) + ": released by the phone");
     if (m_clearHandler) {
         m_clearHandler(t->subscriber);
     }
@@ -577,7 +577,7 @@ void AmpsSystem::timeout(Transaction* t)
     switch (kind)
     {
     case TimerKind::Sat:
-        log(t->subscriber.number() + ": no SAT from the phone on the voice channel");
+        log(t->subscriber.number(m_config.variant) + ": no SAT from the phone on the voice channel");
         release(t, true);
         break;
     case TimerKind::Fade:
@@ -585,7 +585,7 @@ void AmpsSystem::timeout(Transaction* t)
         if (valid(t->channel) && m_channels[t->channel].sat == m_channels[t->channel].config.scc) {
             break;
         }
-        log(t->subscriber.number() + ": the SAT of the phone is gone");
+        log(t->subscriber.number(m_config.variant) + ": the SAT of the phone is gone");
         release(t, true);
         break;
     case TimerKind::StRelease:
@@ -597,7 +597,7 @@ void AmpsSystem::timeout(Transaction* t)
     case TimerKind::Release:
     {
         const int channel = t->channel;
-        log(t->subscriber.number() + ": the phone did not confirm the release");
+        log(t->subscriber.number(m_config.variant) + ": the phone did not confirm the release");
         destroy(t);
         goIdle(channel);
         break;
@@ -605,7 +605,7 @@ void AmpsSystem::timeout(Transaction* t)
     case TimerKind::Page:
         if (t->pageTry++ == kPageTries)
         {
-            log(t->subscriber.number() + ": no page response");
+            log(t->subscriber.number(m_config.variant) + ": no page response");
             callFailed(t, modemcellular::Cause::OutOfOrder);
             destroy(t);
         }
@@ -616,7 +616,7 @@ void AmpsSystem::timeout(Transaction* t)
     case TimerKind::Alert:
         if (t->alertTry++ == kAlertTries)
         {
-            log(t->subscriber.number() + ": the phone does not ring");
+            log(t->subscriber.number(m_config.variant) + ": the phone does not ring");
             release(t, true);
         }
         else
@@ -626,7 +626,7 @@ void AmpsSystem::timeout(Transaction* t)
         }
         break;
     case TimerKind::Answer:
-        log(t->subscriber.number() + ": no answer");
+        log(t->subscriber.number(m_config.variant) + ": no answer");
         release(t, true);
         break;
     case TimerKind::None:
@@ -768,18 +768,18 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
         if (duration > kFlashMax)
         {
             std::snprintf(text, sizeof(text), ": tone of %.2f s, neither a flash nor a release: ignored", duration);
-            log(t->subscriber.number() + text);
+            log(t->subscriber.number(m_config.variant) + text);
         }
         else if (duration >= kFlashMin && m_channels[channel].sat < 0)
         {
             std::snprintf(text, sizeof(text), ": tone of %.2f s without the SAT at its end: not a flash, ignored", duration);
-            log(t->subscriber.number() + text);
+            log(t->subscriber.number(m_config.variant) + text);
         }
         else if (duration >= kFlashMin)
         {
             // osmocom: the flash goes to the network; a second later the called address is asked
             // for (Send Called-Address, ORDER 8): the digits the user dialled before the flash
-            log(t->subscriber.number() + ": flash");
+            log(t->subscriber.number(m_config.variant) + ": flash");
             if (m_flashHandler) {
                 m_flashHandler(t->subscriber, std::string());
             }
@@ -803,7 +803,7 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
         }
         if (t->stStart >= 0.0 && (length > 0.0 ? length : now - t->stStart) >= kReleaseConfirmMin)
         {
-            log(t->subscriber.number() + ": release confirmed by the phone");
+            log(t->subscriber.number(m_config.variant) + ": release confirmed by the phone");
             t->timer.stop();
             destroy(t);
             goIdle(channel);
@@ -823,7 +823,7 @@ void AmpsSystem::receivedRvcOrder(int channel, uint8_t order, uint8_t ordq)
     // the confirmation of an order of the tester (osmocom: shown only)
     if (t && (order == kOrderAudit || order == kOrderChangePower || order == kOrderMessageWaiting || order == kOrderFlashWithInfo
         || order == kOrderDisableDtmf)) {
-        log(t->subscriber.number() + ": " + (order == kOrderMessageWaiting ? std::string("Message Waiting") : ampsOrderName(order, ordq, 0))
+        log(t->subscriber.number(m_config.variant) + ": " + (order == kOrderMessageWaiting ? std::string("Message Waiting") : ampsOrderName(order, ordq, 0))
             + " confirmed");
     }
 }
@@ -939,7 +939,7 @@ bool AmpsSystem::releaseCall(const std::string& number)
     for (auto& p : m_transactions)
     {
         Transaction* t = p.get();
-        if (t->subscriber.number() != number) {
+        if (t->subscriber.number(m_config.variant) != number) {
             continue;
         }
         t->mt = false;                      // the network knows
@@ -963,7 +963,7 @@ AmpsSystem::OrderResult AmpsSystem::order(const std::string& number, uint8_t ord
     if (number.size() != 10 || number.find_first_not_of("0123456789") != std::string::npos) {
         return OrderResult::Invalid;
     }
-    const uint32_t min1 = ReccAssembler::min1Of(number.substr(3));
+    const uint32_t min1 = ReccAssembler::min1Of(m_config.variant, number.substr(3));
     const uint16_t min2 = ReccAssembler::min2Of(number.substr(0, 3));
     Transaction* t = transactionOf(min1, min2);
     const std::string name = ampsOrderName(order, ordq, msgType);
@@ -1063,7 +1063,7 @@ void AmpsSystem::toneGateTimeout(Transaction* t)
         return;
     }
     t->toneGate = false;
-    log(t->subscriber.number() + ": the fast detector's tone not confirmed in 0.5 s: no tone, the orders go");
+    log(t->subscriber.number(m_config.variant) + ": the fast detector's tone not confirmed in 0.5 s: no tone, the orders go");
     sendOrders(t);
 }
 
@@ -1091,7 +1091,7 @@ void AmpsSystem::askCalledAddress(Transaction* t)
     if (t->calledAddressAsked)
     {
         t->calledAddressAsked = false;
-        log(t->subscriber.number() + ": flash: no called address from the phone (no digits dialled, or the flash was cut short)");
+        log(t->subscriber.number(m_config.variant) + ": flash: no called address from the phone (no digits dialled, or the flash was cut short)");
         return;
     }
     t->fvcOrders.push_back(fvc::order(static_cast<uint8_t>(m_channels[t->channel].config.scc), kOrderSendCalledAddress, 0, 0));
@@ -1112,13 +1112,13 @@ void AmpsSystem::receivedRvcCalledAddress(int channel, const std::string& digits
     // be seen on the air), not taken as a flash's
     if (!t->calledAddressAsked || m_clock.now() > t->flashEnd + kCalledAddressWindow + m_config.roundTrip)
     {
-        log(t->subscriber.number() + ": called address " + (digits.empty() ? std::string("without digits") : digits)
+        log(t->subscriber.number(m_config.variant) + ": called address " + (digits.empty() ? std::string("without digits") : digits)
             + " not asked for (no Send Called-Address in the 10 s after a flash), not acted on");
         return;
     }
     t->calledAddressAsked = false;
     t->flashTimer.stop();
-    log(t->subscriber.number() + ": flash with " + (digits.empty() ? std::string("no digits") : digits));
+    log(t->subscriber.number(m_config.variant) + ": flash with " + (digits.empty() ? std::string("no digits") : digits));
     if (m_flashHandler && !digits.empty()) {
         m_flashHandler(t->subscriber, digits);
     }
@@ -1129,7 +1129,7 @@ AmpsSystem::OrderResult AmpsSystem::handoff(const std::string& number, int chann
     if (number.size() != 10 || number.find_first_not_of("0123456789") != std::string::npos) {
         return OrderResult::Invalid;
     }
-    Transaction* t = transactionOf(ReccAssembler::min1Of(number.substr(3)), ReccAssembler::min2Of(number.substr(0, 3)));
+    Transaction* t = transactionOf(ReccAssembler::min1Of(m_config.variant, number.substr(3)), ReccAssembler::min2Of(number.substr(0, 3)));
     if (!t || t->state != State::Call || !valid(t->channel)) {
         return OrderResult::NoCall;     // osmocom: in the conversation only
     }
@@ -1182,7 +1182,7 @@ void AmpsSystem::handoffDone(Transaction* t)
     m_channels[to].mode = AmpsMode::Audio;
     goIdle(from);
     setState(t, State::Call);
-    log(t->subscriber.number() + ": handoff done, on channel " + std::to_string(m_channels[to].config.channel));
+    log(t->subscriber.number(m_config.variant) + ": handoff done, on channel " + std::to_string(m_channels[to].config.channel));
 }
 
 // the phone did not come: the reserved channel is free again, the call stays where the phone is
@@ -1199,10 +1199,10 @@ void AmpsSystem::handoffFailed(Transaction* t)
     setState(t, State::Call);
     if (from.sat == from.config.scc)
     {
-        log(t->subscriber.number() + ": handoff failed, the phone stays on channel " + std::to_string(from.config.channel));
+        log(t->subscriber.number(m_config.variant) + ": handoff failed, the phone stays on channel " + std::to_string(from.config.channel));
         return;
     }
-    log(t->subscriber.number() + ": handoff failed, the phone is on neither channel");
+    log(t->subscriber.number(m_config.variant) + ": handoff failed, the phone is on neither channel");
     t->kind = TimerKind::Fade;
     t->timer.start(kSatTimeout2);
 }
@@ -1245,7 +1245,7 @@ AmpsSystem::OrderResult AmpsSystem::flashWithInfo(const std::string& number, con
         }
     }
     // the words are made for the voice channel of the call; its SAT colour code is in word 1
-    const uint32_t min1 = number.size() == 10 ? ReccAssembler::min1Of(number.substr(3)) : 0;
+    const uint32_t min1 = number.size() == 10 ? ReccAssembler::min1Of(m_config.variant, number.substr(3)) : 0;
     const uint16_t min2 = number.size() == 10 ? ReccAssembler::min2Of(number.substr(0, 3)) : 0;
     const Transaction* t = number.size() == 10 ? transactionOf(min1, min2) : nullptr;
     const uint8_t pscc = (t && valid(t->channel)) ? static_cast<uint8_t>(m_channels[t->channel].config.scc) : 0;

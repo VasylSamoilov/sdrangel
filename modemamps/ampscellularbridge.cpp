@@ -32,7 +32,7 @@ class AmpsCellularBridge::Leg : public modemcellular::MobileLeg
 public:
     Leg(AmpsCellularBridge& bridge, const AmpsSubscriber& subscriber) :
         m_bridge(bridge),
-        m_number(subscriber.number()),
+        m_number(subscriber.number(bridge.m_amps.config().variant)),
         m_subscriber(subscriber),
         m_callref(0)
     {
@@ -210,7 +210,7 @@ AmpsCellularBridge::~AmpsCellularBridge()
 
 AmpsCellularBridge::Leg& AmpsCellularBridge::legFor(const AmpsSubscriber& subscriber)
 {
-    const std::string number = subscriber.number();
+    const std::string number = subscriber.number(m_amps.config().variant);
     auto it = m_legs.find(number);
 
     if (it == m_legs.end()) {
@@ -226,7 +226,7 @@ modemcellular::MobileLeg* AmpsCellularBridge::legOf(const std::string& number)
     }
     AmpsSubscriber subscriber;
     subscriber.min2 = ReccAssembler::min2Of(number.substr(0, 3));
-    subscriber.min1 = ReccAssembler::min1Of(number.substr(3));
+    subscriber.min1 = ReccAssembler::min1Of(m_amps.config().variant, number.substr(3));
     return &legFor(subscriber);
 }
 

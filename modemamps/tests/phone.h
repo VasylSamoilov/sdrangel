@@ -58,8 +58,8 @@ static const int kBlock = 480;
 class FoccReader
 {
 public:
-    FoccReader() :
-        m_demod(kRate, kAmps.bitRate, kAmps.fskDeviation)
+    explicit FoccReader(const AmpsAir& air = kAmps) :
+        m_demod(kRate, air.bitRate, air.fskDeviation)
     {
         m_demod.setBitSink([this](int bit, double quality, double) {
             if (m_inFrame) {
@@ -135,8 +135,8 @@ private:
 class PhoneTx
 {
 public:
-    PhoneTx() :
-        m_mod(kRate, kAmps.bitRate, kAmps.fskDeviation)
+    explicit PhoneTx(const AmpsAir& air = kAmps) :
+        m_mod(kRate, air.bitRate, air.fskDeviation)
     {
         m_mod.setBitSource([this]() {
             if (m_bits.empty()) {

@@ -96,7 +96,7 @@ static void testProcess()
     // the phone calls: its voice carrier is keyed within a few blocks
     ReccMessage m;
     m.t = 1;
-    m.min1 = ReccAssembler::min1Of("2177526");
+    m.min1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2177526");
     m.min2 = ReccAssembler::min2Of("216");
     m.dialled = "555";
     bs.system()->setCallHandler([](const AmpsSubscriber&, const std::string&) { return true; });
