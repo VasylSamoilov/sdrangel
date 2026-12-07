@@ -109,6 +109,38 @@ double CarrierRadio::resampleRatio(double streamRate)
     return std::fabs(ratio - 1.0) < 1e-9 ? 1.0 : ratio;
 }
 
+double CarrierRadio::centreFor(const std::vector<double>& frequencies, double half, double rate)
+{
+    if (frequencies.empty()) {
+        return 0.0;
+    }
+    const double low = *std::min_element(frequencies.begin(), frequencies.end());
+    const double high = *std::max_element(frequencies.begin(), frequencies.end());
+    const double middle = (low + high) / 2.0;
+    const auto onCarrier = [&frequencies, half](double centre) {
+        for (double f : frequencies)
+        {
+            if (std::fabs(f - centre) < half) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto takes = [low, high, half, rate](double centre) {
+        return rate <= 0.0 || (low - half >= centre - 0.375 * rate && high + half <= centre + 0.375 * rate);
+    };
+    if (!onCarrier(middle)) {
+        return middle;
+    }
+    for (double centre : {middle + half, middle - half})
+    {
+        if (!onCarrier(centre) && takes(centre)) {
+            return centre;
+        }
+    }
+    return middle;
+}
+
 // ---- receiver ----
 
 struct CarrierReceiver::Carrier

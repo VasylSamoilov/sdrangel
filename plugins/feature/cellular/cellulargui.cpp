@@ -47,10 +47,12 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include "audio/audiodeviceinfo.h"
+#include "channel/channelwebapiutils.h"
 #include "device/deviceapi.h"
 #include "device/deviceset.h"
 #include "dsp/devicesamplesink.h"
@@ -454,10 +456,16 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     });
     m_rxDeviceSet = new QComboBox(page);
     m_rxDeviceSet->setToolTip("The receiving device set with the Cellular Rx channel that receives the phones; networks may share it");
-    form->addRow("Receiver device set", m_rxDeviceSet);
+    m_centreRx = new QPushButton("Centre", page);
+    m_centreRx->setToolTip("Tune the receiving device so that it takes all the carriers (the dialog stays open)");
+    form->addRow("Receiver device set", flowRow(page, {m_rxDeviceSet, m_centreRx}));
     m_txDeviceSet = new QComboBox(page);
     m_txDeviceSet->setToolTip("The transmitting device set with the Cellular Tx channel that transmits the base station; networks may share it");
-    form->addRow("Transmitter device set", m_txDeviceSet);
+    m_centreTx = new QPushButton("Centre", page);
+    m_centreTx->setToolTip("Tune the transmitting device so that it takes all the carriers (the dialog stays open)");
+    form->addRow("Transmitter device set", flowRow(page, {m_txDeviceSet, m_centreTx}));
+    connect(m_centreRx, &QPushButton::clicked, this, [this]() { centreDevice(false); });
+    connect(m_centreTx, &QPushButton::clicked, this, [this]() { centreDevice(true); });
 
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     layout->addWidget(buttons);
@@ -787,23 +795,75 @@ void CellularNetworkDialog::showBandwidth()
         .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
         .arg(span / 1e6, 0, 'f', 3).arg(needed / 1000);
 
+    std::vector<double> downs, ups;
+    for (const modemnmt::NmtCarrierConfig& c : carriers)
+    {
+        modemnmt::NmtChannelFrequency f;
+        if (modemnmt::nmtChannelFrequency(*country, c.channel, f))
+        {
+            downs.push_back(f.downlink);
+            ups.push_back(f.uplink);
+        }
+    }
+    text += describeDevice("transmitter", m_txDeviceSet->currentData().toInt(), true, downs, 12.5e3, m_txCentre);
+    text += describeDevice("receiver", m_rxDeviceSet->currentData().toInt(), false, ups, 12.5e3, m_rxCentre);
+    m_bandwidth->setText(text);
+    m_centreTx->setEnabled(m_txCentre > 0.0);
+    m_centreRx->setEnabled(m_rxCentre > 0.0);
+}
+
+// One device of the network: where it is, whether it takes the carriers, else the centre that
+// does (kept in `suggested` for its Centre button, 0 if it takes them or is not there).
+QString CellularNetworkDialog::describeDevice(const char *name, int index, bool tx, const std::vector<double>& frequencies,
+    double half, double& suggested) const
+{
     double low, high, centre;
     int rate;
-    const auto describe = [&](const char *name, int index, bool tx, double minHz, double maxHz) {
-        if (!deviceSpan(index, tx, low, high, centre, rate)) {
-            return QString(" %1 %2: not there.").arg(name).arg(index);
+
+    suggested = 0.0;
+    if (!deviceSpan(index, tx, low, high, centre, rate)) {
+        return QString(" The %1: no device set %2.").arg(name).arg(index);
+    }
+    if (frequencies.empty()) {
+        return QString();
+    }
+    const double minHz = *std::min_element(frequencies.begin(), frequencies.end());
+    const double maxHz = *std::max_element(frequencies.begin(), frequencies.end());
+    const bool fits = minHz - half >= low && maxHz + half <= high;
+    QString s = QString(" The %1 (%2%3) at %4 MHz, %5 kS/s: %6").arg(name).arg(tx ? "T" : "R").arg(index)
+        .arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
+        .arg(fits ? "<span style=\"color:#5fd07f;\">fits</span>" : "<span style=\"color:#ff6060;\">does not fit</span>");
+    if (!fits)
+    {
+        suggested = modemcellular::CarrierRadio::centreFor(frequencies, half, rate);
+        s += QString(": Centre puts it on %1 MHz").arg(suggested / 1e6, 0, 'f', 4);
+    }
+    return s + ".";
+}
+
+// The device of a network on the centre its check found: the dialog stays open meanwhile
+void CellularNetworkDialog::centreDevice(bool tx)
+{
+    const double centre = tx ? m_txCentre : m_rxCentre;
+    const int index = (tx ? m_txDeviceSet : m_rxDeviceSet)->currentData().toInt();
+
+    if (centre <= 0.0 || index < 0) {
+        return;
+    }
+    ChannelWebAPIUtils::setCenterFrequency(static_cast<unsigned int>(index), centre);
+    // the device takes it a moment later: check again then
+    QTimer::singleShot(300, this, [this, tx, index]() {
+        // the list shows the frequencies of the devices: the new one
+        QComboBox *combo = tx ? m_txDeviceSet : m_rxDeviceSet;
+        combo->blockSignals(true);
+        fillDeviceSets(combo, tx, index);
+        combo->blockSignals(false);
+        if (amps()) {
+            showAmpsBandwidth();
+        } else {
+            onPlanChanged();
         }
-        const bool fits = minHz - 12.5e3 >= low && maxHz + 12.5e3 <= high;
-        QString s = QString(" %1 %2 at %3 MHz, %4 kS/s: %5").arg(name).arg(index).arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
-            .arg(fits ? "<span style=\"color:#5fd07f;\">fits</span>" : "<span style=\"color:#ff6060;\">does not fit</span>");
-        if (!fits) {
-            s += QString(" (centre %1 MHz would take it)").arg((minHz + maxHz) / 2e6, 0, 'f', 4);
-        }
-        return s + ".";
-    };
-    text += describe("Transmitter", m_txDeviceSet->currentData().toInt(), true, downMin, downMax);
-    text += describe("receiver", m_rxDeviceSet->currentData().toInt(), false, upMin, upMax);
-    m_bandwidth->setText(text);
+    });
 }
 
 // AMPS: the span of the carriers of the text (30 kHz each) and whether the devices take it
@@ -841,24 +901,22 @@ void CellularNetworkDialog::showAmpsBandwidth()
         .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
         .arg(span / 1e6, 0, 'f', 3).arg(needed / 1000);
 
-    double low, high, centre;
-    int rate;
     const double half = modemamps::AmpsBaseStation::kCarrierBandwidth / 2.0;
-    const auto describe = [&](const char *name, int index, bool tx, double minHz, double maxHz) {
-        if (!deviceSpan(index, tx, low, high, centre, rate)) {
-            return QString(" %1 %2: not there.").arg(name).arg(index);
+    std::vector<double> downs, ups;
+    for (const modemamps::AmpsCarrierConfig& c : carriers)
+    {
+        modemamps::AmpsChannelFrequency f;
+        if (modemamps::ampsChannelFrequency(c.channel, f))
+        {
+            downs.push_back(f.downlink);
+            ups.push_back(f.uplink);
         }
-        const bool fits = minHz - half >= low && maxHz + half <= high;
-        QString s = QString(" %1 %2 at %3 MHz, %4 kS/s: %5").arg(name).arg(index).arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
-            .arg(fits ? "<span style=\"color:#5fd07f;\">fits</span>" : "<span style=\"color:#ff6060;\">does not fit</span>");
-        if (!fits) {
-            s += QString(" (centre %1 MHz would take it)").arg((minHz + maxHz) / 2e6, 0, 'f', 4);
-        }
-        return s + ".";
-    };
-    text += describe("Transmitter", m_txDeviceSet->currentData().toInt(), true, downMin, downMax);
-    text += describe("receiver", m_rxDeviceSet->currentData().toInt(), false, upMin, upMax);
+    }
+    text += describeDevice("transmitter", m_txDeviceSet->currentData().toInt(), true, downs, half, m_txCentre);
+    text += describeDevice("receiver", m_rxDeviceSet->currentData().toInt(), false, ups, half, m_rxCentre);
     m_bandwidth->setText(text);
+    m_centreTx->setEnabled(m_txCentre > 0.0);
+    m_centreRx->setEnabled(m_rxCentre > 0.0);
 }
 
 // the countries of the system, the short name as the data
@@ -1439,13 +1497,14 @@ QWidget *CellularGUI::buildNetworks()
     QVBoxLayout *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
 
-    m_networks = makeTable(page, {"On", "Name", "System", "Country", "Y1", "Area", "Carriers"});
-    m_networks->horizontalHeaderItem(NetOn)->setToolTip("On the air while the tester runs: switch a network on or off "
-        "without touching the others");
+    m_networks = makeTable(page, {"State", "Name", "System", "Country", "Y1", "Area", "Carriers"});
+    m_networks->horizontalHeaderItem(NetOn)->setToolTip("Tick: the network goes on the air while the tester runs (switch "
+        "one on or off without touching the others). The text: what it does now, and why it is off with the fix "
+        "(e.g. the frequency to centre a device on)");
     m_networks->setToolTip("The networks of the tester; double click to edit one, right click to copy a cell. "
         "Right click on the header: show or hide columns; drag a header to move a column");
     CellularColumns::setup(m_networks, &m_settings.m_networkColumnIndexes, &m_settings.m_networkColumnSizes,
-        {"On", "Y1=8 test", "NMT-450", "FI - Finland", "8 (test)", "12", "10:cctc, 18:tc:1"});
+        {"    centre the transmitter on 880.7250 MHz", "Y1=8 test", "NMT-450", "FI - Finland", "8 (test)", "12", "10:cctc, 18:tc:1"});
     copyMenu(m_networks);
     layout->addWidget(m_networks);
     QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a network (off until switched on)");
@@ -2354,6 +2413,7 @@ void CellularGUI::displaySettings()
                 QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         }
     }
+    showNetworkStates();
     fillNetworkCombos();
     CellularColumns::apply(m_networks, m_settings.m_networkColumnIndexes, m_settings.m_networkColumnSizes);
     CellularColumns::apply(m_carriers, m_settings.m_carrierColumnIndexes, m_settings.m_carrierColumnSizes);
@@ -2480,6 +2540,7 @@ void CellularGUI::showStatus(const Cellular::MsgReportStatus& report)
     showSpeech();
     showCarriers();
     showSummary();
+    showNetworkStates();
     showTestPhone();
 }
 
@@ -2493,7 +2554,7 @@ void CellularGUI::showCarriers()
     for (const CellularNetworkSettings& n : m_settings.m_networks)
     {
         const auto it = m_status.constFind(n.m_id);
-        if (it == m_status.constEnd()) {
+        if (it == m_status.constEnd() || !n.m_enabled) {    // a network switched off keeps its last report
             continue;
         }
         double low, high, centre;
@@ -2563,6 +2624,48 @@ void CellularGUI::showSummary()
         }
     }
     m_summary->setText(QString("%1 on the air, %2 registered, %3 calls").arg(onAir).arg(registered).arg(calls));
+}
+
+// Next to the tick of each network: what it does now. On the air in green; off with the reason
+// and its fix in red; switched off or the tester stopped in grey. The whole text in the tooltip.
+void CellularGUI::showNetworkStates()
+{
+    const bool running = m_cellular->getState() == Feature::StRunning;
+
+    for (int row = 0; row < m_networks->rowCount() && row < m_settings.m_networks.size(); row++)
+    {
+        const CellularNetworkSettings& n = m_settings.m_networks[row];
+        QTableWidgetItem *item = m_networks->item(row, NetOn);
+        if (!item) {
+            continue;
+        }
+        const auto it = m_status.constFind(n.m_id);
+        QString text;
+        QColor colour = palette().color(QPalette::Disabled, QPalette::Text);
+        if (!n.m_enabled) {
+            text = "off";
+        } else if (!running) {
+            text = "on when started";
+        } else if (it == m_status.constEnd()) {
+            text = "starting";
+        } else if (it->onAir)
+        {
+            text = QString("on the air, %1 registered").arg(it->registered);
+            colour = QColor(0x4c, 0xaf, 0x50);
+        }
+        else
+        {
+            // red says off: the reason and its fix only
+            text = it->summary.startsWith("Off: ") ? it->summary.mid(5) : it->summary;
+            colour = QColor(0xe5, 0x39, 0x35);
+        }
+        const bool apply = m_doApplySettings;
+        m_doApplySettings = false;      // the text is no change of the tick
+        item->setText(text);
+        item->setForeground(colour);
+        item->setToolTip(it != m_status.constEnd() && running && n.m_enabled ? it->summary : text);
+        m_doApplySettings = apply;
+    }
 }
 
 // What the phone of the Test tab does now, and the phones its network heard to choose from.
@@ -2889,6 +2992,14 @@ void CellularGUI::tick()
         m_doApplySettings = false;
         m_startStop->setChecked(running);
         m_doApplySettings = true;
+        if (!running)
+        {
+            // the reports were of the run that ended: nothing is on the air now
+            m_status.clear();
+            showCarriers();
+            showMobiles();
+        }
         showSummary();
+        showNetworkStates();
     }
 }

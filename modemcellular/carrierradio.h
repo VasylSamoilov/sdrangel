@@ -65,6 +65,10 @@ public:
     static int stageFactor(double streamRate);
     // the rate after the whole factor divided by 96 kHz: 1 when no resampler is needed
     static double resampleRatio(double streamRate);
+    // The centre of a stream that takes carriers at these frequencies (half: half the band of a
+    // carrier), not on one of them (it would sit on the DC of the device): their middle, half a
+    // carrier aside if one is there and the span allows it (rate 0: unknown, any side).
+    static double centreFor(const std::vector<double>& frequencies, double half, double rate);
 };
 
 // Receiver: stream samples in, a batch of all carriers per block out.
