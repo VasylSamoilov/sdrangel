@@ -34,8 +34,9 @@ namespace modemcellular
 
 // The FM radio of several carriers of one stream (the span of one SDR). The audio side is the
 // instantaneous frequency deviation in Hz at 48 kHz; emphasis and the deviation of the standard
-// are the business of the network. The stream rate has to be an even multiple of 48 kHz: the
-// network clock is then an exact fraction of the stream clock.
+// are the business of the network. Any stream rate from 96 kHz works: a whole factor down to
+// between 96 and 192 kHz, a fractional resampler to 96 kHz (left out when the rate is a multiple
+// of 96 kHz), the channel filter and a factor 2 to the audio rate.
 
 // Where a carrier is in the stream, and the filter it needs.
 struct CarrierTuning
@@ -56,14 +57,14 @@ public:
     // 1.4 dB below full scale and does not clip.
     static constexpr double kTxLevel = 0.85;
 
+    static constexpr double kMinRate = 2.0 * kAudioRate;
+
     static bool rateSupported(double streamRate);
-    // the factor from the stream rate to the audio rate, 0 if the rate is not supported
-    static int decimation(double streamRate);
-    // the supported rates next to a stream rate (multiples of 96 kHz): the highest at or below it
-    // (0 if there is none) and the lowest at or above it
-    static void nearestRates(double streamRate, double& below, double& above);
-    // what to tell the user of a rate that is not supported: the rule and the rates next to it
-    static std::string rateAdvice(double streamRate);
+    // the whole factor from the stream rate to the rate before the resampler (96 to 192 kHz), 0 if
+    // the rate is not supported
+    static int stageFactor(double streamRate);
+    // the rate after the whole factor divided by 96 kHz: 1 when no resampler is needed
+    static double resampleRatio(double streamRate);
 };
 
 // Receiver: stream samples in, a batch of all carriers per block out.
@@ -77,7 +78,7 @@ public:
     CarrierReceiver(const CarrierReceiver&) = delete;
     CarrierReceiver& operator=(const CarrierReceiver&) = delete;
 
-    bool valid() const { return m_decimation > 0; }
+    bool valid() const { return m_stage > 0; }
     // a new set of carriers starts a new block (the sample count goes on)
     void setCarriers(const std::vector<CarrierTuning>& carriers);
     const std::vector<CarrierTuning>& carriers() const { return m_tuning; }
@@ -92,7 +93,8 @@ private:
     struct Carrier;
 
     double m_rate;
-    int m_decimation;
+    int m_stage;                    // whole factor of the first stage, 0 if the rate is not supported
+    double m_ratio;                 // of the resampler, 1 if there is none
     std::vector<CarrierTuning> m_tuning;
     std::vector<std::unique_ptr<Carrier>> m_carriers;
     std::vector<std::complex<float>> m_mixed;
@@ -101,6 +103,7 @@ private:
     int m_fill;                     // audio samples in the current block
     uint64_t m_samples;
     size_t m_idle;                  // stream samples without carriers not counted yet
+    double m_idleAudio;             // with a resampler: audio samples without carriers not counted yet
     BatchHandler m_handler;
 };
 
@@ -117,7 +120,7 @@ public:
     CarrierTransmitter(const CarrierTransmitter&) = delete;
     CarrierTransmitter& operator=(const CarrierTransmitter&) = delete;
 
-    bool valid() const { return m_decimation > 0; }
+    bool valid() const { return m_stage > 0; }
     void setCarriers(const std::vector<CarrierTuning>& carriers);
     const std::vector<CarrierTuning>& carriers() const { return m_tuning; }
     void setAudioSource(AudioSource source) { m_source = std::move(source); }
@@ -131,7 +134,8 @@ private:
     void renderBlock();
 
     double m_rate;
-    int m_decimation;
+    int m_stage;                    // whole factor of the last stage, 0 if the rate is not supported
+    double m_ratio;                 // of the resampler, 1 if there is none
     std::vector<CarrierTuning> m_tuning;
     std::vector<std::unique_ptr<Carrier>> m_carriers;
     std::vector<std::unique_ptr<Carrier>> m_fading;     // removed, going down over the next block
@@ -140,8 +144,9 @@ private:
     std::vector<float> m_audio;
     std::vector<std::complex<float>> m_base;
     std::vector<std::complex<float>> m_mid;
+    std::vector<std::complex<float>> m_resampled;
     std::vector<std::complex<float>> m_up;
-    std::vector<double> m_rise;                     // the keying ramp over one block, 0 to 1
+    std::vector<double> m_rise;                     // the keying ramp over one block, 0 to 1 (its length varies with a resampler)
     AudioSource m_source;
 };
 

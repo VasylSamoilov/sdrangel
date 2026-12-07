@@ -48,26 +48,19 @@ static const double kPi = 3.14159265358979323846;
 
 static void testRates()
 {
-    CHECK(CarrierRadio::decimation(96000.0) == 2);
-    CHECK(CarrierRadio::decimation(960000.0) == 20);
-    CHECK(CarrierRadio::decimation(2400000.0) == 50);
-    CHECK(CarrierRadio::decimation(48000.0) == 0);          // odd
-    CHECK(CarrierRadio::decimation(144000.0) == 0);         // odd
-    CHECK(CarrierRadio::decimation(1000000.0) == 0);
-    CHECK(!CarrierReceiver(1e6).valid());
-    CHECK(CarrierTransmitter(1.92e6).valid());
-
-    // the usable rates next to one that is not: what the radios tell the user
-    double below = 0.0, above = 0.0;
-    CarrierRadio::nearestRates(5e6, below, above);
-    CHECK(below == 4992000.0 && above == 5088000.0);
-    CHECK(CarrierRadio::rateSupported(below) && CarrierRadio::rateSupported(above));
-    CarrierRadio::nearestRates(1920000.0, below, above);        // usable: itself both ways
-    CHECK(below == 1920000.0 && above == 1920000.0);
-    CarrierRadio::nearestRates(50000.0, below, above);          // nothing below 96 kHz
-    CHECK(below == 0.0 && above == 96000.0);
-    CHECK(CarrierRadio::rateAdvice(5e6) == "the rate has to be a multiple of 96 kHz: 4992 or 5088 kS/s");
-    CHECK(CarrierRadio::rateAdvice(50000.0) == "the rate has to be a multiple of 96 kHz: 96 kS/s");
+    // a whole factor to 96 to 192 kHz, then a resampler unless the rate is a multiple of 96 kHz
+    CHECK(CarrierRadio::stageFactor(96000.0) == 1 && CarrierRadio::resampleRatio(96000.0) == 1.0);
+    CHECK(CarrierRadio::stageFactor(960000.0) == 10 && CarrierRadio::resampleRatio(960000.0) == 1.0);
+    CHECK(CarrierRadio::stageFactor(2400000.0) == 25 && CarrierRadio::resampleRatio(2400000.0) == 1.0);
+    CHECK(CarrierRadio::stageFactor(144000.0) == 1 && CarrierRadio::resampleRatio(144000.0) == 1.5);
+    CHECK(CarrierRadio::stageFactor(2000000.0) == 20);
+    CHECK(std::fabs(CarrierRadio::resampleRatio(2000000.0) - 100000.0 / 96000.0) < 1e-12);
+    CHECK(CarrierRadio::stageFactor(5000000.0) == 52);
+    CHECK(CarrierRadio::stageFactor(48000.0) == 0 && !CarrierRadio::rateSupported(48000.0));
+    CHECK(CarrierRadio::rateSupported(1000000.0) && CarrierRadio::rateSupported(96000.0));
+    CHECK(!CarrierReceiver(50000.0).valid());
+    CHECK(CarrierReceiver(1e6).valid());
+    CHECK(CarrierTransmitter(2e6).valid());
 }
 
 static void testFilters()
@@ -114,9 +107,59 @@ static double toneAmplitude(const std::vector<float>& audio, size_t from, double
 // Three carriers through the transmitter and back through the receiver: each one comes back with
 // its own tone at its deviation, the neighbour 25 kHz away (the next channel of the plan) leaves
 // nothing in it.
-static void testLoopback()
+// What is left of the audio when the tone is taken out: noise and distortion, RMS in Hz.
+static double residual(const std::vector<float>& audio, size_t from, double frequency)
 {
-    const double rate = 960000.0;
+    double re = 0.0;
+    double im = 0.0;
+    double power = 0.0;
+    const size_t n = audio.size() - from;
+
+    for (size_t i = from; i < audio.size(); i++)
+    {
+        const double w = 2.0 * kPi * frequency * static_cast<double>(i) / CarrierRadio::kAudioRate;
+        re += audio[i] * std::cos(w);
+        im += audio[i] * std::sin(w);
+        power += static_cast<double>(audio[i]) * audio[i];
+    }
+    const double amplitude = 2.0 * std::sqrt(re * re + im * im) / static_cast<double>(n);
+    return std::sqrt(std::max(0.0, power / static_cast<double>(n) - amplitude * amplitude / 2.0));
+}
+
+// The receiver alone: an ideal FM carrier made at the stream rate comes back with its deviation
+// and little else, at any rate.
+static void testReceiveIdeal(double rate)
+{
+    CarrierReceiver rx(rate);
+    const double offset = 125000.0;
+    const double tone = 1500.0;
+    const double deviation = 4500.0;
+    std::vector<float> heard;
+
+    rx.setCarriers({{1, offset, 9000.0, 25000.0}});
+    rx.setBatchHandler([&](const CarrierBatch& b) { heard.insert(heard.end(), b.carrier(0), b.carrier(0) + b.length); });
+    std::vector<std::complex<float>> stream(7001);
+    uint64_t n = 0;
+    while (n < static_cast<uint64_t>(rate / 2))
+    {
+        for (std::complex<float>& s : stream)
+        {
+            const double t = static_cast<double>(n++) / rate;
+            const double phase = 2.0 * kPi * offset * t - deviation / tone * std::cos(2.0 * kPi * tone * t);
+            s = std::complex<float>(static_cast<float>(0.5 * std::cos(phase)), static_cast<float>(0.5 * std::sin(phase)));
+        }
+        rx.feed(stream.data(), stream.size());
+    }
+    const double own = toneAmplitude(heard, 4800, tone);
+    const double rest = residual(heard, 4800, tone);
+    std::printf("receive at %.0f kS/s: %.0f Hz deviation (sent %.0f), residual %.2f Hz RMS\n", rate / 1e3, own, deviation, rest);
+    CHECK(std::fabs(own - deviation) < 0.03 * deviation);
+    CHECK(rest < 30.0);
+}
+
+static void testLoopback(double rate)
+{
+    std::printf("loopback at %.0f kS/s\n", rate / 1e3);
     CarrierTransmitter tx(rate);
     CarrierReceiver rx(rate);
     const std::vector<CarrierTuning> carriers = {
@@ -167,15 +210,20 @@ static void testLoopback()
         total += stream.size();
     }
 
-    CHECK(batches == static_cast<int>(total / 20 / CarrierRadio::kBlock));
+    // the clock: 48000 audio samples a second of the stream, whatever its rate (within the
+    // samples still in the filters and the block in progress)
+    const double audio = static_cast<double>(total) * CarrierRadio::kAudioRate / rate;
+    CHECK(batches >= static_cast<int>(audio / CarrierRadio::kBlock) - 1 && batches <= static_cast<int>(audio / CarrierRadio::kBlock));
     CHECK(rx.samples() == static_cast<uint64_t>(batches) * CarrierRadio::kBlock);
     CHECK(lastSample + CarrierRadio::kBlock == rx.samples());
 
     for (size_t c = 0; c < 3; c++)
     {
         const double own = toneAmplitude(heard[c], 4800, tones[c]);
-        std::printf("carrier %zu: %.0f Hz deviation at %.0f Hz (sent %.0f)", c, own, tones[c], deviation[c]);
+        const double rest = residual(heard[c], 4800, tones[c]);
+        std::printf("carrier %zu: %.0f Hz deviation at %.0f Hz (sent %.0f), residual %.2f Hz RMS", c, own, tones[c], deviation[c], rest);
         CHECK(std::fabs(own - deviation[c]) < 0.03 * deviation[c]);
+        CHECK(rest < 30.0);
         for (size_t other = 0; other < 3; other++)
         {
             if (other == c) {
@@ -259,6 +307,13 @@ static void testIdleClock()
         rx.feed(s.data(), s.size());
     }
     CHECK(rx.samples() == 7001000 / 20);
+
+    // at a rate that needs the resampler: 48000 audio samples a second all the same
+    CarrierReceiver odd(2000000.0);
+    for (int i = 0; i < 1000; i++) {
+        odd.feed(s.data(), s.size());
+    }
+    CHECK(odd.samples() == 7001000ull * 48000ull / 2000000ull);
 }
 
 // A carrier that stays is not touched by a change of the others: the receiver hands out exactly
@@ -368,7 +423,10 @@ int main()
 {
     testRates();
     testFilters();
-    testLoopback();
+    for (double rate : {960000.0, 1920000.0, 1000000.0, 2000000.0, 1234567.0, 4992000.0, 5000000.0}) {
+        testReceiveIdeal(rate);
+        testLoopback(rate);
+    }
     testNoCarriers();
     testLevel();
     testIdleClock();

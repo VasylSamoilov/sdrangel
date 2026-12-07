@@ -1976,12 +1976,12 @@ void CellularWorker::tryBind(Network& n)
     }
     if (!modemcellular::CarrierRadio::rateSupported(rxSpan.sampleRate) || !modemcellular::CarrierRadio::rateSupported(txSpan.sampleRate))
     {
-        // each device that is not usable, with the rates next to its own
+        // each device that is not usable
         for (const auto& [name, rate] : {std::make_pair("receiver", rxSpan.sampleRate), std::make_pair("transmitter", txSpan.sampleRate)})
         {
             if (!modemcellular::CarrierRadio::rateSupported(rate)) {
-                log(n.id, QString("error: the %1 runs at %2 kS/s: %3").arg(name).arg(rate / 1e3)
-                    .arg(QString::fromStdString(modemcellular::CarrierRadio::rateAdvice(rate))));
+                log(n.id, QString("error: the %1 runs at %2 kS/s: the rate has to be at least %3 kS/s").arg(name).arg(rate / 1e3)
+                    .arg(modemcellular::CarrierRadio::kMinRate / 1e3, 0, 'f', 0));
             }
         }
         reportStatus(n);

@@ -205,7 +205,7 @@ void CellularTxGUI::tick()
     if (status.sampleRate <= 0.0) {
         span = "The device is not running";
     } else if (!status.supported) {
-        span += " - not usable: " + QString::fromStdString(modemcellular::CarrierRadio::rateAdvice(status.sampleRate));
+        span += QString(" - not usable: the rate has to be at least %1 kS/s").arg(modemcellular::CarrierRadio::kMinRate / 1e3, 0, 'f', 0);
     } else if (status.carriers.empty() && status.idle.empty()) {
         span += " - no carriers: start a network in the Cellular feature";
     } else {
