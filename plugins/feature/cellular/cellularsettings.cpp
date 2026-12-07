@@ -358,6 +358,7 @@ bool CellularNetworkSettings::ampsNetworkConfig(modemamps::AmpsNetworkConfig& co
 {
     config = modemamps::AmpsNetworkConfig();
     config.id = m_id;
+    config.variant = ampsVariant();
     config.sid = static_cast<uint16_t>(std::max(0, std::min(m_sid, 32767)));
     config.dcc = std::max(0, std::min(m_dcc, 3));
     config.msPower = std::max(0, std::min(m_ampsPower, 7));

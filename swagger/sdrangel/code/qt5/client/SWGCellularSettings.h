@@ -13,7 +13,7 @@
 /*
  * SWGCellularSettings.h
  *
- * Cellular base station controller: the NMT and AMPS networks it runs on the Cellular Rx and Cellular Tx channels
+ * Cellular base station controller: the NMT, AMPS, TACS and JTACS networks it runs on the Cellular Rx and Cellular Tx channels. AMPS in the descriptions below stands for AMPS, TACS and JTACS
  */
 
 #ifndef SWGCellularSettings_H_

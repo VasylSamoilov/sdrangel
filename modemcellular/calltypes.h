@@ -57,12 +57,28 @@ enum class Standard
 {
     Nmt450 = 450,
     Nmt900 = 900,
-    Amps = 800
+    Amps = 800,
+    Tacs = 935,
+    Jtacs = 860
 };
 
 inline const char *standardName(Standard standard)
 {
-    return standard == Standard::Amps ? "AMPS" : standard == Standard::Nmt900 ? "NMT-900" : "NMT-450";
+    switch (standard)
+    {
+    case Standard::Amps: return "AMPS";
+    case Standard::Tacs: return "TACS";
+    case Standard::Jtacs: return "JTACS";
+    case Standard::Nmt900: return "NMT-900";
+    case Standard::Nmt450: break;
+    }
+    return "NMT-450";
+}
+
+// AMPS, TACS and JTACS: the systems of the AMPS family, 10 digit numbers
+inline bool ampsFamily(Standard standard)
+{
+    return standard == Standard::Amps || standard == Standard::Tacs || standard == Standard::Jtacs;
 }
 
 } // namespace modemcellular

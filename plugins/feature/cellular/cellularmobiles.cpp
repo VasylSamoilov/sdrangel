@@ -212,7 +212,7 @@ CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& recor
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         resize(380, height);
     };
-    if (record.system == modemcellular::Standard::Amps)
+    if (modemcellular::ampsFamily(record.system))
     {
         finish(260);
         return;

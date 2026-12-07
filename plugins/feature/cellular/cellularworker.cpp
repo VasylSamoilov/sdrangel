@@ -1833,9 +1833,9 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
     n.config = add.m_config;
     n.smsCodepage = add.m_smsCodepage;
 
-    if (add.m_amps)
+    if (add.m_ampsFamily)
     {
-        // an AMPS network: its base station and the router on its clock, the tones of America
+        // an AMPS, TACS or JTACS network: its base station and the router on its clock, the tones of America
         n.ampsConfig = add.m_ampsConfig;
         n.ampsConfig.roundTrip = m_lead / modemamps::AmpsBaseStation::kAudioRate + 0.1;
         n.ampsStation = std::make_unique<modemamps::AmpsBaseStation>(n.ampsConfig);

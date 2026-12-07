@@ -76,7 +76,8 @@ private:
     void onGridChanged();
     void onTextChanged();
     void showBandwidth();
-    bool amps() const;
+    bool ampsFamily() const;        // AMPS, TACS or JTACS
+    modemamps::AmpsVariant ampsVariant() const;
     // AMPS shows its own fields, NMT its own (the rows of the other system are hidden)
     void showSystem();
     void showAmpsBandwidth();

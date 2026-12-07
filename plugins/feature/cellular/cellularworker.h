@@ -70,7 +70,7 @@ public:
         int m_id = 0;
         QString m_name;
         modemnmt::NmtNetworkConfig m_config;
-        bool m_amps = false;                    // an AMPS network: m_ampsConfig, else NMT: m_config
+        bool m_ampsFamily = false;              // an AMPS, TACS or JTACS network: m_ampsConfig, else NMT: m_config
         modemamps::AmpsNetworkConfig m_ampsConfig;
         int m_fallback = 0;
         CellularFarEnd m_farEnd;

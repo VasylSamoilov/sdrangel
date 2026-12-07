@@ -298,12 +298,15 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     m_enabled = new QCheckBox("On the air while the tester runs", page);
     form->addRow(m_enabled);
     m_system = new QComboBox(page);
-    m_system->addItems({"NMT-450", "NMT-900", "AMPS"});
+    for (int system = CellularNetworkSettings::SystemNmt450; system <= CellularNetworkSettings::SystemJtacs; system++) {
+        m_system->addItem(CellularNetworkSettings::systemName(system));
+    }
     form->addRow("System", m_system);
     // AMPS: the system identification, the colour codes, the power of the phones
     m_sid = new QSpinBox(page);
     m_sid->setRange(0, 32767);
-    m_sid->setToolTip("The system identification SID of the network; the phone shows home or roaming by it");
+    m_sid->setToolTip("The system identification SID (TACS, JTACS: area identification AID) of the network; the phone "
+        "shows home or roaming by it. TACS and JTACS 0: osmocom's default (TACS band A 2051, band B 3600, JTACS 1)");
     form->addRow("SID", m_sid);
     m_dcc = new QSpinBox(page);
     m_dcc->setRange(0, 3);
@@ -550,13 +553,24 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     resize(size);
 
     connect(m_system, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
-        if (amps())
+        if (ampsFamily())
         {
-            // carriers of NMT are no AMPS carriers: the layout of osmocom's amps
+            // carriers of NMT, or of another plan, do not fit: the layout of osmocom's amps or tacs
+            const modemamps::AmpsVariant variant = ampsVariant();
             std::vector<modemamps::AmpsCarrierConfig> c;
             QString error;
-            if (!CellularNetworkSettings::parseAmpsCarriers(m_carriers->text(), 0, c, error)) {
-                m_carriers->setText("353:cc, 356:vc, 359:vc, 362:vc");
+            bool fits = CellularNetworkSettings::parseAmpsCarriers(m_carriers->text(), 0, c, error);
+            for (const modemamps::AmpsCarrierConfig& carrier : c)
+            {
+                for (const modemamps::AmpsPlanIssue& issue : modemamps::ampsCheckCarrier(variant, carrier.channel, carrier.type)) {
+                    fits = fits && !issue.error;
+                }
+            }
+            if (!fits)
+            {
+                m_carriers->setText(variant == modemamps::AmpsVariant::Tacs ? "323:cc, 326:vc, 329:vc, 332:vc"
+                    : variant == modemamps::AmpsVariant::Jtacs ? "418:cc, 420:vc, 422:vc, 424:vc"
+                    : "353:cc, 356:vc, 359:vc, 362:vc");
             }
         }
         else
@@ -604,14 +618,28 @@ QString CellularNetworkDialog::carriersText(const std::vector<modemnmt::NmtCarri
     return items.join(", ");
 }
 
-bool CellularNetworkDialog::amps() const
+bool CellularNetworkDialog::ampsFamily() const
 {
-    return m_system->currentIndex() == CellularNetworkSettings::SystemAmps;
+    CellularNetworkSettings n;
+    n.m_system = m_system->currentIndex();
+    return n.isAmpsFamily();
+}
+
+modemamps::AmpsVariant CellularNetworkDialog::ampsVariant() const
+{
+    CellularNetworkSettings n;
+    n.m_system = m_system->currentIndex();
+    return n.ampsVariant();
 }
 
 void CellularNetworkDialog::showSystem()
 {
-    const bool isAmps = amps();
+    const bool isAmps = ampsFamily();
+    const modemamps::AmpsVariant variant = ampsVariant();
+
+    if (QLabel *label = qobject_cast<QLabel*>(m_form->labelForField(m_sid))) {
+        label->setText(variant == modemamps::AmpsVariant::Amps ? "SID" : "AID");
+    }
 
     for (QWidget *w : m_nmtRows)
     {
@@ -627,11 +655,14 @@ void CellularNetworkDialog::showSystem()
             label->setVisible(isAmps);
         }
     }
+    const QString example = variant == modemamps::AmpsVariant::Tacs ? "323:cc, 326:vc, 329:vc; one carrier: 323:ccvc"
+        : variant == modemamps::AmpsVariant::Jtacs ? "418:cc, 420:vc, 422:vc; one carrier: 418:ccvc"
+        : "353:cc, 356:vc, 359:vc; one carrier: 353:ccvc";
     m_carriers->setToolTip(isAmps
-        ? "The channels as text: channel:type[:sat], comma separated. Types: cc (control and paging, 313..354), vc (voice), "
+        ? QString("The channels as text: channel:type[:sat], comma separated. Types: cc (control and paging, %1), vc (voice), "
           "ccvc (control and paging, and the voice channel of a call when no vc is free: one transceiver; some phones may "
-          "reject it). The SAT colour code 0..2 of a voice channel, if not the network's. Example: 353:cc, 356:vc, 359:vc; "
-          "one carrier: 353:ccvc"
+          "reject it). The SAT colour code 0..2 of a voice channel, if not the network's. Example: %2")
+          .arg(QString::fromStdString(modemamps::ampsControlChannels(variant))).arg(example)
         : "The same channels as text: channel:type[:supervisory], comma separated. Types: cc (calling), "
           "tc (traffic), cctc (both), actc, cca, ccb (NMT-900), test. Supervisory tone 1..4 (0 none) on every traffic channel, "
           "or on none for 1..4 in turn. Example: 1:cctc:1, 5:tc:2, 6:tc:3");
@@ -643,7 +674,7 @@ void CellularNetworkDialog::onPlanChanged()
     double downLow = 0.0, downHigh = 0.0, upLow = 0.0, upHigh = 0.0, centre = 0.0;
     int rate = 0;
 
-    if (amps())
+    if (ampsFamily())
     {
         showAmpsBandwidth();
         return;
@@ -676,7 +707,7 @@ void CellularNetworkDialog::onTextChanged()
     std::vector<modemnmt::NmtCarrierConfig> carriers;
     QString error;
 
-    if (amps())
+    if (ampsFamily())
     {
         std::vector<modemamps::AmpsCarrierConfig> ampsCarriers;
         if (CellularNetworkSettings::parseAmpsCarriers(m_carriers->text(), m_scc->currentData().toInt(), ampsCarriers, error)) {
@@ -894,7 +925,7 @@ void CellularNetworkDialog::centreDevice(bool tx)
         combo->blockSignals(true);
         fillDeviceSets(combo, tx, index);
         combo->blockSignals(false);
-        if (amps()) {
+        if (ampsFamily()) {
             showAmpsBandwidth();
         } else {
             onPlanChanged();
@@ -902,9 +933,10 @@ void CellularNetworkDialog::centreDevice(bool tx)
     });
 }
 
-// AMPS: the span of the carriers of the text (30 kHz each) and whether the devices take it
+// AMPS, TACS, JTACS: the span of the carriers of the text (30 or 25 kHz each) and whether the devices take it
 void CellularNetworkDialog::showAmpsBandwidth()
 {
+    const modemamps::AmpsVariant variant = ampsVariant();
     std::vector<modemamps::AmpsCarrierConfig> carriers;
     QString error;
 
@@ -917,7 +949,7 @@ void CellularNetworkDialog::showAmpsBandwidth()
     for (const modemamps::AmpsCarrierConfig& c : carriers)
     {
         modemamps::AmpsChannelFrequency f;
-        if (modemamps::ampsChannelFrequency(modemamps::AmpsVariant::Amps, c.channel, f))
+        if (modemamps::ampsChannelFrequency(variant, c.channel, f))
         {
             downMin = std::min(downMin, f.downlink);
             downMax = std::max(downMax, f.downlink);
@@ -930,19 +962,19 @@ void CellularNetworkDialog::showAmpsBandwidth()
         m_bandwidth->setText("No carriers.");
         return;
     }
-    const double span = std::max(downMax - downMin, upMax - upMin) + modemamps::AmpsBaseStation::carrierBandwidth(modemamps::AmpsVariant::Amps);
+    const double span = std::max(downMax - downMin, upMax - upMin) + modemamps::AmpsBaseStation::carrierBandwidth(variant);
     const int needed = std::max(static_cast<int>(std::ceil(span / modemamps::AmpsBaseStation::kUsableBandwidth / 1e3)) * 1000, 96000);
     QString text = QString("Down %1 - %2 MHz, up %3 - %4 MHz: span %5 MHz, needs at least %6 kS/s.")
         .arg(downMin / 1e6, 0, 'f', 4).arg(downMax / 1e6, 0, 'f', 4)
         .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
         .arg(span / 1e6, 0, 'f', 3).arg(needed / 1000);
 
-    const double half = modemamps::ampsAir(modemamps::AmpsVariant::Amps).passband;
+    const double half = modemamps::ampsAir(variant).passband;
     std::vector<double> downs, ups;
     for (const modemamps::AmpsCarrierConfig& c : carriers)
     {
         modemamps::AmpsChannelFrequency f;
-        if (modemamps::ampsChannelFrequency(modemamps::AmpsVariant::Amps, c.channel, f))
+        if (modemamps::ampsChannelFrequency(variant, c.channel, f))
         {
             downs.push_back(f.downlink);
             ups.push_back(f.uplink);
@@ -1422,7 +1454,7 @@ QWidget *CellularGUI::buildTest()
 bool CellularGUI::isAmpsNetwork(int network) const
 {
     const CellularNetworkSettings *n = m_settings.network(network);
-    return n && n->isAmps();
+    return n && n->isAmpsFamily();
 }
 
 // The rows of the Test tab for the system of its network: AMPS has the call waiting info (flash with
@@ -1685,7 +1717,7 @@ void CellularGUI::editNetwork(int id)
         if (n.m_id == id || (n.m_rxDeviceSetIndex != current->m_rxDeviceSetIndex && n.m_txDeviceSetIndex != current->m_txDeviceSetIndex)) {
             continue;
         }
-        if (current->isAmps() || n.m_system != current->m_system || n.m_country != current->m_country) {
+        if (current->isAmpsFamily() || n.m_system != current->m_system || n.m_country != current->m_country) {
             continue;
         }
         std::vector<modemnmt::NmtCarrierConfig> carriers;
@@ -2199,10 +2231,10 @@ void CellularGUI::phoneMenu(const QPoint& pos)
             }
         });
     }
-    const bool amps = system == modemcellular::Standard::Amps;
+    const bool amps = modemcellular::ampsFamily(system);
     if (amps)
     {
-        // AMPS: the message waiting order with a count, 0 clears
+        // AMPS, TACS, JTACS: the message waiting order with a count, 0 clears
         menu.addAction("Messages waiting...", this, [=]() {
             bool ok = false;
             const int count = QInputDialog::getInt(this, "Messages waiting",
@@ -2456,13 +2488,14 @@ void CellularGUI::addMobile()
     }
     if ((number.size() != 7 && number.size() != 10) || number.contains(QRegularExpression("[^0-9]")))
     {
-        QMessageBox::warning(this, "Add a phone", QString("%1 is no phone number: NMT has 7 digits, AMPS 10").arg(number));
+        QMessageBox::warning(this, "Add a phone", QString("%1 is no phone number: NMT has 7 digits, AMPS, TACS and JTACS 10").arg(number));
         return;
     }
-    // ten digits are AMPS; seven are NMT, of the system of the Test tab's network if it is NMT
+    // ten digits are AMPS, TACS or JTACS, seven NMT: of the system of the Test tab's network if it has as many
     const modemcellular::Standard tested = systemOf(m_testNetwork->currentData().toInt());
-    const modemcellular::Standard system = number.size() == 10 ? modemcellular::Standard::Amps
-        : tested == modemcellular::Standard::Amps ? modemcellular::Standard::Nmt450 : tested;
+    const modemcellular::Standard system = number.size() == 10
+        ? (modemcellular::ampsFamily(tested) ? tested : modemcellular::Standard::Amps)
+        : (modemcellular::ampsFamily(tested) ? modemcellular::Standard::Nmt450 : tested);
     // a record with no name yet: the feature makes it and sends it back
     m_cellular->getInputMessageQueue()->push(Cellular::MsgBookEdit::create(system, number.toStdString(),
         modemnmt::NmtPhoneRecord::Name, std::string()));
@@ -2497,8 +2530,7 @@ void CellularGUI::fillNetworkCombos()
     {
         m_testNetwork->addItem(n.m_name, n.m_id);
         m_logNetwork->addItem(n.m_name, n.m_id);
-        m_consoleNetwork->addItem(QString("%1 (%2)").arg(n.m_name).arg(n.isAmps() ? "AMPS"
-            : n.m_system == CellularNetworkSettings::SystemNmt900 ? "NMT-900" : "NMT-450"), n.m_id);
+        m_consoleNetwork->addItem(QString("%1 (%2)").arg(n.m_name).arg(CellularNetworkSettings::systemName(n.m_system)), n.m_id);
     }
     const int consoleAt = m_consoleNetwork->findData(console);
     m_consoleNetwork->setCurrentIndex(consoleAt >= 0 ? consoleAt : 0);
@@ -2538,15 +2570,15 @@ void CellularGUI::displaySettings()
         on->setCheckState(n.m_enabled ? Qt::Checked : Qt::Unchecked);
         setCell(m_networks, row, NetName, n.m_name);
         m_networks->item(row, NetName)->setData(Qt::UserRole, n.m_id);
-        setCell(m_networks, row, NetSystem, n.isAmps() ? "AMPS" : n.m_system == CellularNetworkSettings::SystemNmt900 ? "NMT-900" : "NMT-450");
-        // country, Y1 and traffic area are NMT's: an AMPS network has none of them
-        setCell(m_networks, row, NetCountry, n.isAmps() ? QString() : n.m_country);
+        setCell(m_networks, row, NetSystem, CellularNetworkSettings::systemName(n.m_system));
+        // country, Y1 and traffic area are NMT's: an AMPS, TACS or JTACS network has none of them
+        setCell(m_networks, row, NetCountry, n.isAmpsFamily() ? QString() : n.m_country);
         // Y1 of the country is its digit; another value is a test network
-        const modemnmt::NmtCountry *country = n.isAmps() ? nullptr : modemnmt::nmtCountry(
+        const modemnmt::NmtCountry *country = n.isAmpsFamily() ? nullptr : modemnmt::nmtCountry(
             n.m_system == CellularNetworkSettings::SystemNmt900 ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450, n.m_country.toStdString());
-        setCell(m_networks, row, NetY1, n.isAmps() ? QString()
+        setCell(m_networks, row, NetY1, n.isAmpsFamily() ? QString()
             : n.m_y1 >= 0 ? QString("%1 (test)").arg(n.m_y1) : country ? QString::number(country->y) : QString("?"));
-        setCell(m_networks, row, NetArea, n.isAmps() ? QString() : QString::number(n.m_area));
+        setCell(m_networks, row, NetArea, n.isAmpsFamily() ? QString() : QString::number(n.m_area));
         setCell(m_networks, row, NetCarriers, n.m_carriers);
         setCell(m_networks, row, NetDevices, QString("R%1 / T%2").arg(n.m_rxDeviceSetIndex).arg(n.m_txDeviceSetIndex));
         if (n.m_id == selected) {
@@ -2829,9 +2861,9 @@ void CellularGUI::voiceChannels(QComboBox *box, int network) const
     QString error;
     const CellularNetworkSettings *n = m_settings.network(network);
     QList<int> channels;
-    if (n && n->isAmps())
+    if (n && n->isAmpsFamily())
     {
-        // AMPS: the voice channels (the handoff)
+        // AMPS, TACS, JTACS: the voice channels (the handoff)
         std::vector<modemamps::AmpsCarrierConfig> amps;
         CellularNetworkSettings::parseAmpsCarriers(n->m_carriers, n->m_scc, amps, error);
         for (const modemamps::AmpsCarrierConfig& c : amps)

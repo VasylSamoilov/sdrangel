@@ -404,7 +404,7 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     modemamps::AmpsNetworkConfig ampsConfig;
     QString error;
 
-    if (network.isAmps() ? !network.ampsNetworkConfig(ampsConfig, error) : !network.networkConfig(config, error))
+    if (network.isAmpsFamily() ? !network.ampsNetworkConfig(ampsConfig, error) : !network.networkConfig(config, error))
     {
         report(network.m_id, "error: carriers: " + error);
         return;
@@ -421,7 +421,7 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     msg->m_id = network.m_id;
     msg->m_name = network.m_name;
     msg->m_config = config;
-    msg->m_amps = network.isAmps();
+    msg->m_ampsFamily = network.isAmpsFamily();
     msg->m_ampsConfig = ampsConfig;
     msg->m_fallback = network.m_fallback;
     msg->m_farEnd = network.m_farEnd;
@@ -779,8 +779,8 @@ void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) co
 
         m->init();
         *m->getNumber() = QString::fromStdString(r->number);
-        // as the system of a network: 0 NMT-450, 1 NMT-900, 2 AMPS
-        m->setSystem(r->system == modemcellular::Standard::Amps ? 2 : r->system == modemcellular::Standard::Nmt900 ? 1 : 0);
+        // as the system of a network: 0 NMT-450, 1 NMT-900, 2 AMPS, 3 TACS, 4 JTACS
+        m->setSystem(CellularNetworkSettings::systemOf(r->system));
         *m->getName() = QString::fromStdString(r->value(F::Name));
         *m->getNotes() = QString::fromStdString(r->value(F::Notes));
         *m->getPassword() = QString::fromStdString(r->value(F::Password));
@@ -821,10 +821,9 @@ void Cellular::webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSD
         {
             SWGSDRangel::SWGCellularMobile *m = list[i];
             const QString number = m->getNumber() ? m->getNumber()->trimmed() : QString();
-            // system as a network's: 0 NMT-450, 1 NMT-900 (7 digits), 2 AMPS (10 digits)
-            const modemcellular::Standard system = m->getSystem() == 2 ? modemcellular::Standard::Amps
-                : m->getSystem() == 1 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
-            if (number.size() != (system == modemcellular::Standard::Amps ? 10 : 7) || number.contains(QRegularExpression("[^0-9]"))) {
+            // system as a network's: 0 NMT-450, 1 NMT-900 (7 digits), 2 AMPS, 3 TACS, 4 JTACS (10 digits)
+            const modemcellular::Standard system = CellularNetworkSettings::standardOf(m->getSystem());
+            if (number.size() != (modemcellular::ampsFamily(system) ? 10 : 7) || number.contains(QRegularExpression("[^0-9]"))) {
                 continue;
             }
             const std::string n = number.toStdString();
@@ -1156,7 +1155,7 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
             n.m_enabled = item->getEnabled() != 0;
         }
         if (given("system")) {
-            n.m_system = std::max(0, std::min(static_cast<int>(CellularNetworkSettings::SystemAmps), item->getSystem()));
+            n.m_system = std::max(0, std::min(static_cast<int>(CellularNetworkSettings::SystemJtacs), item->getSystem()));
         }
         if (given("sid")) {
             n.m_sid = std::max(0, std::min(32767, item->getSid()));

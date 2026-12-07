@@ -51,7 +51,7 @@ struct CellularFarEnd
     bool operator!=(const CellularFarEnd& o) const { return !(*this == o); }
 };
 
-// One network (one base station, NMT or AMPS) and the radios it runs on.
+// One network (one base station, NMT or of the AMPS family: AMPS, TACS, JTACS) and the radios it runs on.
 struct CellularNetworkSettings
 {
     enum Fallback
@@ -63,14 +63,16 @@ struct CellularNetworkSettings
     {
         SystemNmt450 = 0,
         SystemNmt900 = 1,
-        SystemAmps = 2
+        SystemAmps = 2,
+        SystemTacs = 3,
+        SystemJtacs = 4
     };
 
     int m_id;                   // 1..: stable, the carrier ids are id * 10000 + channel
     QString m_name;
     bool m_enabled;             // on the air while the controller runs
 
-    int m_system;               // System: NMT-450, NMT-900, AMPS
+    int m_system;               // System: NMT-450, NMT-900, AMPS, TACS, JTACS
     QString m_country;          // NMT: short name of the plan: DK, SE, NO, FI, NL, HU ...
     int m_area;                 // NMT: traffic area Y2 within the country
     int m_y1;                   // NMT: country digit Y1 in place of the country's (test network), -1: the country's
@@ -106,13 +108,41 @@ struct CellularNetworkSettings
     // The network as the base station takes it; false with a reason if the carriers cannot be read.
     bool networkConfig(modemnmt::NmtNetworkConfig& config, QString& error) const;
 
-    bool isAmps() const { return m_system == SystemAmps; }
-    // the standard of its phones: their key in the book
-    modemcellular::Standard standard() const
+    // AMPS, TACS or JTACS: the base station of modemamps
+    bool isAmpsFamily() const { return m_system == SystemAmps || m_system == SystemTacs || m_system == SystemJtacs; }
+    modemamps::AmpsVariant ampsVariant() const
     {
-        return m_system == SystemAmps ? modemcellular::Standard::Amps
-            : m_system == SystemNmt900 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
+        return m_system == SystemTacs ? modemamps::AmpsVariant::Tacs
+            : m_system == SystemJtacs ? modemamps::AmpsVariant::Jtacs : modemamps::AmpsVariant::Amps;
     }
+    // the standard of its phones: their key in the book
+    modemcellular::Standard standard() const { return standardOf(m_system); }
+    static modemcellular::Standard standardOf(int system)
+    {
+        switch (system)
+        {
+        case SystemAmps: return modemcellular::Standard::Amps;
+        case SystemTacs: return modemcellular::Standard::Tacs;
+        case SystemJtacs: return modemcellular::Standard::Jtacs;
+        case SystemNmt900: return modemcellular::Standard::Nmt900;
+        default: break;
+        }
+        return modemcellular::Standard::Nmt450;
+    }
+    static int systemOf(modemcellular::Standard standard)
+    {
+        switch (standard)
+        {
+        case modemcellular::Standard::Amps: return SystemAmps;
+        case modemcellular::Standard::Tacs: return SystemTacs;
+        case modemcellular::Standard::Jtacs: return SystemJtacs;
+        case modemcellular::Standard::Nmt900: return SystemNmt900;
+        case modemcellular::Standard::Nmt450: break;
+        }
+        return SystemNmt450;
+    }
+    // the system's name: NMT-450, NMT-900, AMPS, TACS, JTACS
+    static const char *systemName(int system) { return modemcellular::standardName(standardOf(system)); }
     // The AMPS carriers, comma separated: channel:type[:scc]. The type is cc (the control and paging
     // channel) or vc (a voice channel); the SAT colour code 0..2 of a voice channel, if not given,
     // is the network's (scc). False with a reason if the text cannot be read.
