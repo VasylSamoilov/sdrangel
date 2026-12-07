@@ -14,7 +14,7 @@ A network is one base station with its own carriers, registered phones, calls an
 <h2>Setting up</h2>
 
 1. Add a receiving device set with a Cellular Rx channel and a transmitting device set with a Cellular Tx channel.
-2. Set the sample rate of both devices to a multiple of 96 kHz: 960 kS/s, 1.92 MS/s, 2.4 MS/s ... (not 5 MS/s: 4.992 MS/s is the one next to it). The carriers of a network have to be inside the span of the device (75 % of the sample rate). Channel 1 of NMT-450 in Denmark is 463.000 MHz down and 453.000 MHz up, so a device at 453.3 MHz and one at 463.3 MHz with 960 kS/s carry the channels 1 to about 27.
+2. Set the sample rate of both devices: any rate from 96 kS/s works (a multiple of 96 kHz such as 960 kS/s or 1.92 MS/s needs a little less CPU). The carriers of a network have to be inside the span of the device (75 % of the sample rate). Channel 1 of NMT-450 in Denmark is 463.000 MHz down and 453.000 MHz up, so a device at 453.3 MHz and one at 463.3 MHz with 960 kS/s carry the channels 1 to about 27.
 3. Run both devices.
 4. Add this feature, pick the device sets of the radios in the settings of the network (Networks tab), switch it on and press Start.
 

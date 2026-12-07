@@ -779,9 +779,9 @@ void CellularNetworkDialog::showBandwidth()
             upMax = std::max(upMax, f.uplink);
         }
     }
-    // a channel is 25 kHz wide; the rate is an even multiple of 48 kHz
+    // a channel is 25 kHz wide; any rate from 96 kS/s works
     const double span = std::max(downMax - downMin, upMax - upMin) + 25e3;
-    const int needed = static_cast<int>(std::ceil(span / 0.75 / 96e3)) * 96000;
+    const int needed = std::max(static_cast<int>(std::ceil(span / 0.75 / 1e3)) * 1000, 96000);
     QString text = QString("Down %1 - %2 MHz, up %3 - %4 MHz: span %5 MHz, needs at least %6 kS/s.")
         .arg(downMin / 1e6, 0, 'f', 4).arg(downMax / 1e6, 0, 'f', 4)
         .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
@@ -835,7 +835,7 @@ void CellularNetworkDialog::showAmpsBandwidth()
         return;
     }
     const double span = std::max(downMax - downMin, upMax - upMin) + modemamps::AmpsBaseStation::kCarrierBandwidth;
-    const int needed = static_cast<int>(std::ceil(span / modemamps::AmpsBaseStation::kUsableBandwidth / 96e3)) * 96000;
+    const int needed = std::max(static_cast<int>(std::ceil(span / modemamps::AmpsBaseStation::kUsableBandwidth / 1e3)) * 1000, 96000);
     QString text = QString("Down %1 - %2 MHz, up %3 - %4 MHz: span %5 MHz, needs at least %6 kS/s.")
         .arg(downMin / 1e6, 0, 'f', 4).arg(downMax / 1e6, 0, 'f', 4)
         .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)

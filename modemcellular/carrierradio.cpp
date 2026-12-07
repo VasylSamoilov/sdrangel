@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "dsp/interpolator.h"
 #include "dsp/nco.h"
 #include "dsp/phasediscri.h"
 
@@ -41,16 +42,28 @@ double stopEdge(const CarrierTuning& t)
     return stop > t.passband ? stop : 1.5 * t.passband;
 }
 
-// The filter of the stage at the stream rate: what aliases onto the passband at the middle rate
-// has to go.
-std::vector<float> streamTaps(const CarrierTuning& t, double rate, int factor)
+// The filter of the stage at the stream rate: what aliases onto the passband at the rate after
+// the stage (the middle rate, or the input of the resampler) has to go.
+std::vector<float> streamTaps(const CarrierTuning& t, double rate, int factor, double stageRate)
 {
     if (factor <= 1) {
         return {1.0f};
     }
-    const double stop = kMidRate - stopEdge(t);
+    const double stop = stageRate - stopEdge(t);
 
     return designLowpass((t.passband + stop) / 2.0, rate, lowpassTaps(stop - t.passband, rate));
+}
+
+// Phases of the fractional resampler: the nearest phase is taken, a delay error of at most
+// 1/512 of a sample at 96 kHz (20 ns).
+const int kResamplerPhases = 512;
+
+// The fractional resampler between the stage rate (96 to 192 kHz) and the middle rate: what
+// aliases onto the channel at the middle rate has to go, as for a whole factor. SDRangel's
+// polyphase interpolator with a Kaiser window, 80 dB.
+void createResampler(Interpolator& resampler, const CarrierTuning& t, double rate)
+{
+    resampler.createKaiser(kResamplerPhases, rate, t.passband, kMidRate - stopEdge(t), 80.0);
 }
 
 // The channel filter at the middle rate.
@@ -71,70 +84,90 @@ bool sameTuning(const CarrierTuning& a, const CarrierTuning& b)
 
 bool CarrierRadio::rateSupported(double streamRate)
 {
-    return decimation(streamRate) > 0;
+    return stageFactor(streamRate) > 0;
 }
 
-int CarrierRadio::decimation(double streamRate)
+int CarrierRadio::stageFactor(double streamRate)
 {
-    const double ratio = streamRate / kAudioRate;
-    const long factor = std::lround(ratio);
+    const double steps = streamRate / kMidRate;
 
-    if (factor < 2 || factor % 2 != 0 || std::fabs(ratio - static_cast<double>(factor)) > 1e-9) {
+    if (!(steps >= 1.0 - 1e-9)) {
         return 0;
     }
-    return static_cast<int>(factor);
+    return static_cast<int>(std::floor(steps + 1e-9));
 }
 
-void CarrierRadio::nearestRates(double streamRate, double& below, double& above)
+double CarrierRadio::resampleRatio(double streamRate)
 {
-    // an even factor to the audio rate: the rates are the multiples of twice the audio rate
-    const double step = 2.0 * kAudioRate;
-    const double steps = streamRate / step;
+    const int factor = stageFactor(streamRate);
 
-    below = std::floor(steps + 1e-9) * step;
-    above = std::max(std::ceil(steps - 1e-9), 1.0) * step;
-}
-
-std::string CarrierRadio::rateAdvice(double streamRate)
-{
-    double below, above;
-    nearestRates(streamRate, below, above);
-    const auto ks = [](double rate) { return std::to_string(std::lround(rate / 1e3)); };
-    std::string text = "the rate has to be a multiple of 96 kHz: ";
-    if (below > 0.0) {
-        text += ks(below) + " or ";
+    if (factor <= 0) {
+        return 1.0;
     }
-    return text + ks(above) + " kS/s";
+    const double ratio = streamRate / factor / kMidRate;
+    // a multiple of 96 kHz (within the rounding of the rate): the path of whole factors only
+    return std::fabs(ratio - 1.0) < 1e-9 ? 1.0 : ratio;
 }
 
 // ---- receiver ----
 
 struct CarrierReceiver::Carrier
 {
-    Carrier(const CarrierTuning& t, double rate, int factor) :
-        stage1(factor / 2, streamTaps(t, rate, factor / 2)),
-        stage2(2, channelTaps(t))
+    Carrier(const CarrierTuning& t, double rate, int factor, double resampleRatio) :
+        stage1(factor, streamTaps(t, rate, factor, kMidRate * resampleRatio)),
+        stage2(2, channelTaps(t)),
+        ratio(resampleRatio)
     {
         nco.setFreq(static_cast<Real>(-t.offset), static_cast<Real>(rate));
         // the phase step between two samples, in Hz
         discriminator.setFMScaling(static_cast<Real>(CarrierRadio::kAudioRate / 2.0));
+        if (ratio != 1.0) {
+            createResampler(resampler, t, kMidRate * ratio);
+        }
+    }
+
+    // the stage output to the middle rate; the distance is kept in double, so the rate is exact
+    void resample()
+    {
+        resampled.clear();
+        for (const std::complex<float>& x : stage)
+        {
+            Complex out;
+            if (distance - 1.0 >= 1.0) {
+                resampler.push(x);              // no output for this input
+            } else
+            {
+                // in float a distance just below 2 rounds to 2, where the resampler gives nothing
+                Real d = std::min(static_cast<Real>(distance), std::nextafter(2.0f, 1.0f));
+                resampler.decimate(&d, x, &out);
+                resampled.push_back(out);
+                distance += ratio;
+            }
+            distance -= 1.0;
+        }
     }
 
     NCO nco;                                    // SDRangel's oscillator and discriminator
     PhaseDiscriminators discriminator;
     FirDecimator stage1;
     FirDecimator stage2;
-    std::vector<std::complex<float>> mid;
+    Interpolator resampler;                     // SDRangel's polyphase resampler, if the rate needs it
+    double ratio;
+    double distance = 1.0;
+    std::vector<std::complex<float>> stage;
+    std::vector<std::complex<float>> resampled;
     std::vector<std::complex<float>> base;
     std::vector<float> audio;
 };
 
 CarrierReceiver::CarrierReceiver(double streamRate) :
     m_rate(streamRate),
-    m_decimation(CarrierRadio::decimation(streamRate)),
+    m_stage(CarrierRadio::stageFactor(streamRate)),
+    m_ratio(CarrierRadio::resampleRatio(streamRate)),
     m_fill(0),
     m_samples(0),
-    m_idle(0)
+    m_idle(0),
+    m_idleAudio(0.0)
 {
 }
 
@@ -171,13 +204,14 @@ void CarrierReceiver::setCarriers(const std::vector<CarrierTuning>& carriers)
     }
     for (size_t i = 0; i < carriers.size(); i++)
     {
-        if (kept[i] || m_decimation <= 0) {
+        if (kept[i] || m_stage <= 0) {
             continue;
         }
-        kept[i] = std::make_unique<Carrier>(carriers[i], m_rate, m_decimation);
+        kept[i] = std::make_unique<Carrier>(carriers[i], m_rate, m_stage, m_ratio);
         if (pace)
         {
             kept[i]->stage1.setPhase(pace->stage1.phase());
+            kept[i]->distance = pace->distance;
             kept[i]->stage2.setPhase(pace->stage2.phase());
         }
     }
@@ -206,7 +240,7 @@ void CarrierReceiver::setCarriers(const std::vector<CarrierTuning>& carriers)
     m_carriers = std::move(kept);
     m_batch = std::move(batch);
     m_power = std::move(power);
-    if (m_carriers.empty() || m_decimation <= 0) {
+    if (m_carriers.empty() || m_stage <= 0) {
         m_carriers.clear();
     }
 }
@@ -216,7 +250,15 @@ void CarrierReceiver::feed(const std::complex<float>* samples, size_t count)
     if (m_carriers.empty())
     {
         // the clock goes on without carriers (the remainder of the decimation is kept)
-        const size_t factor = static_cast<size_t>(m_decimation > 0 ? m_decimation : 1);
+        if (m_ratio != 1.0)
+        {
+            m_idleAudio += static_cast<double>(count) * CarrierRadio::kAudioRate / m_rate;
+            const double whole = std::floor(m_idleAudio);
+            m_samples += static_cast<uint64_t>(whole);
+            m_idleAudio -= whole;
+            return;
+        }
+        const size_t factor = static_cast<size_t>(m_stage > 0 ? 2 * m_stage : 1);
         m_idle += count;
         m_samples += m_idle / factor;
         m_idle %= factor;
@@ -230,10 +272,16 @@ void CarrierReceiver::feed(const std::complex<float>* samples, size_t count)
         for (size_t i = 0; i < count; i++) {
             m_mixed[i] = samples[i] * c->nco.nextIQ();
         }
-        c->mid.clear();
-        c->stage1.process(m_mixed.data(), count, c->mid);
+        c->stage.clear();
+        c->stage1.process(m_mixed.data(), count, c->stage);
+        const std::vector<std::complex<float>> *mid = &c->stage;
+        if (m_ratio != 1.0)
+        {
+            c->resample();
+            mid = &c->resampled;
+        }
         c->base.clear();
-        c->stage2.process(c->mid.data(), c->mid.size(), c->base);
+        c->stage2.process(mid->data(), mid->size(), c->base);
         c->audio.resize(c->base.size());
         for (size_t i = 0; i < c->base.size(); i++) {
             c->audio[i] = c->discriminator.phaseDiscriminator(c->base[i]);
@@ -272,16 +320,44 @@ void CarrierReceiver::feed(const std::complex<float>* samples, size_t count)
 
 struct CarrierTransmitter::Carrier
 {
-    Carrier(const CarrierTuning& t, double rate, int factor) :
+    Carrier(const CarrierTuning& t, double rate, int factor, double resampleRatio) :
         stage1(2, channelTaps(t)),
-        stage2(factor / 2, streamTaps(t, rate, factor / 2))
+        stage2(factor, streamTaps(t, rate, factor, kMidRate * resampleRatio)),
+        ratio(resampleRatio)
     {
         nco.setFreq(static_cast<Real>(t.offset), static_cast<Real>(rate));
+        if (ratio != 1.0) {
+            createResampler(resampler, t, kMidRate);
+        }
+    }
+
+    // the middle rate up to the stage rate; the distance is kept in double, so the rate is exact
+    void resample(const std::vector<std::complex<float>>& in, std::vector<std::complex<float>>& out)
+    {
+        out.clear();
+        for (const std::complex<float>& x : in)
+        {
+            // the outputs before this input, then the input goes into the filter (decided in
+            // double: in float a distance just below 1 would round to 1)
+            while (distance < 1.0)
+            {
+                Real d = std::min(static_cast<Real>(distance), std::nextafter(1.0f, 0.0f));
+                Complex y;
+                resampler.interpolate(&d, x, &y);
+                out.push_back(y);
+                distance += 1.0 / ratio;
+            }
+            resampler.push(x);
+            distance -= 1.0;
+        }
     }
 
     NCO nco;                                    // SDRangel's oscillator
     FirInterpolator stage1;
     FirInterpolator stage2;
+    Interpolator resampler;                     // SDRangel's polyphase resampler, if the rate needs it
+    double ratio;
+    double distance = 0.0;
     double phase = 0.0;
     // keying: a carrier comes up and goes down over one block, not at once (a step would splatter
     // over the whole stream, also into the neighbouring carriers)
@@ -290,15 +366,10 @@ struct CarrierTransmitter::Carrier
 
 CarrierTransmitter::CarrierTransmitter(double streamRate) :
     m_rate(streamRate),
-    m_decimation(CarrierRadio::decimation(streamRate)),
+    m_stage(CarrierRadio::stageFactor(streamRate)),
+    m_ratio(CarrierRadio::resampleRatio(streamRate)),
     m_taken(0)
 {
-    // a raised cosine over the stream samples of one block, the same for every block
-    const size_t out = static_cast<size_t>(CarrierRadio::kBlock) * static_cast<size_t>(std::max(m_decimation, 0));
-    m_rise.resize(out);
-    for (size_t i = 0; i < out; i++) {
-        m_rise[i] = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(i) / static_cast<double>(out));
-    }
 }
 
 CarrierTransmitter::~CarrierTransmitter() = default;
@@ -318,8 +389,36 @@ void CarrierTransmitter::setCarriers(const std::vector<CarrierTuning>& carriers)
                 break;
             }
         }
-        if (!kept[i] && m_decimation > 0) {
-            kept[i] = std::make_unique<Carrier>(carriers[i], m_rate, m_decimation);
+    }
+    // new carriers resample in step with the running ones: every carrier gives the same number of
+    // stream samples per block
+    const Carrier *pace = nullptr;
+    for (const std::unique_ptr<Carrier>& c : kept)
+    {
+        if (c) {
+            pace = c.get();
+        }
+    }
+    for (const std::unique_ptr<Carrier>& c : m_carriers)
+    {
+        if (c && !pace) {
+            pace = c.get();
+        }
+    }
+    for (const std::unique_ptr<Carrier>& c : m_fading)
+    {
+        if (c && !pace) {
+            pace = c.get();
+        }
+    }
+    for (size_t i = 0; i < carriers.size(); i++)
+    {
+        if (!kept[i] && m_stage > 0)
+        {
+            kept[i] = std::make_unique<Carrier>(carriers[i], m_rate, m_stage, m_ratio);
+            if (pace) {
+                kept[i]->distance = pace->distance;
+            }
         }
     }
     // the ones that go are sent down over the next block
@@ -333,7 +432,7 @@ void CarrierTransmitter::setCarriers(const std::vector<CarrierTuning>& carriers)
     }
     m_tuning = carriers;
     m_carriers = std::move(kept);
-    if (m_decimation <= 0)
+    if (m_stage <= 0)
     {
         m_carriers.clear();
         m_fading.clear();
@@ -343,7 +442,8 @@ void CarrierTransmitter::setCarriers(const std::vector<CarrierTuning>& carriers)
 void CarrierTransmitter::renderBlock()
 {
     const size_t block = static_cast<size_t>(CarrierRadio::kBlock);
-    const size_t out = block * static_cast<size_t>(m_decimation);
+    // stream samples of this block: with a resampler one more or less from block to block
+    size_t out = block * 2 * static_cast<size_t>(m_stage);
     // the carriers that go down still count: the sum stays below full scale
     const size_t carriers = m_carriers.size() + m_fading.size();
     // Each carrier has the share weight / sum of the weights: on 1, coming up r, going down 1 - r
@@ -364,7 +464,7 @@ void CarrierTransmitter::renderBlock()
     m_pending.erase(m_pending.begin(), m_pending.begin() + static_cast<std::ptrdiff_t>(m_taken));
     m_taken = 0;
     const size_t start = m_pending.size();
-    m_pending.resize(start + out, std::complex<float>(0.0f, 0.0f));
+    bool sized = false;
 
     m_audio.resize(block);
     m_base.resize(block);
@@ -385,11 +485,32 @@ void CarrierTransmitter::renderBlock()
         }
         m_mid.clear();
         c.stage1.process(m_base.data(), block, m_mid);
+        const std::vector<std::complex<float>> *mid = &m_mid;
+        if (m_ratio != 1.0)
+        {
+            c.resample(m_mid, m_resampled);
+            mid = &m_resampled;
+        }
         m_up.clear();
-        c.stage2.process(m_mid.data(), m_mid.size(), m_up);
+        c.stage2.process(mid->data(), mid->size(), m_up);
+        if (!sized)
+        {
+            // the first carrier gives the length of the block; all go in step
+            out = m_ratio != 1.0 ? m_up.size() : out;
+            m_pending.resize(start + out, std::complex<float>(0.0f, 0.0f));
+            if ((up > 0 || down > 0) && m_rise.size() != out)
+            {
+                // a raised cosine over the stream samples of the block
+                m_rise.resize(out);
+                for (size_t i = 0; i < out; i++) {
+                    m_rise[i] = 0.5 - 0.5 * std::cos(kPi * static_cast<double>(i) / static_cast<double>(out));
+                }
+            }
+            sized = true;
+        }
         for (size_t i = 0; i < out && i < m_up.size(); i++)
         {
-            const double rise = m_rise[i];
+            const double rise = up > 0 || down > 0 ? m_rise[i] : 1.0;   // only a ramp needs it
             const double weights = static_cast<double>(on) + static_cast<double>(up) * rise + static_cast<double>(down) * (1.0 - rise);
             const double weight = c.ramp == Carrier::Ramp::On ? 1.0 : (c.ramp == Carrier::Ramp::Up ? rise : 1.0 - rise);
             const float level = weights > 0.0 ? static_cast<float>(CarrierRadio::kTxLevel * weight / weights) : 0.0f;
