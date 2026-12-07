@@ -95,6 +95,7 @@ enum Order : uint8_t
     kOrderFlashWithInfo = 0x12,
     kOrderDisableDtmf = 0x16,       // 10110; 10111 next to it is Message Encryption Mode
     kOrderRegistrationAuth = 0x18,
+    kOrderProtocolCapability = 0x1a,    // ORDQ 4: MSG_TYPE 0 the indicator / registration, 1 with Authentication Word C
     kOrderLocalControl = 0x1e,
 };
 
