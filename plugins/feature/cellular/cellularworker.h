@@ -72,8 +72,8 @@ public:
         modemnmt::NmtNetworkConfig m_config;
         bool m_ampsFamily = false;              // an AMPS, TACS or JTACS network: m_ampsConfig, else NMT: m_config
         modemamps::AmpsNetworkConfig m_ampsConfig;
-        int m_fallback = 0;
-        CellularFarEnd m_farEnd;
+        QList<CellularDialRule> m_dialplan;
+        int m_callLimitS = 0;
         QString m_smsCodepage;                  // CellularSmsText key of the SMS sent, empty: GSM default
         ChannelAPI *m_rxChannel = nullptr;
         MessageQueue *m_rxPipe = nullptr;       // what the receiver sends us
@@ -83,6 +83,20 @@ public:
 
     private:
         MsgAddNetwork() : Message() { }
+    };
+
+    // the dialplan of a network that runs, changed (it goes on: no restart)
+    class MsgDialplan : public Message {
+        MESSAGE_CLASS_DECLARATION
+
+    public:
+        int m_id = 0;
+        QList<CellularDialRule> m_dialplan;
+        int m_callLimitS = 0;
+        static MsgDialplan* create() { return new MsgDialplan(); }
+
+    private:
+        MsgDialplan() : Message() { }
     };
 
     // the SMS centre of each phone the book knows one of, by system and number
@@ -186,9 +200,12 @@ private:
         std::map<std::string, Cellular::MsgReportStatus::Phone> phones;
         std::unique_ptr<modemcellular::TestCaller> caller;     // calls of the tester to a phone
         std::unique_ptr<modemcellular::ConsoleLeg> console;    // the console's number on this network
-        bool music = false;                     // the far end of calls to no phone: music, else echo
-        std::unique_ptr<CellularMusicInput> musicInput;    // the audio input of the music, if it plays one
-        modemcellular::CallRouter::EndpointFactory farEnd;  // the far end of other numbers, as set (test calls too)
+        QList<CellularDialRule> dialplan;       // as set: its rules make the exchange's (dialplanRules)
+        int callLimitS = 0;
+        // the audio inputs the music rules play (a call playing one keeps it after the rules change)
+        std::vector<std::shared_ptr<CellularMusicInput>> musicInputs;
+        modemcellular::CallRouter::EndpointFactory farEnd;  // the far end of test calls: the last echo or music rule
+        bool music = false;                     // that far end is music, else echo
         // AMPS: the tester's orders the phone was busy for (paged, being assigned), in their order
         struct PendingAmpsOrder
         {
@@ -325,9 +342,11 @@ private:
     QString m_listenNumber;
     std::vector<int16_t> m_listenFrames;
     void setHandlers(Network& n);
-    // what answers the calls to numbers that are no phone: echo or music with their settings
-    void setFarEnd(Network& n, const CellularFarEnd& farEnd);
-    // the far end of a test call: the network's other numbers as set
+    // the dialplan of a network to its exchange: the rules, their echo and music, the longest call
+    void setDialplan(Network& n, const QList<CellularDialRule>& rules, int callLimitS);
+    // what the rules ask of the network: the console's number, NMT's SMS centre, the log of each call
+    void setRouting(Network& n);
+    // the far end of a test call: the network's last echo or music rule (echo of 1 s without one)
     static std::unique_ptr<modemcellular::AudioEndpoint> testFarEnd(const Network& n);
 
     MessageQueue m_inputMessageQueue;

@@ -38,6 +38,7 @@ if(NOT SERVER_MODE)
         cellularbandstrip.cpp
         cellularchannelgrid.cpp
         cellularcolumns.cpp
+        cellulardialplan.cpp
         cellulargui.cpp
         cellularmobiles.cpp
         cellularspeech.cpp
@@ -47,6 +48,7 @@ if(NOT SERVER_MODE)
         cellularbandstrip.h
         cellularchannelgrid.h
         cellularcolumns.h
+        cellulardialplan.h
         cellulargui.h
         cellularmobiles.h
         cellularspeech.h

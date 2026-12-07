@@ -46,6 +46,7 @@
 
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgAddNetwork, Message)
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgSmsCentres, Message)
+MESSAGE_CLASS_DEFINITION(CellularWorker::MsgDialplan, Message)
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgNames, Message)
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgConsole, Message)
 
@@ -238,6 +239,14 @@ void CellularWorker::handleInputMessages()
     {
         if (MsgAddNetwork::match(*message)) {
             addNetwork(static_cast<const MsgAddNetwork&>(*message));
+        } else if (MsgDialplan::match(*message)) {
+            const MsgDialplan& plan = static_cast<const MsgDialplan&>(*message);
+            for (const std::unique_ptr<Network>& n : m_networks)
+            {
+                if (n->id == plan.m_id && n->cellular) {
+                    setDialplan(*n, plan.m_dialplan, plan.m_callLimitS);
+                }
+            }
         } else if (Cellular::MsgAction::match(*message)) {
             action(static_cast<const Cellular::MsgAction&>(*message));
         } else if (MsgSmsCentres::match(*message)) {
@@ -349,6 +358,28 @@ static QString numberText(const modemnmt::NmtSubscriber& subscriber)
     return QString::fromStdString(modemnmt::NmtCellularBridge::numberOf(subscriber));
 }
 
+// where the dialplan sends a call, in words: "SMS centre", "phone", "phone, not registered here:
+// paged", "console", "echo, 1.0 s, 0 dB", "refused (busy)"
+static QString routeType(const modemcellular::CellularSystem& cellular, const std::string& caller, const std::string& dialled)
+{
+    const modemcellular::Dialplan::Result r = cellular.route(caller, dialled);
+
+    if (r.rule == 0) {
+        return "refused (unknown number)";
+    }
+    switch (r.target)
+    {
+    case modemcellular::DialRule::Target::SmsCentre: return "SMS centre";
+    case modemcellular::DialRule::Target::Phone:
+        return cellular.isRegistered(r.dialled) ? QString("phone") : QString("phone, not registered here: paged");
+    case modemcellular::DialRule::Target::Console: return "console";
+    default: break;
+    }
+    // the rule's own words are at the end of the trace: "..., to echo, 1.0 s, 0 dB"
+    const QString trace = QString::fromStdString(r.trace);
+    return trace.mid(trace.lastIndexOf(", to ") + 5);
+}
+
 // The DCS a message to a phone goes with (as smsBuildDeliver): 0x30 + set if a code is 80h or above
 static uint8_t sentDcs(const modemnmt::SmsDeliver& message)
 {
@@ -456,23 +487,27 @@ void CellularWorker::setHandlers(Network& n)
         const auto it = m_smsCentres.find(std::make_pair(static_cast<int>(n.config.system), numberText(subscriber).toStdString()));
         return it != m_smsCentres.end() ? it->second : std::string();
     });
+    // the dialplan decides what is an SMS call; its rule "the caller's SMS centre" asks the system
+    modemcellular::CellularSystem *cellular = n.cellular.get();
+    cellular->setSmsCentreCheck([&system](const std::string& caller, const std::string& dialled) {
+        if (caller.size() != 7) {
+            return false;
+        }
+        modemnmt::NmtSubscriber subscriber;
+        subscriber.country = caller[0];
+        subscriber.number = caller.substr(1);
+        return system.isSmsCentreNumber(subscriber, dialled);
+    });
+    system.setSmsCallFilter([cellular](const modemnmt::NmtSubscriber& subscriber, const std::string& dialled) {
+        return cellular->route(numberText(subscriber).toStdString(), dialled).target == modemcellular::DialRule::Target::SmsCentre;
+    });
     system.setDialObserver([this, &n](const modemnmt::NmtSubscriber& subscriber, const std::string& dialled) {
         int y1, area;
         trafficArea(n, y1, area);
         const std::string number = numberText(subscriber).toStdString();
         known(number).noteDialled(dialled, y1, area);
-        // where the call goes: the number and what answers it
-        const auto own = m_smsCentres.find(std::make_pair(static_cast<int>(n.config.system), number));
-        QString type;
-        if (dialled == n.config.smscNumber || (own != m_smsCentres.end() && own->second == dialled)) {
-            type = "SMS centre";
-        } else if (n.cellular && n.cellular->isRegistered(dialled)) {
-            type = "phone";
-        } else if (dialled.size() == 7 && dialled.find_first_not_of("0123456789") == std::string::npos) {
-            type = "phone, not registered here: paged";
-        } else {
-            type = n.music ? "music, no phone has the number" : "echo, no phone has the number";
-        }
+        // where the call goes, by the dialplan: the number and what answers it
+        const QString type = n.cellular ? routeType(*n.cellular, number, dialled) : QString("refused");
         const QString to = QString::fromStdString(dialled);
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         n.callInfo[number] = {QString("call to %1 (%2)").arg(to).arg(type.section(',', 0, 0)), now};
@@ -937,55 +972,123 @@ std::unique_ptr<modemcellular::AudioEndpoint> CellularWorker::testFarEnd(const N
     return std::make_unique<modemcellular::EchoEndpoint>(1.0);
 }
 
-void CellularWorker::setFarEnd(Network& n, const CellularFarEnd& farEnd)
+void CellularWorker::setRouting(Network& n)
 {
     const int id = n.id;
-    n.musicInput.reset();
-    n.cellular->setCallLimit(farEnd.m_callLimitS);
-    const QString limit = farEnd.m_callLimitS > 0 ? QString("; every call ends after %1 s").arg(farEnd.m_callLimitS) : QString();
+    n.cellular->setConsoleNumber(m_console.m_number.toStdString());
+    n.cellular->setRouteListener([this, id](const std::string& trace) {
+        log(id, QString::fromStdString(trace), Cellular::MsgReportLog::Call);
+    });
+}
 
-    if (!n.music)
-    {
-        const double delay = std::max(0.2, std::min(3.0, farEnd.m_echoDelayMs / 1000.0));
-        const double level = std::min(0, farEnd.m_echoLevelDb);
-        const bool announce = farEnd.m_echoAnnounce;
-        n.farEnd = [delay, level, announce]() {
-            return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::EchoEndpoint(delay, level, announce));
-        };
-        n.cellular->setFallbackFactory(n.farEnd);
-        log(id, QString("other numbers: echo, %1 s late, %2 dB%3%4").arg(delay, 0, 'f', 1).arg(level, 0, 'f', 0)
-            .arg(announce ? ", a tone when it answers" : "").arg(limit), Cellular::MsgReportLog::Network);
-        return;
-    }
+void CellularWorker::setDialplan(Network& n, const QList<CellularDialRule>& rules, int callLimitS)
+{
+    const int id = n.id;
+    std::vector<modemcellular::DialRule> plan;
+    std::vector<std::shared_ptr<CellularMusicInput>> inputs;
+    modemcellular::CallRouter::EndpointFactory lastFarEnd;
+    bool lastMusic = false;
 
-    modemcellular::MusicOptions options;
-    options.levelDb = std::min(0, farEnd.m_musicLevelDb);
-    options.loop = farEnd.m_musicLoop;
-    QString what = "the built-in melody";
-    if (farEnd.m_musicSource == CellularFarEnd::MusicFile)
+    n.dialplan = rules;
+    n.callLimitS = callLimitS;
+    n.cellular->setCallLimit(callLimitS);
+
+    for (const CellularDialRule& r : rules)
     {
-        QString error;
-        options.clip = CellularFarEndAudio::loadClip(farEnd.m_musicFile, error);
-        if (options.clip) {
-            what = QString("%1 (%2 s)").arg(farEnd.m_musicFile).arg(options.clip->size() / 8000.0, 0, 'f', 1);
-        } else {
-            log(id, "warning: music: " + error + "; the built-in melody plays", Cellular::MsgReportLog::Warning);
+        modemcellular::DialRule rule;
+        static const modemcellular::DialRule::Match matches[] = {modemcellular::DialRule::Match::Exact,
+            modemcellular::DialRule::Match::Prefix, modemcellular::DialRule::Match::Any, modemcellular::DialRule::Match::Console,
+            modemcellular::DialRule::Match::Phone, modemcellular::DialRule::Match::SmsCentre};
+        static const modemcellular::Cause causes[] = {modemcellular::Cause::InvalidNumber, modemcellular::Cause::Busy,
+            modemcellular::Cause::NoChannel, modemcellular::Cause::OutOfOrder};
+        rule.match = matches[std::max(0, std::min(5, r.m_match))];
+        rule.pattern = r.m_pattern.toStdString();
+        rule.minLength = r.m_minLength;
+        rule.maxLength = r.m_maxLength;
+        rule.dialStrip = r.m_dialStrip;
+        rule.dialAdd = r.m_dialAdd.toStdString();
+        rule.callerStrip = r.m_callerStrip;
+        rule.callerAdd = r.m_callerAdd.toStdString();
+        rule.callerSet = r.m_callerSet.toStdString();
+        rule.cause = causes[std::max(0, std::min(3, r.m_cause))];
+        const CellularFarEnd& farEnd = r.m_farEnd;
+
+        switch (r.m_target)
+        {
+        case CellularDialRule::TargetPhone: rule.target = modemcellular::DialRule::Target::Phone; break;
+        case CellularDialRule::TargetConsole: rule.target = modemcellular::DialRule::Target::Console; break;
+        case CellularDialRule::TargetSmsCentre: rule.target = modemcellular::DialRule::Target::SmsCentre; break;
+        case CellularDialRule::TargetEcho:
+        {
+            const double delay = std::max(0.2, std::min(3.0, farEnd.m_echoDelayMs / 1000.0));
+            const double level = std::min(0, farEnd.m_echoLevelDb);
+            const bool announce = farEnd.m_echoAnnounce;
+            rule.target = modemcellular::DialRule::Target::Endpoint;
+            rule.endpoint = [delay, level, announce]() {
+                return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::EchoEndpoint(delay, level, announce));
+            };
+            rule.name = QString("echo, %1 s, %2 dB%3").arg(delay, 0, 'f', 1).arg(level, 0, 'f', 0)
+                .arg(announce ? ", a tone when it answers" : "").toStdString();
+            lastFarEnd = rule.endpoint;
+            lastMusic = false;
+            break;
         }
+        case CellularDialRule::TargetMusic:
+        {
+            modemcellular::MusicOptions options;
+            options.levelDb = std::min(0, farEnd.m_musicLevelDb);
+            options.loop = farEnd.m_musicLoop;
+            QString what = "the built-in melody";
+            if (farEnd.m_musicSource == CellularFarEnd::MusicFile)
+            {
+                QString error;
+                options.clip = CellularFarEndAudio::loadClip(farEnd.m_musicFile, error);
+                if (options.clip) {
+                    what = QString("%1 (%2 s)").arg(farEnd.m_musicFile).arg(options.clip->size() / 8000.0, 0, 'f', 1);
+                } else {
+                    log(id, "warning: music: " + error + "; the built-in melody plays", Cellular::MsgReportLog::Warning);
+                }
+            }
+            else if (farEnd.m_musicSource == CellularFarEnd::MusicInput)
+            {
+                std::shared_ptr<CellularMusicInput> input = std::make_shared<CellularMusicInput>(farEnd.m_musicInput);
+                inputs.push_back(input);
+                options.input = [input](float* samples, int count) { input->fill(samples, count); };
+                what = QString("the audio input %1 (%2 Hz)").arg(farEnd.m_musicInput.isEmpty() ? "by default" : farEnd.m_musicInput)
+                    .arg(input->rate());
+            }
+            rule.target = modemcellular::DialRule::Target::Endpoint;
+            rule.endpoint = [options]() {
+                return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::MusicEndpoint(options));
+            };
+            rule.name = QString("music, %1, %2 dB, %3").arg(what).arg(options.levelDb, 0, 'f', 0)
+                .arg(options.loop || options.input ? "looped" : "once").toStdString();
+            lastFarEnd = rule.endpoint;
+            lastMusic = true;
+            break;
+        }
+        default:
+            rule.target = modemcellular::DialRule::Target::Refuse;
+            break;
+        }
+        plan.push_back(rule);
     }
-    else if (farEnd.m_musicSource == CellularFarEnd::MusicInput)
-    {
-        n.musicInput = std::make_unique<CellularMusicInput>(farEnd.m_musicInput);
-        CellularMusicInput *input = n.musicInput.get();
-        options.input = [input](float* samples, int count) { input->fill(samples, count); };
-        what = QString("the audio input %1 (%2 Hz)").arg(farEnd.m_musicInput.isEmpty() ? "by default" : farEnd.m_musicInput)
-            .arg(input->rate());
+
+    n.musicInputs = std::move(inputs);
+    n.farEnd = lastFarEnd;
+    n.music = lastMusic;
+
+    for (size_t i = 0; i < plan.size(); i++) {
+        log(id, QString("dialplan rule %1: %2, to %3").arg(i + 1).arg(QString::fromStdString(plan[i].matchText()))
+            .arg(QString::fromStdString(plan[i].targetText())), Cellular::MsgReportLog::Network);
     }
-    n.farEnd = [options]() {
-        return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::MusicEndpoint(options));
-    };
-    n.cellular->setFallbackFactory(n.farEnd);
-    log(id, QString("other numbers: music, %1, %2 dB, %3%4").arg(what).arg(options.levelDb, 0, 'f', 0)
-        .arg(options.loop || options.input ? "looped" : "once, then the call ends").arg(limit), Cellular::MsgReportLog::Network);
+    if (plan.empty()) {
+        log(id, "dialplan: no rules, every call is refused", Cellular::MsgReportLog::Warning);
+    }
+    if (callLimitS > 0) {
+        log(id, QString("every call ends after %1 s").arg(callLimitS), Cellular::MsgReportLog::Network);
+    }
+    n.cellular->setDialplan(std::move(plan));
 }
 
 // Listening in to one call at a time, on the console's speaker (its output device).
@@ -1153,6 +1256,7 @@ void CellularWorker::makeConsole(Network& n)
     n.cellular->setFlashListener([this, id](modemcellular::CallRef callref, const std::string& from) {
         log(id, QString("flash from %1 in call %2").arg(QString::fromStdString(from)).arg(callref), Cellular::MsgReportLog::Event);
     });
+    n.cellular->setConsoleNumber(m_console.m_number.toStdString());     // the dialplan's "console's number"
     if (m_console.m_number.isEmpty()) {
         return;
     }
@@ -1193,8 +1297,8 @@ CellularWorker::Network *CellularWorker::consoleBusy()
 }
 
 // The network of a console call: given, the one the number was heard on, the first on the air whose
-// phones have numbers like it (NMT 7 digits, AMPS 10), else the first on the air (where it reaches
-// what answers other numbers).
+// phones have numbers like it (NMT 7 digits, AMPS 10), else the first on the air (its dialplan
+// decides where the number goes).
 CellularWorker::Network *CellularWorker::consoleNetwork(int network, const QString& number)
 {
     Network *first = nullptr;
@@ -1263,10 +1367,9 @@ void CellularWorker::consoleAction(const Cellular::MsgAction& msg)
             return;
         }
         modemcellular::Cause cause = modemcellular::Cause::Normal;
-        // a phone's number (registered or not) is paged on the network, as a phone's call to it is
+        // the network's dialplan decides where the number goes, as for a phone's call
         const std::string dialled = msg.getNumber().toStdString();
-        modemcellular::MobileLeg *leg = n->ampsBridge ? n->ampsBridge->legOf(dialled) : n->bridge->legOf(dialled);
-        if (!n->console->dial(dialled, leg, &cause)) {
+        if (!n->console->dial(dialled, nullptr, &cause)) {
             log(n->id, what + QString(": refused (%1)").arg(modemcellular::TestCaller::causeName(cause)));
         }
         m_consoleKeys.clear();
@@ -1855,9 +1958,9 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
         n.ampsConfig.roundTrip = m_lead / modemamps::AmpsBaseStation::kAudioRate + 0.1;
         n.ampsStation = std::make_unique<modemamps::AmpsBaseStation>(n.ampsConfig);
         n.cellular = std::make_unique<modemcellular::CellularSystem>(n.ampsStation->clock(), modemcellular::ToneSet::American);
-        n.music = add.m_fallback == CellularNetworkSettings::FallbackMusic;
         const int ampsId = n.id;
-        setFarEnd(n, add.m_farEnd);
+        setRouting(n);
+        setDialplan(n, add.m_dialplan, add.m_callLimitS);
         n.cellular->setSubscriberListener([this, ampsId](const std::string& number, bool registered) {
             log(ampsId, QString("%1 %2").arg(QString::fromStdString(number)).arg(registered ? "registered" : "gone"), Cellular::MsgReportLog::Phone);
         });
@@ -1891,9 +1994,9 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
     }
     n.station = std::make_unique<modemnmt::NmtBaseStation>(n.config);
     n.cellular = std::make_unique<modemcellular::CellularSystem>(n.station->clock(), modemcellular::ToneSet::Denmark);
-    n.music = add.m_fallback == CellularNetworkSettings::FallbackMusic;
     const int id = n.id;
-    setFarEnd(n, add.m_farEnd);
+    setRouting(n);
+    setDialplan(n, add.m_dialplan, add.m_callLimitS);
     n.cellular->setSubscriberListener([this, id](const std::string& number, bool registered) {
         log(id, QString("%1 %2").arg(QString::fromStdString(number)).arg(registered ? "registered" : "gone"), Cellular::MsgReportLog::Phone);
     });
@@ -2377,8 +2480,8 @@ void CellularWorker::processBatch(Radio& radio)
     }
     for (const std::unique_ptr<Network>& n : m_networks)
     {
-        if (n->musicInput) {
-            n->musicInput->drain();
+        for (const std::shared_ptr<CellularMusicInput>& input : n->musicInputs) {
+            input->drain();
         }
     }
 }

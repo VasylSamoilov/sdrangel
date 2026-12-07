@@ -115,18 +115,6 @@ private:
     QCheckBox *m_clock;
     QLineEdit *m_smsc;
     QComboBox *m_smsCodepage;               // "vendor/model/codepage" of protocol nmt in the data
-    QComboBox *m_fallback;
-    QWidget *m_echoBox;
-    QDoubleSpinBox *m_echoDelay;
-    QSpinBox *m_echoLevel;
-    QCheckBox *m_echoAnnounce;
-    QWidget *m_musicBox;
-    QComboBox *m_musicSource;
-    QLineEdit *m_musicFile;
-    QComboBox *m_musicInput;                // item data: the device name, empty for the default
-    QSpinBox *m_musicLevel;
-    QComboBox *m_musicLoop;
-    QSpinBox *m_callLimit;
     QComboBox *m_rxDeviceSet;               // item data: the index of the device set
     QComboBox *m_txDeviceSet;
 };
@@ -167,7 +155,12 @@ private:
     QWidget *buildPhones();
     QWidget *buildTest();
     QWidget *buildLog();
+    QWidget *buildNumbers();
     QWidget *buildNetworks();
+    // Numbers: the dialplan of the network picked there
+    CellularNetworkSettings *numbersNetwork();
+    void showNumbers();
+    void editRule(int row, bool add);   // add: a new rule after row (at the end if none)
     QWidget *buildCarriers();
     void displaySettings();
     void applySettings();
@@ -297,6 +290,10 @@ private:
     ButtonSwitch *m_logEnable;
     QToolButton *m_logFilename;
     std::deque<LogLine> m_logLines;
+    // Numbers
+    QComboBox *m_numbersNetwork;            // item data: the network id
+    QSpinBox *m_callLimit;
+    QTableWidget *m_rules;
     // Networks
     QTableWidget *m_networks;
     // Carriers

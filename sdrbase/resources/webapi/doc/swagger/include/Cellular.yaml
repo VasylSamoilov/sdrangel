@@ -155,42 +155,81 @@ CellularNetworkSettings:
     smscNumber:
       type: string
       description: "The number the phones send short messages to; empty for none."
-    fallback:
-      type: integer
-      description: "What answers a call to a number that is not registered (0 echo, 1 music)."
-    echoDelay:
-      type: integer
-      description: "Delay of the echo in ms (200..3000)."
-    echoLevel:
-      type: integer
-      description: "Level of the echo in dB (-30..0)."
-    echoAnnounce:
-      type: integer
-      description: "A short tone when the echo answers (1) or not (0)."
-    musicSource:
-      type: integer
-      description: "Source of the music (0 built-in melody, 1 WAV file, 2 audio input)."
-    musicFile:
-      type: string
-      description: "The WAV file played as music."
-    musicInput:
-      type: string
-      description: "The audio input device played as music, by name; empty for the default."
-    musicLevel:
-      type: integer
-      description: "Level of the music in dB (-30..0)."
-    musicLoop:
-      type: integer
-      description: "Play the music in a loop (1) or once, then end the call (0)."
+    dialplan:
+      description: "The rules of the network's dialplan, in order: the first that matches a dialled number takes the call; a number no rule takes is refused as unknown. Given, it replaces all rules. Changing them does not restart the network."
+      type: array
+      items:
+        $ref: "/doc/swagger/include/Cellular.yaml#/CellularDialRule"
     callLimit:
       type: integer
-      description: "The longest call to echo or music in seconds (0..3600), 0 for no limit."
+      description: "The longest call of the network in seconds (0..3600), 0 for no limit."
     rxDeviceSetIndex:
       type: integer
       description: "Index of the device set with the Cellular Rx channel of the network."
     txDeviceSetIndex:
       type: integer
       description: "Index of the device set with the Cellular Tx channel of the network."
+
+CellularDialRule:
+  description: "One rule of a network's dialplan: which dialled numbers it takes, how it rewrites the dialled and the calling number, where the call goes."
+  properties:
+    match:
+      type: integer
+      description: "0 exact (the number is pattern), 1 prefix (it starts with pattern), 2 any, 3 the console's number, 4 a phone of the network (registered, or of its form: paged), 5 NMT: the caller's SMS centre (its own, else the network's)."
+    pattern:
+      type: string
+      description: "The number (exact) or its first digits (prefix)."
+    minLength:
+      type: integer
+      description: "The fewest digits of the dialled number, 0 for no limit."
+    maxLength:
+      type: integer
+      description: "The most digits of the dialled number, 0 for no limit."
+    dialStrip:
+      type: integer
+      description: "The dialled number loses so many first digits, then dialAdd is put in front."
+    dialAdd:
+      type: string
+      description: "Digits put in front of the dialled number."
+    callerStrip:
+      type: integer
+      description: "The calling number the called phone is given loses so many first digits, then callerAdd is put in front."
+    callerAdd:
+      type: string
+      description: "Digits put in front of the calling number."
+    callerSet:
+      type: string
+      description: "Not empty: the calling number the called phone is given, in place of the caller's."
+    target:
+      type: integer
+      description: "0 the phone of the number on this network (paged if not registered), 1 the console, 2 NMT: the SMS centre, 3 echo, 4 music, 5 refused."
+    cause:
+      type: integer
+      description: "Refused: the tone of 0 unknown number, 1 busy, 2 congestion, 3 out of order."
+    echoDelay:
+      type: integer
+      description: "Echo: its delay in ms (200..3000)."
+    echoLevel:
+      type: integer
+      description: "Echo: its level in dB (-30..0)."
+    echoAnnounce:
+      type: integer
+      description: "Echo: a short tone when it answers (1) or not (0)."
+    musicSource:
+      type: integer
+      description: "Music: 0 built-in melody, 1 WAV file, 2 audio input."
+    musicFile:
+      type: string
+      description: "Music: the WAV file."
+    musicInput:
+      type: string
+      description: "Music: the audio input device by name; empty for the default."
+    musicLevel:
+      type: integer
+      description: "Music: its level in dB (-30..0)."
+    musicLoop:
+      type: integer
+      description: "Music: in a loop (1) or once, then the call ends (0)."
 
 CellularReport:
   description: "Cellular base station controller report"

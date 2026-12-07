@@ -74,6 +74,7 @@
 #include "cellularbook.h"
 #include "cellularchannelgrid.h"
 #include "cellularcolumns.h"
+#include "cellulardialplan.h"
 #include "cellulargui.h"
 #include "cellularsmstext.h"
 #include "cellularmobiles.h"
@@ -96,6 +97,7 @@ enum Tab
 {
     TabMobiles,
     TabConsole,
+    TabNumbers,
     TabTest,
     TabLog,
     TabNetworks,
@@ -405,88 +407,6 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
         "refuses the message. Received messages are shown with the set their DCS names");
     form->addRow("SMS codepage", m_smsCodepage);
     m_nmtRows.append({m_smsc, m_smsCodepage});
-    m_fallback = new QComboBox(page);
-    m_fallback->addItems({"Echo", "Music"});
-    m_fallback->setToolTip("What answers a call to a number that is no phone (a phone number is paged)");
-    form->addRow("Other numbers", m_fallback);
-    // the echo
-    m_echoBox = new QWidget(page);
-    QFormLayout *echo = new QFormLayout(m_echoBox);
-    echo->setContentsMargins(12, 0, 0, 0);
-    m_echoDelay = new QDoubleSpinBox(m_echoBox);
-    m_echoDelay->setRange(0.2, 3.0);
-    m_echoDelay->setSingleStep(0.1);
-    m_echoDelay->setDecimals(1);
-    m_echoDelay->setSuffix(" s");
-    m_echoDelay->setToolTip("How late the caller hears itself: short to hear the radio path, long to hear oneself clearly");
-    echo->addRow("Delay", m_echoDelay);
-    m_echoLevel = new QSpinBox(m_echoBox);
-    m_echoLevel->setRange(-30, 0);
-    m_echoLevel->setSuffix(" dB");
-    m_echoLevel->setToolTip("The level of the echo, never louder than the caller spoke");
-    echo->addRow("Level", m_echoLevel);
-    m_echoAnnounce = new QCheckBox("A tone when it answers", m_echoBox);
-    m_echoAnnounce->setToolTip("1 kHz for 200 ms when the echo answers, so the caller knows");
-    echo->addRow(m_echoAnnounce);
-    form->addRow(m_echoBox);
-    // the music
-    m_musicBox = new QWidget(page);
-    QFormLayout *music = new QFormLayout(m_musicBox);
-    music->setContentsMargins(12, 0, 0, 0);
-    m_musicSource = new QComboBox(m_musicBox);
-    m_musicSource->addItems({"Built-in melody", "Sound file (WAV)", "Audio input"});
-    music->addRow("Source", m_musicSource);
-    QWidget *fileRow = new QWidget(m_musicBox);
-    QHBoxLayout *fileLayout = new QHBoxLayout(fileRow);
-    fileLayout->setContentsMargins(0, 0, 0, 0);
-    m_musicFile = new QLineEdit(fileRow);
-    m_musicFile->setToolTip("A 16 bit PCM WAV file, any rate, mono or stereo");
-    QToolButton *browse = new QToolButton(fileRow);
-    browse->setText("...");
-    browse->setToolTip("Pick the sound file");
-    fileLayout->addWidget(m_musicFile, 1);
-    fileLayout->addWidget(browse);
-    music->addRow("File", fileRow);
-    m_musicInput = new QComboBox(m_musicBox);
-    m_musicInput->addItem("Default", QString());
-    for (const AudioDeviceInfo& d : AudioDeviceInfo::availableInputDevices()) {
-        m_musicInput->addItem(d.deviceName(), d.deviceName());
-    }
-    m_musicInput->setToolTip("The SDRangel audio input that plays to the caller");
-    music->addRow("Input", m_musicInput);
-    m_musicLevel = new QSpinBox(m_musicBox);
-    m_musicLevel->setRange(-30, 0);
-    m_musicLevel->setSuffix(" dB");
-    m_musicLevel->setToolTip("The level of the music, never louder than the source (full scale at the speech reference)");
-    music->addRow("Level", m_musicLevel);
-    m_musicLoop = new QComboBox(m_musicBox);
-    m_musicLoop->addItems({"Looped", "Once, then hang up"});
-    music->addRow("Play", m_musicLoop);
-    form->addRow(m_musicBox);
-    m_callLimit = new QSpinBox(page);
-    m_callLimit->setRange(0, 3600);
-    m_callLimit->setSuffix(" s");
-    m_callLimit->setSpecialValueText("no limit");
-    m_callLimit->setToolTip("The longest call of this network (between phones, to the echo or the music) after the "
-        "answer; it is ended then on both sides, so no call stays on. Off by default");
-    form->addRow("Longest call", m_callLimit);
-    auto farEndShown = [this, fileRow]() {
-        const bool isMusic = m_fallback->currentIndex() == 1;
-        m_echoBox->setVisible(!isMusic);
-        m_musicBox->setVisible(isMusic);
-        const int source = m_musicSource->currentIndex();
-        fileRow->setEnabled(source == CellularFarEnd::MusicFile);
-        m_musicInput->setEnabled(source == CellularFarEnd::MusicInput);
-        m_musicLoop->setEnabled(source != CellularFarEnd::MusicInput);     // a live input plays on
-    };
-    connect(m_fallback, QOverload<int>::of(&QComboBox::currentIndexChanged), this, farEndShown);
-    connect(m_musicSource, QOverload<int>::of(&QComboBox::currentIndexChanged), this, farEndShown);
-    connect(browse, &QToolButton::clicked, this, [this]() {
-        const QString path = QFileDialog::getOpenFileName(this, "Music for the calls", m_musicFile->text(), "WAV files (*.wav)");
-        if (!path.isEmpty()) {
-            m_musicFile->setText(path);
-        }
-    });
     m_rxDeviceSet = new QComboBox(page);
     m_rxDeviceSet->setToolTip("The receiving device set with the Cellular Rx channel that receives the phones; networks may share it");
     m_centreRx = new QPushButton("Centre", page);
@@ -526,19 +446,6 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
         const QString key = CellularSmsText::keyText(CellularSmsText::codepage(CellularSmsText::keyOf(settings.m_smsCodepage)).key());
         m_smsCodepage->setCurrentIndex(std::max(0, m_smsCodepage->findData(key)));
     }
-    const CellularFarEnd& fe = settings.m_farEnd;
-    m_echoDelay->setValue(fe.m_echoDelayMs / 1000.0);
-    m_echoLevel->setValue(fe.m_echoLevelDb);
-    m_echoAnnounce->setChecked(fe.m_echoAnnounce);
-    m_musicSource->setCurrentIndex(std::max(0, std::min(2, fe.m_musicSource)));
-    m_musicFile->setText(fe.m_musicFile);
-    m_musicInput->setCurrentIndex(std::max(0, m_musicInput->findData(fe.m_musicInput)));
-    m_musicLevel->setValue(fe.m_musicLevelDb);
-    m_musicLoop->setCurrentIndex(fe.m_musicLoop ? 0 : 1);
-    m_callLimit->setValue(fe.m_callLimitS);
-    // setting the index shows the rows of the far end (echo or music)
-    m_fallback->setCurrentIndex(-1);
-    m_fallback->setCurrentIndex(settings.m_fallback == CellularNetworkSettings::FallbackMusic ? 1 : 0);
     fillDeviceSets(m_rxDeviceSet, false, settings.m_rxDeviceSetIndex);
     fillDeviceSets(m_txDeviceSet, true, settings.m_txDeviceSetIndex);
     showSystem();
@@ -1038,17 +945,12 @@ void CellularNetworkDialog::read(CellularNetworkSettings& s) const
     s.m_sendClock = m_clock->isChecked();
     s.m_smscNumber = m_smsc->text();
     s.m_smsCodepage = m_smsCodepage->currentIndex() > 0 ? m_smsCodepage->currentData().toString() : QString();
-    s.m_fallback = m_fallback->currentIndex() == 1 ? CellularNetworkSettings::FallbackMusic : CellularNetworkSettings::FallbackEcho;
-    CellularFarEnd& fe = s.m_farEnd;
-    fe.m_echoDelayMs = static_cast<int>(std::lround(m_echoDelay->value() * 1000.0));
-    fe.m_echoLevelDb = m_echoLevel->value();
-    fe.m_echoAnnounce = m_echoAnnounce->isChecked();
-    fe.m_musicSource = m_musicSource->currentIndex();
-    fe.m_musicFile = m_musicFile->text();
-    fe.m_musicInput = m_musicInput->currentData().toString();
-    fe.m_musicLevelDb = m_musicLevel->value();
-    fe.m_musicLoop = m_musicLoop->currentIndex() == 0;
-    fe.m_callLimitS = m_callLimit->value();
+    // a network that changes between NMT and the AMPS family keeps its rules, unless they are the
+    // defaults of the other system (then it gets its own: AMPS has no SMS centre)
+    const bool nmt = !s.isAmpsFamily();
+    if (s.m_dialplan == CellularDialRule::defaults(!nmt)) {
+        s.m_dialplan = CellularDialRule::defaults(nmt);
+    }
     s.m_rxDeviceSetIndex = m_rxDeviceSet->currentData().toInt();
     s.m_txDeviceSetIndex = m_txDeviceSet->currentData().toInt();
 }
@@ -1155,6 +1057,7 @@ void CellularGUI::buildUI()
     // in the order of Tab
     m_tabs->insertTab(TabMobiles, buildPhones(), "Mobiles");
     m_tabs->insertTab(TabConsole, buildConsole(), "Console");
+    m_tabs->insertTab(TabNumbers, buildNumbers(), "Numbers");
     m_tabs->insertTab(TabTest, buildTest(), "Test");
     m_tabs->insertTab(TabLog, buildLog(), "Log");
     m_tabs->insertTab(TabNetworks, buildNetworks(), "Networks");
@@ -1815,7 +1718,7 @@ QWidget *CellularGUI::buildConsole()
     m_consoleNumber = new QLineEdit(page);
     m_consoleNumber->setPlaceholderText("number");
     m_consoleNumber->setToolTip("The number to call: a phone (NMT: country digit and six digits, AMPS: ten digits) "
-        "or any other number (echo or music of its network). In a call the pad sends touch tones");
+        "or any other number (where the dialplan of its network sends it). In a call the pad sends touch tones");
     QFont big = m_consoleNumber->font();
     big.setPointSizeF(big.pointSizeF() * 1.5);
     m_consoleNumber->setFont(big);
@@ -2553,6 +2456,227 @@ void CellularGUI::fillNetworkCombos()
     m_logNetwork->blockSignals(false);
     showTestSystem();           // a network's system may have changed
     showTestPhone();
+
+    const int numbers = m_numbersNetwork->currentData().toInt();
+    m_numbersNetwork->blockSignals(true);
+    m_numbersNetwork->clear();
+    for (const CellularNetworkSettings& n : m_settings.m_networks) {
+        m_numbersNetwork->addItem(QString("%1 (%2)").arg(n.m_name).arg(CellularNetworkSettings::systemName(n.m_system)), n.m_id);
+    }
+    const int numbersAt = m_numbersNetwork->findData(numbers);
+    m_numbersNetwork->setCurrentIndex(numbersAt >= 0 ? numbersAt : 0);
+    m_numbersNetwork->blockSignals(false);
+    showNumbers();
+}
+
+// ---- Numbers: the dialplan of each network ----
+
+CellularNetworkSettings *CellularGUI::numbersNetwork()
+{
+    const int id = m_numbersNetwork->currentData().toInt();
+
+    for (CellularNetworkSettings& n : m_settings.m_networks)
+    {
+        if (n.m_id == id) {
+            return &n;
+        }
+    }
+    return nullptr;
+}
+
+QWidget *CellularGUI::buildNumbers()
+{
+    QWidget *page = new QWidget(m_tabs);
+    QVBoxLayout *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    m_numbersNetwork = new QComboBox(page);
+    m_numbersNetwork->setToolTip("The network whose dialplan is shown: each network has its own; calls from its phones "
+        "and from the console on it go through it");
+    QPushButton *copyFrom = new QPushButton("Copy from...", page);
+    copyFrom->setToolTip("Take the rules of another network in place of these");
+    m_callLimit = new QSpinBox(page);
+    m_callLimit->setRange(0, 3600);
+    m_callLimit->setSuffix(" s");
+    m_callLimit->setSpecialValueText("no limit");
+    m_callLimit->setToolTip("The longest call of this network (between phones, to the echo or the music) after the "
+        "answer; it is ended then on both sides, so no call stays on. Off by default");
+    layout->addWidget(flowRow(page, {new QLabel("Dialplan of", page), m_numbersNetwork, copyFrom,
+        new QLabel("Longest call", page), m_callLimit}));
+
+    m_rules = makeTable(page, {"#", "Match", "Length", "Dialled becomes", "Caller becomes", "Goes to"});
+    m_rules->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_rules->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_rules->setToolTip("The rules in order: the first that matches a dialled number takes the call; a number no rule "
+        "takes is refused as unknown. Double click: edit. Changes apply at once, without restarting the network");
+    layout->addWidget(m_rules);
+    QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a rule after the selected one (at the end without a selection)");
+    QToolButton *edit = iconButton(nullptr, ":/edit.png", "Edit the selected rule");
+    QToolButton *up = new QToolButton(page);
+    up->setArrowType(Qt::UpArrow);
+    up->setToolTip("Move the selected rule up: it is tried earlier");
+    QToolButton *down = new QToolButton(page);
+    down->setArrowType(Qt::DownArrow);
+    down->setToolTip("Move the selected rule down: it is tried later");
+    QToolButton *remove = iconButton(nullptr, ":/bin.png", "Remove the selected rule");
+    layout->addWidget(flowRow(page, {add, edit, up, down, remove,
+        new QLabel("first match wins; no match: refused, number unknown", page)}));
+
+    const auto selected = [this]() {
+        const QList<QTableWidgetSelectionRange> ranges = m_rules->selectedRanges();
+        return ranges.isEmpty() ? -1 : ranges.first().topRow();
+    };
+    const auto changed = [this](int select) {
+        applySettings();
+        showNumbers();
+        if (select >= 0 && select < m_rules->rowCount()) {
+            m_rules->selectRow(select);
+        }
+    };
+    connect(m_numbersNetwork, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { showNumbers(); });
+    connect(m_callLimit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int value) {
+        CellularNetworkSettings *n = numbersNetwork();
+        if (m_doApplySettings && n && n->m_callLimitS != value)
+        {
+            n->m_callLimitS = value;
+            applySettings();
+        }
+    });
+    connect(m_rules, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { editRule(row, false); });
+    connect(edit, &QToolButton::clicked, this, [this, selected]() {
+        if (selected() >= 0) {
+            editRule(selected(), false);
+        }
+    });
+    connect(add, &QToolButton::clicked, this, [this, selected]() { editRule(selected(), true); });
+    connect(up, &QToolButton::clicked, this, [this, selected, changed]() {
+        CellularNetworkSettings *n = numbersNetwork();
+        const int row = selected();
+        if (n && row > 0 && row < n->m_dialplan.size())
+        {
+            n->m_dialplan.swapItemsAt(row, row - 1);
+            changed(row - 1);
+        }
+    });
+    connect(down, &QToolButton::clicked, this, [this, selected, changed]() {
+        CellularNetworkSettings *n = numbersNetwork();
+        const int row = selected();
+        if (n && row >= 0 && row + 1 < n->m_dialplan.size())
+        {
+            n->m_dialplan.swapItemsAt(row, row + 1);
+            changed(row + 1);
+        }
+    });
+    connect(remove, &QToolButton::clicked, this, [this, selected, changed]() {
+        CellularNetworkSettings *n = numbersNetwork();
+        const int row = selected();
+        if (n && row >= 0 && row < n->m_dialplan.size())
+        {
+            n->m_dialplan.removeAt(row);
+            changed(std::min(row, static_cast<int>(n->m_dialplan.size()) - 1));
+        }
+    });
+    connect(copyFrom, &QPushButton::clicked, this, [this, copyFrom, changed]() {
+        CellularNetworkSettings *n = numbersNetwork();
+        if (!n) {
+            return;
+        }
+        QMenu menu(this);
+        for (const CellularNetworkSettings& other : m_settings.m_networks)
+        {
+            if (other.m_id == n->m_id) {
+                continue;
+            }
+            QAction *action = menu.addAction(QString("%1 (%2, %3 rules)").arg(other.m_name)
+                .arg(CellularNetworkSettings::systemName(other.m_system)).arg(other.m_dialplan.size()));
+            const int id = other.m_id;
+            connect(action, &QAction::triggered, this, [this, id, changed]() {
+                CellularNetworkSettings *target = numbersNetwork();
+                const CellularNetworkSettings *source = m_settings.network(id);
+                if (target && source)
+                {
+                    target->m_dialplan = source->m_dialplan;
+                    changed(-1);
+                }
+            });
+        }
+        QAction *defaults = menu.addAction("The defaults of a new network");
+        connect(defaults, &QAction::triggered, this, [this, changed]() {
+            if (CellularNetworkSettings *target = numbersNetwork())
+            {
+                target->m_dialplan = CellularDialRule::defaults(!target->isAmpsFamily());
+                changed(-1);
+            }
+        });
+        menu.exec(copyFrom->mapToGlobal(QPoint(0, copyFrom->height())));
+    });
+    return page;
+}
+
+void CellularGUI::showNumbers()
+{
+    const CellularNetworkSettings *n = numbersNetwork();
+    const bool apply = m_doApplySettings;
+    m_doApplySettings = false;
+    m_callLimit->setEnabled(n != nullptr);
+    m_callLimit->setValue(n ? n->m_callLimitS : 0);
+    m_doApplySettings = apply;
+
+    const int rows = n ? n->m_dialplan.size() : 0;
+    m_rules->setRowCount(rows);
+    for (int row = 0; row < rows; row++)
+    {
+        const CellularDialRule& r = n->m_dialplan[row];
+        const bool nmtOnly = n->isAmpsFamily() && (r.m_match == CellularDialRule::MatchSmsCentre
+            || r.m_target == CellularDialRule::TargetSmsCentre);
+        setCell(m_rules, row, 0, QString::number(row + 1));
+        setCell(m_rules, row, 1, CellularDialplanText::match(r));
+        setCell(m_rules, row, 2, CellularDialplanText::length(r));
+        setCell(m_rules, row, 3, CellularDialplanText::dialled(r));
+        setCell(m_rules, row, 4, CellularDialplanText::caller(r));
+        setCell(m_rules, row, 5, CellularDialplanText::target(r) + (nmtOnly ? " (NMT only: never taken here)" : ""));
+    }
+    m_rules->resizeColumnsToContents();
+}
+
+void CellularGUI::editRule(int row, bool add)
+{
+    CellularNetworkSettings *n = numbersNetwork();
+
+    if (!n) {
+        return;
+    }
+
+    const bool valid = row >= 0 && row < n->m_dialplan.size();
+    CellularDialRule rule;
+    if (add) {
+        rule = CellularDialRule::make(CellularDialRule::MatchPrefix, CellularDialRule::TargetEcho);
+    } else if (valid) {
+        rule = n->m_dialplan[row];
+    } else {
+        return;
+    }
+    const int at = add ? (valid ? row + 1 : n->m_dialplan.size()) : row;
+    CellularRuleDialog dialog(rule, n->isAmpsFamily(), QString("%1: rule %2%3").arg(n->m_name).arg(at + 1)
+        .arg(add ? " (new)" : ""), this);
+    new DialogPositioner(&dialog, true);
+
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    // the network may be gone while the dialog was open
+    n = numbersNetwork();
+    if (!n) {
+        return;
+    }
+    if (add) {
+        n->m_dialplan.insert(std::min(at, static_cast<int>(n->m_dialplan.size())), dialog.rule());
+    } else if (row < n->m_dialplan.size()) {
+        n->m_dialplan[row] = dialog.rule();
+    }
+    applySettings();
+    showNumbers();
+    m_rules->selectRow(std::min(at, m_rules->rowCount() - 1));
 }
 
 // The networks table is updated in place: rows stay, the selection stays.

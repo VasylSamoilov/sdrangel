@@ -27,7 +27,7 @@
 
 class Serializable;
 
-// What answers the calls of a network to numbers that are no phone: echo or music, and how.
+// The echo or music of a dialplan rule, and how it plays.
 struct CellularFarEnd
 {
     enum MusicSource
@@ -45,20 +45,68 @@ struct CellularFarEnd
     QString m_musicInput;       // the audio input device by name, empty: the default
     int m_musicLevelDb = 0;     // at most 0
     bool m_musicLoop = true;    // false: plays once, then the call ends
-    int m_callLimitS = 0;       // the longest call of the network in seconds (any call), 0: no limit
 
     bool operator==(const CellularFarEnd& o) const;
     bool operator!=(const CellularFarEnd& o) const { return !(*this == o); }
 };
 
+// One rule of a network's dialplan (modemcellular::DialRule): which dialled numbers it takes,
+// the rewrite of the dialled and the calling number, where the call goes.
+struct CellularDialRule
+{
+    enum Match
+    {
+        MatchExact = 0,
+        MatchPrefix = 1,
+        MatchAny = 2,
+        MatchConsole = 3,       // the console's number
+        MatchPhone = 4,         // a phone of the network (registered or of its form)
+        MatchSmsCentre = 5      // NMT: the caller's SMS centre, its own or the network's
+    };
+    enum Target
+    {
+        TargetPhone = 0,
+        TargetConsole = 1,
+        TargetSmsCentre = 2,    // NMT
+        TargetEcho = 3,
+        TargetMusic = 4,
+        TargetRefuse = 5
+    };
+    enum Cause
+    {
+        CauseUnknown = 0,       // unknown number
+        CauseBusy = 1,
+        CauseCongestion = 2,
+        CauseOutOfOrder = 3
+    };
+
+    int m_match = MatchAny;
+    QString m_pattern;          // MatchExact, MatchPrefix
+    int m_minLength = 0;        // digits of the dialled number, 0: no limit
+    int m_maxLength = 0;
+    int m_dialStrip = 0;        // the dialled number: strip so many first digits, then add in front
+    QString m_dialAdd;
+    int m_callerStrip = 0;      // the calling number the same way, or set in its place
+    QString m_callerAdd;
+    QString m_callerSet;
+    int m_target = TargetEcho;
+    int m_cause = CauseUnknown; // TargetRefuse
+    CellularFarEnd m_farEnd;    // TargetEcho, TargetMusic
+
+    QByteArray serialize() const;
+    bool deserialize(const QByteArray& data);
+    bool operator==(const CellularDialRule& o) const;
+    bool operator!=(const CellularDialRule& o) const { return !(*this == o); }
+
+    // the rules of a new network: what the exchange did before the dialplans (NMT: the SMS centre
+    // first; the console's number, a phone, any other number to echo)
+    static QList<CellularDialRule> defaults(bool nmt);
+    static CellularDialRule make(int match, int target);
+};
+
 // One network (one base station, NMT or of the AMPS family: AMPS, TACS, JTACS) and the radios it runs on.
 struct CellularNetworkSettings
 {
-    enum Fallback
-    {
-        FallbackEcho = 0,       // calls to numbers that are not registered: echo
-        FallbackMusic = 1       // or music
-    };
     enum System
     {
         SystemNmt450 = 0,
@@ -88,8 +136,8 @@ struct CellularNetworkSettings
     bool m_sendClock;
     QString m_smscNumber;
     QString m_smsCodepage;      // "vendor/model/codepage" of protocol nmt (CellularSmsText), empty: GSM default
-    int m_fallback;
-    CellularFarEnd m_farEnd;
+    QList<CellularDialRule> m_dialplan;     // in order, the first that matches takes the call
+    int m_callLimitS;           // the longest call of the network in seconds (any call), 0: no limit
 
     // the device sets that carry the Cellular Rx and the Cellular Tx channel of this network
     int m_rxDeviceSetIndex;

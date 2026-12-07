@@ -31,6 +31,7 @@ namespace
 // the carrier ids are id * 10000 + channel and are int
 const int kMaxNetworkId = 200000;
 const int kMaxNetworks = 64;
+const int kMaxRules = 200;      // of one dialplan
 
 // The fields of a network, at the keys from first on (the controller of version 1 kept its one
 // network at keys 1..13).
@@ -46,7 +47,6 @@ void writeNetwork(SimpleSerializer& s, const CellularNetworkSettings& n, quint32
     s.writeBool(first + 7, n.m_sendCallerId);
     s.writeBool(first + 8, n.m_sendClock);
     s.writeString(first + 9, n.m_smscNumber);
-    s.writeS32(first + 10, n.m_fallback);
     s.writeS32(first + 11, n.m_rxDeviceSetIndex);
     s.writeS32(first + 12, n.m_txDeviceSetIndex);
 }
@@ -63,7 +63,6 @@ void readNetwork(SimpleDeserializer& d, CellularNetworkSettings& n, quint32 firs
     d.readBool(first + 7, &n.m_sendCallerId, false);
     d.readBool(first + 8, &n.m_sendClock, false);
     d.readString(first + 9, &n.m_smscNumber, "");
-    d.readS32(first + 10, &n.m_fallback, CellularNetworkSettings::FallbackEcho);
     d.readS32(first + 11, &n.m_rxDeviceSetIndex, 0);
     d.readS32(first + 12, &n.m_txDeviceSetIndex, 1);
 }
@@ -98,8 +97,8 @@ void CellularNetworkSettings::resetToDefaults()
     m_sid = 0;
     m_dcc = 0;
     m_scc = 0;
-    m_fallback = FallbackEcho;
-    m_farEnd = CellularFarEnd();
+    m_dialplan = CellularDialRule::defaults(true);
+    m_callLimitS = 0;
     m_rxDeviceSetIndex = 0;
     m_txDeviceSetIndex = 1;
 }
@@ -108,7 +107,98 @@ bool CellularFarEnd::operator==(const CellularFarEnd& o) const
 {
     return m_echoDelayMs == o.m_echoDelayMs && m_echoLevelDb == o.m_echoLevelDb && m_echoAnnounce == o.m_echoAnnounce
         && m_musicSource == o.m_musicSource && m_musicFile == o.m_musicFile && m_musicInput == o.m_musicInput
-        && m_musicLevelDb == o.m_musicLevelDb && m_musicLoop == o.m_musicLoop && m_callLimitS == o.m_callLimitS;
+        && m_musicLevelDb == o.m_musicLevelDb && m_musicLoop == o.m_musicLoop;
+}
+
+// ---- a rule of a dialplan ----
+
+CellularDialRule CellularDialRule::make(int match, int target)
+{
+    CellularDialRule r;
+    r.m_match = match;
+    r.m_target = target;
+    return r;
+}
+
+QList<CellularDialRule> CellularDialRule::defaults(bool nmt)
+{
+    QList<CellularDialRule> rules;
+
+    if (nmt) {
+        rules.append(make(MatchSmsCentre, TargetSmsCentre));
+    }
+    rules.append(make(MatchConsole, TargetConsole));
+    rules.append(make(MatchPhone, TargetPhone));
+    rules.append(make(MatchAny, TargetEcho));
+    return rules;
+}
+
+QByteArray CellularDialRule::serialize() const
+{
+    SimpleSerializer s(1);
+
+    s.writeS32(1, m_match);
+    s.writeString(2, m_pattern);
+    s.writeS32(3, m_minLength);
+    s.writeS32(4, m_maxLength);
+    s.writeS32(5, m_dialStrip);
+    s.writeString(6, m_dialAdd);
+    s.writeS32(7, m_callerStrip);
+    s.writeString(8, m_callerAdd);
+    s.writeString(9, m_callerSet);
+    s.writeS32(10, m_target);
+    s.writeS32(11, m_cause);
+    s.writeS32(20, m_farEnd.m_echoDelayMs);
+    s.writeS32(21, m_farEnd.m_echoLevelDb);
+    s.writeBool(22, m_farEnd.m_echoAnnounce);
+    s.writeS32(23, m_farEnd.m_musicSource);
+    s.writeString(24, m_farEnd.m_musicFile);
+    s.writeString(25, m_farEnd.m_musicInput);
+    s.writeS32(26, m_farEnd.m_musicLevelDb);
+    s.writeBool(27, m_farEnd.m_musicLoop);
+    return s.final();
+}
+
+bool CellularDialRule::deserialize(const QByteArray& data)
+{
+    SimpleDeserializer d(data);
+
+    if (!d.isValid() || d.getVersion() != 1) {
+        return false;
+    }
+
+    const CellularFarEnd defaults;
+    d.readS32(1, &m_match, MatchAny);
+    d.readString(2, &m_pattern, "");
+    d.readS32(3, &m_minLength, 0);
+    d.readS32(4, &m_maxLength, 0);
+    d.readS32(5, &m_dialStrip, 0);
+    d.readString(6, &m_dialAdd, "");
+    d.readS32(7, &m_callerStrip, 0);
+    d.readString(8, &m_callerAdd, "");
+    d.readString(9, &m_callerSet, "");
+    d.readS32(10, &m_target, TargetEcho);
+    d.readS32(11, &m_cause, CauseUnknown);
+    d.readS32(20, &m_farEnd.m_echoDelayMs, defaults.m_echoDelayMs);
+    d.readS32(21, &m_farEnd.m_echoLevelDb, defaults.m_echoLevelDb);
+    d.readBool(22, &m_farEnd.m_echoAnnounce, defaults.m_echoAnnounce);
+    d.readS32(23, &m_farEnd.m_musicSource, defaults.m_musicSource);
+    d.readString(24, &m_farEnd.m_musicFile, "");
+    d.readString(25, &m_farEnd.m_musicInput, "");
+    d.readS32(26, &m_farEnd.m_musicLevelDb, defaults.m_musicLevelDb);
+    d.readBool(27, &m_farEnd.m_musicLoop, defaults.m_musicLoop);
+    m_match = std::max(0, std::min(static_cast<int>(MatchSmsCentre), m_match));
+    m_target = std::max(0, std::min(static_cast<int>(TargetRefuse), m_target));
+    m_cause = std::max(0, std::min(static_cast<int>(CauseOutOfOrder), m_cause));
+    return true;
+}
+
+bool CellularDialRule::operator==(const CellularDialRule& o) const
+{
+    return m_match == o.m_match && m_pattern == o.m_pattern && m_minLength == o.m_minLength && m_maxLength == o.m_maxLength
+        && m_dialStrip == o.m_dialStrip && m_dialAdd == o.m_dialAdd && m_callerStrip == o.m_callerStrip
+        && m_callerAdd == o.m_callerAdd && m_callerSet == o.m_callerSet && m_target == o.m_target && m_cause == o.m_cause
+        && m_farEnd == o.m_farEnd;
 }
 
 QByteArray CellularNetworkSettings::serialize() const
@@ -120,16 +210,12 @@ QByteArray CellularNetworkSettings::serialize() const
     s.writeBool(3, m_enabled);
     s.writeS32(4, m_y1);
     writeNetwork(s, *this, 10);
-    // the far ends (keys 40..)
-    s.writeS32(40, m_farEnd.m_echoDelayMs);
-    s.writeS32(41, m_farEnd.m_echoLevelDb);
-    s.writeBool(42, m_farEnd.m_echoAnnounce);
-    s.writeS32(43, m_farEnd.m_musicSource);
-    s.writeString(44, m_farEnd.m_musicFile);
-    s.writeString(45, m_farEnd.m_musicInput);
-    s.writeS32(46, m_farEnd.m_musicLevelDb);
-    s.writeBool(47, m_farEnd.m_musicLoop);
-    s.writeS32(48, m_farEnd.m_callLimitS);
+    // the dialplan (keys 40..; its rules at 100..)
+    s.writeS32(40, m_callLimitS);
+    s.writeS32(41, std::min(static_cast<int>(m_dialplan.size()), kMaxRules));
+    for (int i = 0; i < m_dialplan.size() && i < kMaxRules; i++) {
+        s.writeBlob(100 + i, m_dialplan[i].serialize());
+    }
     s.writeString(49, m_smsCodepage);
     // AMPS (keys 50..)
     s.writeS32(50, m_sid);
@@ -151,16 +237,26 @@ bool CellularNetworkSettings::deserialize(const QByteArray& data)
     d.readBool(3, &m_enabled, true);
     d.readS32(4, &m_y1, -1);
     readNetwork(d, *this, 10);
-    const CellularFarEnd defaults;
-    d.readS32(40, &m_farEnd.m_echoDelayMs, defaults.m_echoDelayMs);
-    d.readS32(41, &m_farEnd.m_echoLevelDb, defaults.m_echoLevelDb);
-    d.readBool(42, &m_farEnd.m_echoAnnounce, defaults.m_echoAnnounce);
-    d.readS32(43, &m_farEnd.m_musicSource, defaults.m_musicSource);
-    d.readString(44, &m_farEnd.m_musicFile, "");
-    d.readString(45, &m_farEnd.m_musicInput, "");
-    d.readS32(46, &m_farEnd.m_musicLevelDb, defaults.m_musicLevelDb);
-    d.readBool(47, &m_farEnd.m_musicLoop, defaults.m_musicLoop);
-    d.readS32(48, &m_farEnd.m_callLimitS, defaults.m_callLimitS);
+    d.readS32(40, &m_callLimitS, 0);
+    int rules;
+    d.readS32(41, &rules, -1);
+    if (rules < 0)
+    {
+        m_dialplan = CellularDialRule::defaults(!isAmpsFamily());     // no rules stored: the defaults
+    }
+    else
+    {
+        m_dialplan.clear();
+        for (int i = 0; i < rules && i < kMaxRules; i++)
+        {
+            QByteArray blob;
+            CellularDialRule rule;
+            d.readBlob(100 + i, &blob);
+            if (rule.deserialize(blob)) {
+                m_dialplan.append(rule);
+            }
+        }
+    }
     d.readString(49, &m_smsCodepage, "");
     d.readS32(50, &m_sid, 0);
     d.readS32(51, &m_dcc, 0);
@@ -174,7 +270,7 @@ bool CellularNetworkSettings::sameNetwork(const CellularNetworkSettings& o) cons
     return m_id == o.m_id && m_system == o.m_system && m_country == o.m_country && m_area == o.m_area
         && m_y1 == o.m_y1 && m_areaNo == o.m_areaNo && m_msPower == o.m_msPower && m_carriers == o.m_carriers
         && m_compandor == o.m_compandor && m_sendCallerId == o.m_sendCallerId && m_sendClock == o.m_sendClock
-        && m_smscNumber == o.m_smscNumber && m_smsCodepage == o.m_smsCodepage && m_fallback == o.m_fallback && m_farEnd == o.m_farEnd
+        && m_smscNumber == o.m_smscNumber && m_smsCodepage == o.m_smsCodepage
         && m_sid == o.m_sid && m_dcc == o.m_dcc && m_scc == o.m_scc && m_ampsPower == o.m_ampsPower
         && m_rxDeviceSetIndex == o.m_rxDeviceSetIndex && m_txDeviceSetIndex == o.m_txDeviceSetIndex;
 }

@@ -31,6 +31,7 @@
 #include "SWGFeatureReport.h"
 #include "SWGCellularSettings.h"
 #include "SWGCellularConsole.h"
+#include "SWGCellularDialRule.h"
 #include "SWGCellularNetworkSettings.h"
 #include "SWGCellularReport.h"
 #include "SWGCellularNetworkReport.h"
@@ -90,6 +91,59 @@ namespace
 
 const char* const kRxURI = "sdrangel.channel.cellularrx";
 const char* const kTxURI = "sdrangel.channeltx.cellulartx";
+
+SWGSDRangel::SWGCellularDialRule *dialRuleToApi(const CellularDialRule& r)
+{
+    SWGSDRangel::SWGCellularDialRule *a = new SWGSDRangel::SWGCellularDialRule();
+    a->init();
+    a->setMatch(r.m_match);
+    *a->getPattern() = r.m_pattern;
+    a->setMinLength(r.m_minLength);
+    a->setMaxLength(r.m_maxLength);
+    a->setDialStrip(r.m_dialStrip);
+    *a->getDialAdd() = r.m_dialAdd;
+    a->setCallerStrip(r.m_callerStrip);
+    *a->getCallerAdd() = r.m_callerAdd;
+    *a->getCallerSet() = r.m_callerSet;
+    a->setTarget(r.m_target);
+    a->setCause(r.m_cause);
+    a->setEchoDelay(r.m_farEnd.m_echoDelayMs);
+    a->setEchoLevel(r.m_farEnd.m_echoLevelDb);
+    a->setEchoAnnounce(r.m_farEnd.m_echoAnnounce ? 1 : 0);
+    a->setMusicSource(r.m_farEnd.m_musicSource);
+    *a->getMusicFile() = r.m_farEnd.m_musicFile;
+    *a->getMusicInput() = r.m_farEnd.m_musicInput;
+    a->setMusicLevel(r.m_farEnd.m_musicLevelDb);
+    a->setMusicLoop(r.m_farEnd.m_musicLoop ? 1 : 0);
+    return a;
+}
+
+// a rule as the web API gives it; a field it leaves out is 0 or empty (an echo delay of 0: 1000 ms)
+CellularDialRule dialRuleFromApi(SWGSDRangel::SWGCellularDialRule& a)
+{
+    CellularDialRule r;
+    const auto text = [](QString *s) { return s ? s->trimmed() : QString(); };
+    r.m_match = std::max(0, std::min(static_cast<int>(CellularDialRule::MatchSmsCentre), a.getMatch()));
+    r.m_pattern = text(a.getPattern());
+    r.m_minLength = std::max(0, std::min(32, a.getMinLength()));
+    r.m_maxLength = std::max(0, std::min(32, a.getMaxLength()));
+    r.m_dialStrip = std::max(0, std::min(32, a.getDialStrip()));
+    r.m_dialAdd = text(a.getDialAdd());
+    r.m_callerStrip = std::max(0, std::min(32, a.getCallerStrip()));
+    r.m_callerAdd = text(a.getCallerAdd());
+    r.m_callerSet = text(a.getCallerSet());
+    r.m_target = std::max(0, std::min(static_cast<int>(CellularDialRule::TargetRefuse), a.getTarget()));
+    r.m_cause = std::max(0, std::min(static_cast<int>(CellularDialRule::CauseOutOfOrder), a.getCause()));
+    r.m_farEnd.m_echoDelayMs = a.getEchoDelay() == 0 ? 1000 : std::max(200, std::min(3000, a.getEchoDelay()));
+    r.m_farEnd.m_echoLevelDb = std::max(-30, std::min(0, a.getEchoLevel()));
+    r.m_farEnd.m_echoAnnounce = a.getEchoAnnounce() != 0;
+    r.m_farEnd.m_musicSource = std::max(0, std::min(2, a.getMusicSource()));
+    r.m_farEnd.m_musicFile = text(a.getMusicFile());
+    r.m_farEnd.m_musicInput = text(a.getMusicInput());
+    r.m_farEnd.m_musicLevelDb = std::max(-30, std::min(0, a.getMusicLevel()));
+    r.m_farEnd.m_musicLoop = a.getMusicLoop() != 0;
+    return r;
+}
 
 } // namespace
 
@@ -424,8 +478,8 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     msg->m_config = config;
     msg->m_ampsFamily = network.isAmpsFamily();
     msg->m_ampsConfig = ampsConfig;
-    msg->m_fallback = network.m_fallback;
-    msg->m_farEnd = network.m_farEnd;
+    msg->m_dialplan = network.m_dialplan;
+    msg->m_callLimitS = network.m_callLimitS;
     msg->m_smsCodepage = network.m_smsCodepage;
     msg->m_rxChannel = rx;
     msg->m_rxPipe = usePipe(rx);
@@ -493,6 +547,22 @@ void Cellular::applyNetworks()
     {
         if (n.m_enabled && m_active.find(n.m_id) == m_active.end()) {
             startNetwork(n);
+        }
+    }
+    // a network that runs takes a changed dialplan as it goes (no restart)
+    for (auto& a : m_active)
+    {
+        const CellularNetworkSettings *n = m_settings.network(a.first);
+
+        if (n && (n->m_dialplan != a.second.settings.m_dialplan || n->m_callLimitS != a.second.settings.m_callLimitS))
+        {
+            a.second.settings.m_dialplan = n->m_dialplan;
+            a.second.settings.m_callLimitS = n->m_callLimitS;
+            CellularWorker::MsgDialplan *msg = CellularWorker::MsgDialplan::create();
+            msg->m_id = n->m_id;
+            msg->m_dialplan = n->m_dialplan;
+            msg->m_callLimitS = n->m_callLimitS;
+            m_worker->getInputMessageQueue()->push(msg);
         }
     }
 }
@@ -1057,16 +1127,12 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
         item->setSendCallerId(n.m_sendCallerId ? 1 : 0);
         item->setSendClock(n.m_sendClock ? 1 : 0);
         *item->getSmscNumber() = n.m_smscNumber;
-        item->setFallback(n.m_fallback);
-        item->setEchoDelay(n.m_farEnd.m_echoDelayMs);
-        item->setEchoLevel(n.m_farEnd.m_echoLevelDb);
-        item->setEchoAnnounce(n.m_farEnd.m_echoAnnounce ? 1 : 0);
-        item->setMusicSource(n.m_farEnd.m_musicSource);
-        *item->getMusicFile() = n.m_farEnd.m_musicFile;
-        *item->getMusicInput() = n.m_farEnd.m_musicInput;
-        item->setMusicLevel(n.m_farEnd.m_musicLevelDb);
-        item->setMusicLoop(n.m_farEnd.m_musicLoop ? 1 : 0);
-        item->setCallLimit(n.m_farEnd.m_callLimitS);
+        QList<SWGSDRangel::SWGCellularDialRule*> *rules = new QList<SWGSDRangel::SWGCellularDialRule*>();
+        for (const CellularDialRule& r : n.m_dialplan) {
+            rules->append(dialRuleToApi(r));
+        }
+        item->setDialplan(rules);
+        item->setCallLimit(n.m_callLimitS);
         item->setRxDeviceSetIndex(n.m_rxDeviceSetIndex);
         item->setTxDeviceSetIndex(n.m_txDeviceSetIndex);
         list->append(item);
@@ -1201,36 +1267,18 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         if (given("smscNumber") && item->getSmscNumber()) {
             n.m_smscNumber = *item->getSmscNumber();
         }
-        if (given("fallback")) {
-            n.m_fallback = item->getFallback() == CellularNetworkSettings::FallbackMusic
-                ? CellularNetworkSettings::FallbackMusic : CellularNetworkSettings::FallbackEcho;
-        }
-        if (given("echoDelay")) {
-            n.m_farEnd.m_echoDelayMs = std::max(200, std::min(3000, item->getEchoDelay()));
-        }
-        if (given("echoLevel")) {
-            n.m_farEnd.m_echoLevelDb = std::max(-30, std::min(0, item->getEchoLevel()));
-        }
-        if (given("echoAnnounce")) {
-            n.m_farEnd.m_echoAnnounce = item->getEchoAnnounce() != 0;
-        }
-        if (given("musicSource")) {
-            n.m_farEnd.m_musicSource = std::max(0, std::min(2, item->getMusicSource()));
-        }
-        if (given("musicFile") && item->getMusicFile()) {
-            n.m_farEnd.m_musicFile = *item->getMusicFile();
-        }
-        if (given("musicInput") && item->getMusicInput()) {
-            n.m_farEnd.m_musicInput = *item->getMusicInput();
-        }
-        if (given("musicLevel")) {
-            n.m_farEnd.m_musicLevelDb = std::max(-30, std::min(0, item->getMusicLevel()));
-        }
-        if (given("musicLoop")) {
-            n.m_farEnd.m_musicLoop = item->getMusicLoop() != 0;
+        if (given("dialplan") && item->getDialplan())
+        {
+            n.m_dialplan.clear();
+            for (SWGSDRangel::SWGCellularDialRule *r : *item->getDialplan())
+            {
+                if (r) {
+                    n.m_dialplan.append(dialRuleFromApi(*r));
+                }
+            }
         }
         if (given("callLimit")) {
-            n.m_farEnd.m_callLimitS = std::max(0, std::min(3600, item->getCallLimit()));
+            n.m_callLimitS = std::max(0, std::min(3600, item->getCallLimit()));
         }
         if (given("rxDeviceSetIndex")) {
             n.m_rxDeviceSetIndex = item->getRxDeviceSetIndex();

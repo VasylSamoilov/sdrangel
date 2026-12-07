@@ -95,6 +95,7 @@
 #include "SWGCellularActions.h"
 #include "SWGCellularCarrierReport.h"
 #include "SWGCellularConsole.h"
+#include "SWGCellularDialRule.h"
 #include "SWGCellularMobile.h"
 #include "SWGCellularNetworkReport.h"
 #include "SWGCellularNetworkSettings.h"
@@ -907,6 +908,11 @@ namespace SWGSDRangel {
     }
     if(QString("SWGCellularConsole").compare(type) == 0) {
       SWGCellularConsole *obj = new SWGCellularConsole();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGCellularDialRule").compare(type) == 0) {
+      SWGCellularDialRule *obj = new SWGCellularDialRule();
       obj->init();
       return obj;
     }
