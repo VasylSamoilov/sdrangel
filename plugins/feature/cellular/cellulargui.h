@@ -148,6 +148,7 @@ private:
         int network;            // 0: the controller
         QString text;
         int kind;               // Cellular::MsgReportLog::Kind
+        int repeat = 1;         // the same line so many times in a row (folded: "... x3")
     };
 
     void buildUI();

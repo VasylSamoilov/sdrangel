@@ -3256,6 +3256,12 @@ static QString logPhone(const QString& text)
     return m.hasMatch() ? m.captured(1) : QString();
 }
 
+// the text of a line, its count in front when it came again ("x3 ..."): seen however narrow the column
+static QString logText(const QString& text, int repeat)
+{
+    return repeat > 1 ? QString("x%1 %2").arg(repeat).arg(text) : text;
+}
+
 // One line as the last row of the table: the kind as a coloured badge; the text as it came (it
 // may carry what a phone sent), whole in the tooltip.
 void CellularGUI::appendLogRow(const LogLine& line)
@@ -3272,7 +3278,8 @@ void CellularGUI::appendLogRow(const LogLine& line)
     m_log->insertRow(row);
     const QString texts[] = {line.when.date().toString(), line.when.time().toString(),
         line.network ? networkName(line.network) : QString("tester"),
-        K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text), line.text};
+        K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text),
+        logText(line.text, line.repeat)};
     for (int col = 0; col < LogColumns; col++)
     {
         QTableWidgetItem *item = new QTableWidgetItem(texts[col]);
@@ -3283,7 +3290,7 @@ void CellularGUI::appendLogRow(const LogLine& line)
             item->setTextAlignment(Qt::AlignCenter);
         }
         if (col == LogText) {
-            item->setToolTip(line.text);
+            item->setToolTip(texts[col]);
         }
         if (col == LogNetwork) {
             item->setData(Qt::UserRole, line.network);
@@ -3306,6 +3313,26 @@ void CellularGUI::addLog(int network, const QString& text, int kind)
     const QDateTime now = QDateTime::currentDateTime();
     LogLine line{now.toString("HH:mm:ss"), now, network, text, kind};
 
+    // the same line again: the last one counts it, with the time of the newest
+    if (!m_logLines.empty())
+    {
+        LogLine& last = m_logLines.back();
+        if (last.network == network && last.kind == kind && last.text == text)
+        {
+            last.repeat++;
+            last.when = now;
+            last.time = line.time;
+            const int row = m_log->rowCount() - 1;
+            if (logShown(last) && row >= 0)
+            {
+                m_log->item(row, LogDate)->setText(now.date().toString());
+                m_log->item(row, LogTime)->setText(now.time().toString());
+                m_log->item(row, LogText)->setText(logText(text, last.repeat));
+                m_log->item(row, LogText)->setToolTip(logText(text, last.repeat));
+            }
+            return;
+        }
+    }
     m_logLines.push_back(line);
     if (m_logLines.size() > static_cast<size_t>(m_maxLogLines)) {
         m_logLines.pop_front();
