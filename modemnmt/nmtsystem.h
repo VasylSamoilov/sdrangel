@@ -103,6 +103,12 @@ public:
     // centre too. A tester learns it from the phone, or the user picks it.
     using SmsCentreOf = std::function<std::string(const NmtSubscriber& subscriber)>;
     void setSmsCentreOf(SmsCentreOf resolver) { m_smsCentreOf = std::move(resolver); }
+    // The dialled number is the phone's SMS centre: the network's number or the phone's own.
+    bool isSmsCentreNumber(const NmtSubscriber& subscriber, const std::string& dialled) const;
+    // Decides whether a dialled number is an SMS call (a network's dialplan) in place of
+    // isSmsCentreNumber.
+    using SmsCallFilter = std::function<bool(const NmtSubscriber& subscriber, const std::string& dialled)>;
+    void setSmsCallFilter(SmsCallFilter filter) { m_smsCallFilter = std::move(filter); }
     using SmsSubmitHandler = std::function<uint8_t(const NmtSubscriber& subscriber, const SmsSubmit& message)>;
     using SmsResultHandler = std::function<void(const NmtSubscriber& subscriber, NmtServiceEnd result, uint8_t cause)>;
     void setSmsHandlers(SmsSubmitHandler submit, SmsResultHandler result)
@@ -293,6 +299,7 @@ private:
     SmsRequestHandler m_smsRequestHandler;
     DialObserver m_dialObserver;
     SmsCentreOf m_smsCentreOf;
+    SmsCallFilter m_smsCallFilter;
     SmsResultHandler m_smsResultHandler;
     uint8_t m_smsRef = 0;
     PowerHandler m_powerHandler;

@@ -155,14 +155,157 @@ void CellularSystem::detach(MobileLeg& leg)
     flush();
 }
 
+void CellularSystem::setDialplan(std::vector<DialRule> rules)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_dialplan.setRules(std::move(rules));
+    m_hasDialplan = true;
+}
+
+void CellularSystem::setPager(Pager pager)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_pager = std::move(pager);
+}
+
+void CellularSystem::setConsoleNumber(const std::string& number)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_consoleNumber = number;
+}
+
+void CellularSystem::setSmsCentreCheck(SmsCentreCheck check)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_smsCentreCheck = std::move(check);
+}
+
+void CellularSystem::setRouteListener(RouteListener listener)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_routeListener = std::move(listener);
+}
+
+Dialplan::Result CellularSystem::route(const std::string& caller, const std::string& dialled) const
+{
+    Dialplan dialplan;
+    Pager pager;
+    Dialplan::Context context;
+
+    {
+        std::lock_guard<std::mutex> lock(m_planMutex);
+        dialplan = m_dialplan;
+        pager = m_pager;
+        context.console = m_consoleNumber;
+        context.isSmsCentre = m_smsCentreCheck;
+    }
+
+    // asked outside the locks: the pager is the protocol's, isRegistered takes m_mutex
+    context.isPhone = [this, &pager](const std::string& number) {
+        return isRegistered(number) || (pager && pager(number) != nullptr);
+    };
+
+    Dialplan::Result result = dialplan.route(caller, dialled, context);
+    result.matched = nullptr;           // it points into the copy: the rule is result.rule
+    return result;
+}
+
 CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::string& callerId, const std::string& dialed,
                                               MobileLeg* called)
 {
-    CallRouter::SetupResult result;
+    CallRouter::SetupResult result{0, Cause::InvalidNumber};
+    bool planned;
+
+    {
+        std::lock_guard<std::mutex> lock(m_planMutex);
+        planned = m_hasDialplan && !called;
+    }
+
+    if (!planned)
+    {
+        // no dialplan: a phone that is not registered is paged, other numbers go to the fallback
+        if (!called && !isRegistered(dialed))
+        {
+            Pager pager;
+            {
+                std::lock_guard<std::mutex> lock(m_planMutex);
+                pager = m_pager;
+            }
+            called = pager ? pager(dialed) : nullptr;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            result = m_router.setup(origin, callerId, dialed, called);
+        }
+
+        flush();
+        return result;
+    }
+
+    Dialplan::Result r = route(callerId, dialed);
+    DialRule rule;
+    RouteListener listener;
+    Pager pager;
+    std::string console;
+
+    {
+        std::lock_guard<std::mutex> lock(m_planMutex);
+        if (r.rule > 0 && static_cast<size_t>(r.rule) <= m_dialplan.rules().size()) {
+            rule = m_dialplan.rules()[static_cast<size_t>(r.rule) - 1];
+        }
+        listener = m_routeListener;
+        pager = m_pager;
+        console = m_consoleNumber;
+    }
+
+    if (listener) {
+        listener(r.trace);
+    }
+    if (r.rule == 0) {
+        return result;          // no rule: unknown number
+    }
+
+    MobileLeg* leg = nullptr;
+    std::unique_ptr<AudioEndpoint> endpoint;
+    Cause refuse = Cause::Normal;
+    std::string number = r.dialled;
+
+    switch (rule.target)
+    {
+    case DialRule::Target::Phone:
+        // a phone that is not registered is paged all the same (one that kept its area makes no
+        // roaming update after the network starts)
+        if (!isRegistered(number))
+        {
+            leg = pager ? pager(number) : nullptr;
+            if (!leg) {
+                return result;
+            }
+        }
+        break;
+    case DialRule::Target::Console:
+        number = console;
+        if (number.empty() || !isRegistered(number)) {
+            return result;
+        }
+        break;
+    case DialRule::Target::Endpoint:
+        endpoint = rule.endpoint ? rule.endpoint() : nullptr;
+        if (!endpoint) {
+            return CallRouter::SetupResult{0, Cause::NoChannel};
+        }
+        break;
+    case DialRule::Target::SmsCentre:      // an SMS call is the protocol's (NMT), not a voice call
+        refuse = Cause::InvalidNumber;
+        break;
+    case DialRule::Target::Refuse:
+        refuse = rule.cause == Cause::Normal ? Cause::InvalidNumber : rule.cause;
+        break;
+    }
 
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        result = m_router.setup(origin, callerId, dialed, called);
+        result = m_router.setup(origin, callerId, number, leg, std::move(endpoint), refuse, r.caller);
     }
 
     flush();

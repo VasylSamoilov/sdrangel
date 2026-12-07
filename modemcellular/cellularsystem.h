@@ -27,6 +27,7 @@
 
 #include "callrouter.h"
 #include "clock.h"
+#include "dialplan.h"
 #include "export.h"
 #include "timer.h"
 
@@ -58,6 +59,13 @@ public:
     // Called when a leg sends the flash (register recall) in its call: the call and the
     // number of the leg that sent it.
     using FlashListener = std::function<void(CallRef callref, const std::string& from)>;
+    // Called for every call the dialplan routes: the rule and what it did, as text.
+    using RouteListener = std::function<void(const std::string& trace)>;
+    // The leg that pages a phone of this network by its number (registered or not), null if the
+    // number is not of the network's form.
+    using Pager = std::function<MobileLeg*(const std::string& number)>;
+    // The caller's SMS centre (its own, else the network's) is the dialled number.
+    using SmsCentreCheck = std::function<bool(const std::string& caller, const std::string& dialled)>;
 
     // One system is one base station of one standard; toneSet is the tone region of that
     // standard (NMT: Denmark, AMPS: American, TACS: Uk, JTACS: Japan).
@@ -75,6 +83,16 @@ public:
     void setSubscriberListener(SubscriberListener listener);
     void setFlashListener(FlashListener listener);
 
+    // The dialplan: once rules are set, every call without a called leg goes through them (see
+    // setup). The pager, the console's number and the SMS centre check are what the rules ask.
+    void setDialplan(std::vector<DialRule> rules);
+    void setPager(Pager pager);
+    void setConsoleNumber(const std::string& number);
+    void setSmsCentreCheck(SmsCentreCheck check);
+    void setRouteListener(RouteListener listener);
+    // The rules for a call, without making it (NMT asks whether a number is its SMS centre).
+    Dialplan::Result route(const std::string& caller, const std::string& dialled) const;
+
     // Subscriber hooks for the protocol layers: call when a mobile registers, de-registers
     // or times out. A number registered again moves to the new leg.
     bool registerSubscriber(const std::string& number, MobileLeg& leg);
@@ -83,7 +101,9 @@ public:
     // For a channel that goes away: unregisters its numbers and ends its calls.
     void detach(MobileLeg& leg);
 
-    // Calls, as in CallRouter.
+    // Calls, as in CallRouter. With a dialplan and no called leg, the rules decide: the number and
+    // the caller as rewritten, to a phone (paged if not registered), the console, a far end, or
+    // refused with the tone of its cause; a number no rule takes is refused as unknown.
     CallRouter::SetupResult setup(MobileLeg& origin, const std::string& callerId, const std::string& dialed,
                                   MobileLeg* called = nullptr);
     void alerting(CallRef callref);
@@ -119,6 +139,13 @@ private:
     CallRouter m_router;
     SubscriberListener m_listener;
     FlashListener m_flashListener;
+    mutable std::mutex m_planMutex;     // the dialplan and what it asks (taken without m_mutex)
+    Dialplan m_dialplan;
+    bool m_hasDialplan = false;
+    Pager m_pager;
+    std::string m_consoleNumber;
+    SmsCentreCheck m_smsCentreCheck;
+    RouteListener m_routeListener;
     std::deque<Event> m_events;
     bool m_flushing;
     MobileLeg* m_delivering;                // leg whose callback is running

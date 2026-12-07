@@ -139,6 +139,11 @@ NmtCellularBridge::NmtCellularBridge(NmtSystem& nmt, modemcellular::CellularSyst
     m_nmt(nmt),
     m_cellular(cellular)
 {
+    // A phone number (country digit and six digits) that is not registered here is paged all the
+    // same, as osmocom-analog's NMT does: a phone that kept its traffic area makes no roaming
+    // update after the network starts. If it does not answer, the caller hears the tone of the cause.
+    m_cellular.setPager([this](const std::string& number) { return legOf(number); });
+
     // A phone that roamed in can be called.
     m_nmt.setRegistrationListener([this](const NmtSubscriber& subscriber) {
         Leg& leg = legFor(subscriber);
@@ -156,15 +161,9 @@ NmtCellularBridge::NmtCellularBridge(NmtSystem& nmt, modemcellular::CellularSyst
             leg.setCallref(0);
         }
 
-        // A phone number (country digit and six digits) that is not registered here is paged all
-        // the same, as osmocom-analog's NMT does: a phone that kept its traffic area makes no
-        // roaming update after the network starts. If it does not answer, the caller hears the
-        // tone of the cause. Other numbers go to the fallback.
-        modemcellular::MobileLeg *called = nullptr;
-        if (!m_cellular.isRegistered(dialled) && dialled != leg.number()) {
-            called = legOf(dialled);
-        }
-        const modemcellular::CallRouter::SetupResult result = m_cellular.setup(leg, leg.number(), dialled, called);
+        // The exchange decides where the number goes (its dialplan); a phone number (country
+        // digit and six digits) that is not registered here is paged through the pager below.
+        const modemcellular::CallRouter::SetupResult result = m_cellular.setup(leg, leg.number(), dialled);
 
         if (!result.ok()) {
             return false;
@@ -244,6 +243,8 @@ NmtCellularBridge::NmtCellularBridge(NmtSystem& nmt, modemcellular::CellularSyst
 
 NmtCellularBridge::~NmtCellularBridge()
 {
+    m_cellular.setPager(nullptr);
+
     // the phones in a call are released: nobody is left to carry their audio
     for (auto& entry : m_legs)
     {

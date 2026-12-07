@@ -279,10 +279,18 @@ bool NmtSystem::sendSms(char country, const std::string& number, const SmsDelive
 
 bool NmtSystem::isSmsCenter(const NmtTransaction& transaction, const std::string& dialled)
 {
+    if (m_smsCallFilter) {
+        return m_smsCallFilter(transaction.subscriber, dialled);
+    }
+    return isSmsCentreNumber(transaction.subscriber, dialled);
+}
+
+bool NmtSystem::isSmsCentreNumber(const NmtSubscriber& subscriber, const std::string& dialled) const
+{
     if (!m_smscNumber.empty() && dialled == m_smscNumber) {
         return true;
     }
-    return m_smsCentreOf && !dialled.empty() && m_smsCentreOf(transaction.subscriber) == dialled;
+    return m_smsCentreOf && !dialled.empty() && m_smsCentreOf(subscriber) == dialled;
 }
 
 uint8_t NmtSystem::smsSubmitted(NmtTransaction& transaction, const SmsSubmit& message)

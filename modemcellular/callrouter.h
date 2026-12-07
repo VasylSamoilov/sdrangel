@@ -131,8 +131,13 @@ public:
     // not refuse the call: the caller hears busy tone. Refused: empty number, no endpoint.
     // called: the leg to call in place of the one the number is registered on (a test call to a
     // mobile that is not registered); the number is still the dialled one.
+    // endpoint: the far end of the call, whatever the number (a dialplan's echo or music).
+    // refuse: not Normal: no far end, the caller hears the tone of this cause (a dialplan's refusal).
+    // shownCaller: not empty: the number the called mobile is given in place of callerId (a
+    // dialplan's rewrite); callerId stays the caller's own (busy).
     SetupResult setup(MobileLeg& origin, const std::string& callerId, const std::string& dialed,
-                      MobileLeg* called = nullptr);
+                      MobileLeg* called = nullptr, std::unique_ptr<AudioEndpoint> endpoint = nullptr,
+                      Cause refuse = Cause::Normal, const std::string& shownCaller = std::string());
     // The called mobile is ringing / has answered. callref is the one given to MobileLeg::setup().
     void alerting(CallRef callref);
     void answer(CallRef callref);

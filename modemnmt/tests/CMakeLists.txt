@@ -31,6 +31,7 @@ set(MODEMNMT_LIB_SOURCES
     ../../modemcellular/cellularsystem.cpp
     ../../modemcellular/clock.cpp
     ../../modemcellular/compandor.cpp
+    ../../modemcellular/dialplan.cpp
     ../../modemcellular/echoendpoint.cpp
     ../../modemcellular/echosuppressor.cpp
     ../../modemcellular/emphasis.cpp

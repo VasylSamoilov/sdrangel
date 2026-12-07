@@ -107,6 +107,9 @@ AmpsCellularBridge::AmpsCellularBridge(AmpsSystem& amps, modemcellular::Cellular
     m_amps(amps),
     m_cellular(cellular)
 {
+    // A phone's number (10 digits) that is not registered here is paged all the same, as
+    // osmocom-analog does.
+    m_cellular.setPager([this](const std::string& number) { return legOf(number); });
     m_amps.setRegistrationHandler([this](const AmpsSubscriber& subscriber, bool powerDown) {
         Leg& leg = legFor(subscriber);
         if (powerDown) {
@@ -123,13 +126,8 @@ AmpsCellularBridge::AmpsCellularBridge(AmpsSystem& amps, modemcellular::Cellular
             m_cellular.release(leg.callref(), modemcellular::Cause::Normal);
             leg.setCallref(0);
         }
-        // A phone's number (10 digits) that is not registered here is paged all the same, as
-        // osmocom-analog does; other numbers go to the fallback.
-        modemcellular::MobileLeg *called = nullptr;
-        if (!m_cellular.isRegistered(dialled) && dialled != leg.number()) {
-            called = legOf(dialled);
-        }
-        const modemcellular::CallRouter::SetupResult result = m_cellular.setup(leg, leg.number(), dialled, called);
+        // the exchange decides where the number goes (its dialplan); a phone is paged through the pager
+        const modemcellular::CallRouter::SetupResult result = m_cellular.setup(leg, leg.number(), dialled);
         if (!result.ok()) {
             return false;
         }
@@ -187,6 +185,8 @@ AmpsCellularBridge::AmpsCellularBridge(AmpsSystem& amps, modemcellular::Cellular
 
 AmpsCellularBridge::~AmpsCellularBridge()
 {
+    m_cellular.setPager(nullptr);
+
     // the phones in a call are released: nobody is left to carry their audio
     for (auto& entry : m_legs)
     {

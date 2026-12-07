@@ -11,6 +11,7 @@ set(modemcellular_SOURCES
     clock.cpp
     compandor.cpp
     consoleleg.cpp
+    dialplan.cpp
     echoendpoint.cpp
     echosuppressor.cpp
     emphasis.cpp
@@ -37,6 +38,7 @@ set(modemcellular_HEADERS
     clock.h
     compandor.h
     consoleleg.h
+    dialplan.h
     echoendpoint.h
     echosuppressor.h
     emphasis.h

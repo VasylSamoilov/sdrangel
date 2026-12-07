@@ -325,7 +325,8 @@ void CallRouter::forgetBusy(const std::string& number)
 }
 
 CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& callerId, const std::string& dialed,
-                                          MobileLeg* called)
+                                          MobileLeg* called, std::unique_ptr<AudioEndpoint> endpoint, Cause refuse,
+                                          const std::string& shownCaller)
 {
     if (dialed.empty()) {
         return SetupResult{0, Cause::InvalidNumber};
@@ -339,7 +340,17 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
     bool busy = false;
     auto sub = m_subscribers.find(dialed);
 
-    if (called)
+    if (refuse != Cause::Normal)
+    {
+        // "proceeding" first, then the tone of the cause, as for a busy mobile
+        call->endPending = true;
+        call->endCause = refuse;
+    }
+    else if (endpoint)
+    {
+        call->endpoint = std::move(endpoint);
+    }
+    else if (called)
     {
         if ((called == &origin) || (m_busy.count(dialed) > 0)) {
             busy = true;
@@ -399,8 +410,8 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
         n.type = Notification::Type::Setup;
         n.leg = target;
         n.callref = refB;
-        n.callerId = callerId;
-        n.callerType = callerId.empty() ? NumberType::NotAvailable : NumberType::Subscriber;
+        n.callerId = shownCaller.empty() ? callerId : shownCaller;
+        n.callerType = n.callerId.empty() ? NumberType::NotAvailable : NumberType::Subscriber;
         n.dialed = dialed;
         emitNotification(std::move(n));     // may call back into the router; the call is not touched after this
     }
