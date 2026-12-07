@@ -294,6 +294,9 @@ private:
     QComboBox *m_numbersNetwork;            // item data: the network id
     QSpinBox *m_callLimit;
     QTableWidget *m_rules;
+    QLineEdit *m_testCaller;
+    QLineEdit *m_testDialled;
+    QPlainTextEdit *m_testResult;
     // Networks
     QTableWidget *m_networks;
     // Carriers

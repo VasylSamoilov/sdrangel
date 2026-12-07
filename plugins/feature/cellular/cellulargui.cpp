@@ -2522,6 +2522,42 @@ QWidget *CellularGUI::buildNumbers()
     layout->addWidget(flowRow(page, {add, edit, up, down, remove,
         new QLabel("first match wins; no match: refused, number unknown", page)}));
 
+    // a number through the rules, without a call
+    m_testCaller = new QLineEdit(page);
+    m_testCaller->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9]{0,16}"), m_testCaller));
+    m_testCaller->setPlaceholderText("caller");
+    m_testCaller->setToolTip("The calling phone (its own SMS centre from the book counts for the SMS centre rule)");
+    m_testDialled = new QLineEdit(page);
+    m_testDialled->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9*#]{0,32}"), m_testDialled));
+    m_testDialled->setPlaceholderText("dials");
+    m_testDialled->setToolTip("The number dialled");
+    QPushButton *test = new QPushButton("Test", page);
+    test->setToolTip("Runs the number through the rules without a call: each rule tried, the one that takes it, the "
+        "numbers as rewritten, where the call would go. A phone is a number of the phones' form here (NMT 7 digits, "
+        "AMPS 10), as the network pages it");
+    layout->addWidget(flowRow(page, {new QLabel("Test: caller", page), m_testCaller, new QLabel("dials", page), m_testDialled, test}));
+    // a fixed height (rows do not move when a result comes); a long one scrolls
+    m_testResult = new QPlainTextEdit(page);
+    m_testResult->setReadOnly(true);
+    m_testResult->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    m_testResult->setFixedHeight(6 * m_testResult->fontMetrics().lineSpacing() + 12);
+    m_testResult->setPlaceholderText("Type a number and press Test: the rules it is tried against, the one that takes it");
+    layout->addWidget(m_testResult);
+    const auto runTest = [this]() {
+        const CellularNetworkSettings *n = numbersNetwork();
+        if (!n || m_testDialled->text().isEmpty())
+        {
+            m_testResult->clear();
+            return;
+        }
+        const modemnmt::NmtPhoneRecord *r = m_book.find(n->standard(), m_testCaller->text().toStdString());
+        const QString centre = r ? QString::fromStdString(r->value(modemnmt::NmtPhoneRecord::SmsCentre)) : QString();
+        m_testResult->setPlainText(CellularDialplanText::test(*n, m_settings.m_console.m_number, centre,
+            m_testCaller->text(), m_testDialled->text()).join("\n"));
+    };
+    connect(test, &QPushButton::clicked, this, runTest);
+    connect(m_testDialled, &QLineEdit::returnPressed, this, runTest);
+
     const auto selected = [this]() {
         const QList<QTableWidgetSelectionRange> ranges = m_rules->selectedRanges();
         return ranges.isEmpty() ? -1 : ranges.first().topRow();

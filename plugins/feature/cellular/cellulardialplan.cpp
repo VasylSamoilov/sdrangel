@@ -34,6 +34,7 @@
 #include <QVBoxLayout>
 
 #include "audio/audiodeviceinfo.h"
+#include "dialplan.h"
 
 #include "cellulardialplan.h"
 
@@ -183,6 +184,63 @@ QString CellularDialplanText::rewrite(const QString& number, int strip, const QS
         return set;
     }
     return add + number.mid(std::max(0, strip));
+}
+
+QStringList CellularDialplanText::test(const CellularNetworkSettings& network, const QString& consoleNumber,
+    const QString& callerCentre, const QString& caller, const QString& dialled)
+{
+    static const modemcellular::DialRule::Match matches[] = {modemcellular::DialRule::Match::Exact,
+        modemcellular::DialRule::Match::Prefix, modemcellular::DialRule::Match::Any, modemcellular::DialRule::Match::Console,
+        modemcellular::DialRule::Match::Phone, modemcellular::DialRule::Match::SmsCentre};
+    const bool amps = network.isAmpsFamily();
+    const int phoneDigits = amps ? 10 : 7;
+    modemcellular::Dialplan::Context context;
+    context.console = consoleNumber.toStdString();
+    context.isPhone = [phoneDigits](const std::string& number) {
+        return static_cast<int>(number.size()) == phoneDigits && number.find_first_not_of("0123456789") == std::string::npos;
+    };
+    const std::string centre = network.m_smscNumber.toStdString();
+    const std::string own = callerCentre.toStdString();
+    context.isSmsCentre = [amps, centre, own](const std::string&, const std::string& number) {
+        return !amps && !number.empty() && (number == centre || number == own);
+    };
+
+    QStringList lines;
+    for (int i = 0; i < network.m_dialplan.size(); i++)
+    {
+        const CellularDialRule& r = network.m_dialplan[i];
+        modemcellular::DialRule rule;
+        rule.match = matches[std::max(0, std::min(5, r.m_match))];
+        rule.pattern = r.m_pattern.toStdString();
+        rule.minLength = r.m_minLength;
+        rule.maxLength = r.m_maxLength;
+        rule.dialStrip = r.m_dialStrip;
+        rule.dialAdd = r.m_dialAdd.toStdString();
+        rule.callerStrip = r.m_callerStrip;
+        rule.callerAdd = r.m_callerAdd.toStdString();
+        rule.callerSet = r.m_callerSet.toStdString();
+        modemcellular::Dialplan one;
+        one.setRules({rule});
+        const modemcellular::Dialplan::Result result = one.route(caller.toStdString(), dialled.toStdString(), context);
+        const QString what = QString("rule %1 %2%3").arg(i + 1).arg(match(r))
+            .arg(length(r).isEmpty() ? QString() : QString(", %1 digits").arg(length(r)));
+
+        if (result.rule == 0)
+        {
+            lines.append(what + ": no");
+            continue;
+        }
+        lines.append(what + ": yes");
+        QString target = CellularDialplanText::target(r);
+        if (r.m_target == CellularDialRule::TargetPhone) {
+            target = QString("the phone %1 on %2 (paged if not registered)").arg(QString::fromStdString(result.dialled)).arg(network.m_name);
+        }
+        lines.append(QString("dialled %1, caller %2 -> %3").arg(QString::fromStdString(result.dialled))
+            .arg(result.caller.empty() ? QString("(none)") : QString::fromStdString(result.caller)).arg(target));
+        return lines;
+    }
+    lines.append(QString("no rule takes %1: refused (unknown number)").arg(dialled));
+    return lines;
 }
 
 // ---- the dialog ----

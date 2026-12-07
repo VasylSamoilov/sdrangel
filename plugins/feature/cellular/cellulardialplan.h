@@ -44,6 +44,11 @@ namespace CellularDialplanText
     QString exampleCaller(bool amps);
     // the rewrite of a number: strip, then add in front (or set)
     QString rewrite(const QString& number, int strip, const QString& add, const QString& set = QString());
+    // A number through the rules of a network without a call: each rule tried, the one that takes it,
+    // the numbers as rewritten, where it goes. A phone is a number of the phones' form (NMT 7
+    // digits, AMPS 10), as the network pages it; the caller's SMS centre is the network's or callerCentre.
+    QStringList test(const CellularNetworkSettings& network, const QString& consoleNumber, const QString& callerCentre,
+                     const QString& caller, const QString& dialled);
 }
 
 // Edits one rule of a network's dialplan: the match, the rewrites (with an example), where the call

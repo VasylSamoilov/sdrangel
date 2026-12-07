@@ -81,6 +81,7 @@ The dialplan of each network: where a dialled number goes. Each network has its 
 * Dialplan of: the network shown. Copy from: the rules of another network, or the defaults of a new network, in place of these.
 * Longest call: the longest call of the network after the answer (between phones, to the echo or the music), up to 3600 s; the call is ended then on both sides. No limit by default.
 * The rules, in order: the first that matches the dialled number takes the call; a number no rule takes is refused as unknown (the caller hears its tone). Double click or the pencil edits a rule, the plus adds one after the selected one, the arrows move it, the bin removes it. Changes apply at once, without restarting the network; every call is logged with the rule that took it ("rule 3 prefix 0, 11 digits: 02162177526 -> 2162177526, to the phone").
+* Test: a calling number and a dialled number go through the rules without a call (Test or Enter): each rule tried, the one that takes it, the numbers as rewritten and where the call would go. A phone is a number of the phones' form here (NMT 7 digits, AMPS 10), as the network pages it; the caller's own SMS centre comes from the book.
 
 A rule:
 
