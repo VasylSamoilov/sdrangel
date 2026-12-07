@@ -2433,6 +2433,27 @@ void CellularWorker::reportCallSpeech(Network& n, size_t index, CellularCallSpee
             .arg(call.channel).arg(call.phone).arg(speechText(call.rxRecent)).arg(speechText(call.txRecent)),
             Cellular::MsgReportLog::Call);
     }
+    // a pause shows the last 2 s that had speech (held, dimmed), not an empty meter
+    if (call.live)
+    {
+        if (seen.call != call.call)
+        {
+            seen.rxLast = modemcellular::SpeechStats();
+            seen.txLast = modemcellular::SpeechStats();
+        }
+        if (call.rxRecent.speech > 0) {
+            seen.rxLast = call.rxRecent;
+        } else if (seen.rxLast.speech > 0) {
+            call.rxRecent = seen.rxLast;
+            call.rxHeld = true;
+        }
+        if (call.txRecent.speech > 0) {
+            seen.txLast = call.txRecent;
+        } else if (seen.txLast.speech > 0) {
+            call.txRecent = seen.txLast;
+            call.txHeld = true;
+        }
+    }
     seen.call = call.call;
     seen.live = call.live;
     msg->m_calls.append(call);
@@ -2721,7 +2742,9 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
         if (c.onAir && system)
         {
             const int index = static_cast<int>(onAir);
-            row.state = modemamps::ampsModeName(system->mode(index));
+            // a voice channel has no carrier until a call is put on it: idle, not off (a fault)
+            row.state = system->mode(index) == modemamps::AmpsMode::Off ? QString("idle (no call)")
+                : QString(modemamps::ampsModeName(system->mode(index)));
             for (const modemamps::AmpsSystem::TransactionInfo& t : transactions)
             {
                 if (t.channel == index)
