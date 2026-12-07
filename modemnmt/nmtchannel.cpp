@@ -261,13 +261,13 @@ NmtChannel::NmtChannel(const ChannelConfig& config, double sampleRate, double de
         }
     });
     m_superDetector.setSink([this](bool detected, double) { onSupervisory(detected); });
-    m_rxAudio.setSink([this](float* samples, int count) {
+    m_rxAudio.setSink([this](float* samples, const float* ungated, int count) {
         // the call may have been released by an earlier block of this buffer
         if (!callAudioUp()) {
             return;
         }
         meterCall();
-        m_rxMeter.process(samples, count);
+        m_rxMeter.process(ungated, count);      // the phone's level as sent: before the noise gate
         if (m_compandorOn) {
             m_compandor.expand(samples, count);
         }

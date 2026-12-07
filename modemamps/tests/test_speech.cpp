@@ -89,13 +89,14 @@ static void testReceive()
     CHECK(amplitude(quiet, 1000.0, 8000.0) < 0.01);
 }
 
-// The meter of the phone's audio shows a quiet signal: a 1 kHz at 0.22 and at 0.18 (past the
-// noise gate 0.080 and 0.051 rms) are both measured, the quieter one lower
+// The meter of the phone's audio measures before the noise gate: a 1 kHz at 0.22, 0.18 and 0.05
+// (the last under the gate 0.10, zeros for the call) each at its own level as sent, -16.2, -17.9
+// and -29.0 dB rms (the de-emphasis is neutral at 1 kHz)
 static void testMeterQuiet()
 {
     double previousDb = 100.0;
 
-    for (double level : {0.22, 0.18})
+    for (double level : {0.22, 0.18, 0.05})
     {
         AmpsRxSpeech rx(kAmps, kRate);
         modemcellular::SpeechMeter meter(kAmps.voiceMaxDeviation / kAmps.speechDeviation);
@@ -111,7 +112,9 @@ static void testMeterQuiet()
             rx.process(block.data(), 480);
         }
         const modemcellular::SpeechStats s = meter.call();
-        CHECK(s.samples > 0 && s.levelDb() > -30.0 && s.levelDb() < previousDb);
+        const double expectedDb = 20.0 * std::log10(level / std::sqrt(2.0));
+        std::printf("meter at %.2f: %.1f dB rms (expected %.1f)\n", level, s.levelDb(), expectedDb);
+        CHECK(s.samples > 0 && std::fabs(s.levelDb() - expectedDb) < 0.7 && s.levelDb() < previousDb);
         CHECK(s.bandsDb()[2] > -3.0);                       // the 800-1200 Hz band holds it
         previousDb = s.levelDb();
     }

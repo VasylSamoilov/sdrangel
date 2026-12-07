@@ -112,6 +112,20 @@ namespace detail
             p.setPen(pen);
             p.drawLine(lx, r.top(), lx, r.bottom());
         }
+        // the rms level: a small mark under the scale line, its tip on the line (clamped to the scale)
+        if (!s.empty())
+        {
+            const double rmsDb = s.levelDb();
+            const double frac = std::isfinite(rmsDb)
+                ? std::max(0.0, std::min(1.0, (rmsDb - SpeechStats::kLowDb) / (SpeechStats::kHighDb - SpeechStats::kLowDb)))
+                : 0.0;
+            const int mx = x0 + static_cast<int>(std::lround(frac * (SpeechStats::kBins * kBinWidth - 2)));
+            const QPoint tip[3] = { QPoint(mx, r.bottom()), QPoint(mx - 2, r.bottom() + 2), QPoint(mx + 2, r.bottom() + 2) };
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0xe3, 0xe6, 0xea));
+            p.drawPolygon(tip, 3);
+            p.setBrush(Qt::NoBrush);
+        }
     }
 
     inline void paintSpectrum(QPainter& p, const QRect& r, const modemcellular::SpeechStats& s)

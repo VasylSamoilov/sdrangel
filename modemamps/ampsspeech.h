@@ -55,14 +55,15 @@ public:
     AmpsRxSpeech& operator=(const AmpsRxSpeech&) = delete;
 
     void setSink(Sink sink) { m_sink = std::move(sink); }
-    // the meter of the speech (null: none), fed at the level on the air: before the expander
+    // the meter of the speech (null: none), fed at the level the phone sends: before the noise gate
+    // and the expander (the down filter carries that signal as its imaginary part)
     void setMeter(modemcellular::SpeechMeter* meter) { m_meter = meter; }
     // the deviation in Hz; blocks of 160 go to the sink
     void process(const float* samples, int length);
     void reset();
 
 private:
-    void callSample(double sample);
+    void callSample(double sample, double ungated);
 
     modemcellular::SpeechMeter* m_meter = nullptr;
     double m_speechDeviation;
@@ -76,8 +77,14 @@ private:
     modemcellular::BiquadHighpass m_voiceHighpass;
     modemcellular::BiquadLowpass m_voiceLowpass;
     modemcellular::Compandor m_compandor;
+    // the meter's copy of the de-emphasis and voice band, for the speech before the gate (run only
+    // while a meter is set)
+    modemcellular::Emphasis m_meterEmphasis;
+    modemcellular::BiquadHighpass m_meterHighpass;
+    modemcellular::BiquadLowpass m_meterLowpass;
     Sink m_sink;
     std::vector<float> m_block;
+    std::vector<float> m_ungated;       // m_block before the gate
 };
 
 // From the call to the radio: at 8 kHz the gain, the compressor (AMPS: +3 dB, lookahead 4 ms, knee

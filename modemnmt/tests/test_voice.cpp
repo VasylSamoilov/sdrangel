@@ -259,7 +259,7 @@ static void testRxChain()
         RxAudioChain chain(fs);
         std::vector<float> out;
         int blocks = 0;
-        chain.setSink([&](const float* s, int n) {
+        chain.setSink([&](const float* s, const float*, int n) {
             CHECK(n == kCallBlock);
             out.insert(out.end(), s, s + n);
             blocks++;
@@ -285,7 +285,7 @@ static void testRxChain()
     // muted: the first samples of the buffer are silence
     RxAudioChain chain(48000.0);
     std::vector<float> got;
-    chain.setSink([&](const float* s, int n) { got.insert(got.end(), s, s + n); });
+    chain.setSink([&](const float* s, const float*, int n) { got.insert(got.end(), s, s + n); });
     const std::vector<float> x = sine(1000.0, 0.4, 48000.0, 48000);
     chain.process(x.data(), 24000, 24000);
     CHECK(got.size() == 4000);                                  // 0.5 s of 8 kHz = 25 blocks
@@ -324,7 +324,7 @@ static void testRxChain()
     // below 300 Hz and above 3.4 kHz is cut
     RxAudioChain wide(48000.0);
     std::vector<float> low, high;
-    wide.setSink([&](const float* s, int n) { low.insert(low.end(), s, s + n); });
+    wide.setSink([&](const float* s, const float*, int n) { low.insert(low.end(), s, s + n); });
     const std::vector<float> l = sine(50.0, 0.5, 48000.0, 96000);
     wide.process(l.data(), 96000, true);
     CHECK(toneAmplitude(low, low.size() / 2, low.size(), 50.0, kCallRate) < 0.005);
@@ -343,7 +343,7 @@ static void testRxChain()
         {
             RxAudioChain band(rate);
             std::vector<float> out;
-            band.setSink([&](const float* s, int n) { out.insert(out.end(), s, s + n); });
+            band.setSink([&](const float* s, const float*, int n) { out.insert(out.end(), s, s + n); });
             const std::vector<float> in = sine(c.hz, c.passes ? 1.0 : 10.0, rate, static_cast<size_t>(rate));
             band.process(in.data(), static_cast<int>(in.size()), 0);
             double peak = 0.0;
@@ -562,7 +562,7 @@ static void testGateProducts()
     {
         RxAudioChain chain(kRate);
         std::vector<float> out;
-        chain.setSink([&](const float* s, int n) { out.insert(out.end(), s, s + n); });
+        chain.setSink([&](const float* s, const float*, int n) { out.insert(out.end(), s, s + n); });
         const std::vector<float> in = sine(hz, 0.4, kRate, static_cast<size_t>(kRate));
         chain.process(in.data(), static_cast<int>(in.size()), 0);
 
@@ -825,7 +825,7 @@ static void testConfigLimits()
     // at the lowest rate (no room for the supervisory tone) the chain is stable
     RxAudioChain chain(8000.0);
     std::vector<float> got;
-    chain.setSink([&](const float* s, int n) { got.insert(got.end(), s, s + n); });
+    chain.setSink([&](const float* s, const float*, int n) { got.insert(got.end(), s, s + n); });
     const std::vector<float> x = sine(1000.0, 0.4, 8000.0, 8000 * 60);
     chain.process(x.data(), static_cast<int>(x.size()), 0);
     float peak = 0.0f;
@@ -961,8 +961,9 @@ static void testSpeechMeters()
     NmtChannel::Speech s = call.tc->speech();
     CHECK(s.call == 1 && s.live);
     CHECK(s.country == call.phone.country && s.number == call.phone.number);
-    // from the phone: the 1 kHz tone as the receiver passes it, in the 800-1200 Hz band
-    const double rxDb = 20.0 * std::log10(gatedAmplitude(0.4) / std::sqrt(2.0));
+    // from the phone: the 1 kHz tone as the phone sends it (before the noise gate), in the
+    // 800-1200 Hz band
+    const double rxDb = 20.0 * std::log10(0.4 / std::sqrt(2.0));
     CHECK(std::fabs(s.rxCall.levelDb() - rxDb) < 0.5);
     CHECK(s.rxCall.bandsDb()[2] > -1.5);
     CHECK(s.rxRecent.samples > 0 && s.rxRecent.samples <= s.rxCall.samples);
@@ -985,6 +986,18 @@ static void testSpeechMeters()
         std::printf("with the compandor: from the phone %.1f dB, to the phone %.1f dB (in -23.0)\n", c.rxCall.levelDb(), c.txCall.levelDb());
         CHECK(std::fabs(c.rxCall.levelDb() - s.rxCall.levelDb()) < 0.3);
         CHECK(c.txCall.levelDb() > -18.0);
+    }
+
+    // a quiet signal under the noise gate (0.07 < 0.10, as room noise): the gate makes it zeros
+    // for the call, the meter still shows it at its level (-26.1 dB rms)
+    {
+        VoiceCall quiet(2);
+        quiet.air(3.0, phoneTones(1000.0, 0.07, 2, kRate));
+        const NmtChannel::Speech q = quiet.tc->speech();
+        const double quietDb = 20.0 * std::log10(0.07 / std::sqrt(2.0));
+        std::printf("under the gate: from the phone %.1f dB (expected %.1f)\n", q.rxCall.levelDb(), quietDb);
+        CHECK(std::fabs(q.rxCall.levelDb() - quietDb) < 0.5);
+        CHECK(q.rxCall.bandsDb()[2] > -1.5);
     }
 
     // silence from the phone: measured in the recent window (low), the call keeps its tone

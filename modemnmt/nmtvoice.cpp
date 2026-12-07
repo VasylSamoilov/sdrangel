@@ -203,6 +203,7 @@ RxAudioChain::RxAudioChain(double sampleRate) :
 {
     create();
     m_block.reserve(kCallBlock);
+    m_ungated.reserve(kCallBlock);
 }
 
 void RxAudioChain::create()
@@ -223,6 +224,7 @@ void RxAudioChain::reset()
     m_upRemain = 0.0f;
     m_downRemain = 0.0f;
     m_block.clear();
+    m_ungated.clear();
 }
 
 // One sample at 16 kHz: the band pass, then up to 48 kHz.
@@ -248,10 +250,11 @@ void RxAudioChain::gated(double y)
     // threshold and does not go to the network; above it the threshold is taken off and made up
     // again.
     const double a = std::fabs(y);
-    y = (a < kRxNoiseGate) ? 0.0 : ((y >= 0.0) ? 1.0 : -1.0) * (a - kRxNoiseGate) / (1.0 - kRxNoiseGate);
+    const double g = (a < kRxNoiseGate) ? 0.0 : ((y >= 0.0) ? 1.0 : -1.0) * (a - kRxNoiseGate) / (1.0 - kRxNoiseGate);
 
+    // the down filter is complex anyway: the speech before the gate rides along as its imaginary part
     Complex out;
-    if (!m_down.decimate(&m_downRemain, Complex(static_cast<Real>(y), 0.0f), &out)) {
+    if (!m_down.decimate(&m_downRemain, Complex(static_cast<Real>(g), static_cast<Real>(y)), &out)) {
         return;
     }
     m_downRemain += static_cast<Real>(kGateRate / kCallRate);
@@ -259,10 +262,12 @@ void RxAudioChain::gated(double y)
         return;
     }
     m_block.push_back(out.real());
+    m_ungated.push_back(out.imag());
     if (m_block.size() == static_cast<size_t>(kCallBlock))
     {
-        m_sink(m_block.data(), kCallBlock);
+        m_sink(m_block.data(), m_ungated.data(), kCallBlock);
         m_block.clear();
+        m_ungated.clear();
     }
 }
 

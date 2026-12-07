@@ -178,12 +178,15 @@ constexpr double kRxNoiseGate = 0.10;
 // - up to 48 kHz, the noise gate there (its products then are osmocom-analog's: at 16 kHz they
 //   folded into the band, 23 dB below a tone);
 // - down to 8 kHz (Interpolator, the 8 kHz samples only), in blocks of 160.
+// The same down filter carries, as the imaginary part, the speech before the gate: what the call
+// meter measures (the phone's level as sent, quiet speech and room noise not turned into zeros).
 // The sharp band edges are made at 16 kHz, a third of the work they would be at 48 kHz.
 class MODEMNMT_API RxAudioChain
 {
 public:
-    // The samples are valid during the call only; the sink may change them in place.
-    using Sink = std::function<void(float* samples, int count)>;
+    // The samples are valid during the call only; the sink may change them in place. ungated: the
+    // same block before the noise gate, for the call meter.
+    using Sink = std::function<void(float* samples, const float* ungated, int count)>;
 
     explicit RxAudioChain(double sampleRate);
     // the Interpolator holds its taps by pointer and must not be copied
@@ -213,6 +216,7 @@ private:
     Real m_downRemain;
     Sink m_sink;
     std::vector<float> m_block;
+    std::vector<float> m_ungated;       // m_block before the gate
 };
 
 // Audio from the call towards the radio: modemcellular's TxAudioSource (8 kHz to the channel rate).

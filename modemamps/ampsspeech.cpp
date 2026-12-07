@@ -53,10 +53,14 @@ AmpsRxSpeech::AmpsRxSpeech(const AmpsAir& air, double sampleRate) :
     m_emphasis(modemcellular::kAudioSampleRate),
     m_voiceHighpass(300.0, modemcellular::kAudioSampleRate, 2),
     m_voiceLowpass(3400.0, modemcellular::kAudioSampleRate, 2),
-    m_compandor(modemcellular::kAudioSampleRate, 3.0, 13.5)
+    m_compandor(modemcellular::kAudioSampleRate, 3.0, 13.5),
+    m_meterEmphasis(modemcellular::kAudioSampleRate),
+    m_meterHighpass(300.0, modemcellular::kAudioSampleRate, 2),
+    m_meterLowpass(3400.0, modemcellular::kAudioSampleRate, 2)
 {
     m_down.create(kPhases, sampleRate, kDownCutoff, kDownTapsPerPhase);
     m_block.reserve(modemcellular::TxAudioSource::kBlock);
+    m_ungated.reserve(modemcellular::TxAudioSource::kBlock);
 }
 
 void AmpsRxSpeech::reset()
@@ -70,6 +74,10 @@ void AmpsRxSpeech::reset()
     m_voiceLowpass.reset();
     m_compandor.reset();
     m_block.clear();
+    m_meterEmphasis = modemcellular::Emphasis(modemcellular::kAudioSampleRate);
+    m_meterHighpass.reset();
+    m_meterLowpass.reset();
+    m_ungated.clear();
 }
 
 void AmpsRxSpeech::process(const float* samples, int length)
@@ -81,20 +89,22 @@ void AmpsRxSpeech::process(const float* samples, int length)
         x = m_notch.process(m_highpass.process(x));
         // the noise gate, above it the threshold taken off and made up again (osmocom)
         const double a = std::fabs(x);
-        x = (a < kRxNoiseGate) ? 0.0 : ((x >= 0.0) ? 1.0 : -1.0) * (a - kRxNoiseGate) / (1.0 - kRxNoiseGate);
+        const double g = (a < kRxNoiseGate) ? 0.0 : ((x >= 0.0) ? 1.0 : -1.0) * (a - kRxNoiseGate) / (1.0 - kRxNoiseGate);
 
+        // the down filter is complex anyway: the speech before the gate rides along as its imaginary part
         Complex out;
-        if (m_down.decimate(&m_remain, Complex(static_cast<Real>(x), 0.0f), &out))
+        if (m_down.decimate(&m_remain, Complex(static_cast<Real>(g), static_cast<Real>(x)), &out))
         {
             m_remain += m_distance;
-            callSample(out.real());
+            callSample(out.real(), out.imag());
         }
     }
 }
 
-void AmpsRxSpeech::callSample(double sample)
+void AmpsRxSpeech::callSample(double sample, double ungated)
 {
     m_block.push_back(static_cast<float>(sample));
+    m_ungated.push_back(static_cast<float>(ungated));
     if (m_block.size() < static_cast<size_t>(modemcellular::TxAudioSource::kBlock)) {
         return;
     }
@@ -106,14 +116,23 @@ void AmpsRxSpeech::callSample(double sample)
     for (int i = 0; i < n; i++) {
         s[i] = static_cast<float>(m_voiceLowpass.process(m_voiceHighpass.process(s[i])));
     }
-    if (m_meter) {
-        m_meter->process(s, n);         // as on the air, before the expander (as NMT's)
+    if (m_meter)
+    {
+        // the phone's level as sent: before the noise gate (and the expander), through the same
+        // de-emphasis and voice band as the call's audio
+        float* u = m_ungated.data();
+        m_meterEmphasis.de(u, n);
+        for (int i = 0; i < n; i++) {
+            u[i] = static_cast<float>(m_meterLowpass.process(m_meterHighpass.process(u[i])));
+        }
+        m_meter->process(u, n);
     }
     m_compandor.expand(s, n);
     if (m_sink) {
         m_sink(s, n);
     }
     m_block.clear();
+    m_ungated.clear();
 }
 
 AmpsTxSpeech::AmpsTxSpeech(const AmpsAir& air, double sampleRate) :
