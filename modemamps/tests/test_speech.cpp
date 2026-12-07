@@ -87,6 +87,34 @@ static void testReceive()
     CHECK(amplitude(quiet, 1000.0, 8000.0) < 0.01);
 }
 
+// The meter of the phone's speech counts quiet speech: a 1 kHz at 0.22 (0.080 rms past the noise
+// gate, below the noise gate's own 0.10) is speech, at 0.18 (0.051 rms) pause
+static void testMeterGate()
+{
+    for (double level : {0.22, 0.18})
+    {
+        AmpsRxSpeech rx(kRate);
+        modemcellular::SpeechMeter meter(kMeterGate, kVoiceMaxDeviation / kSpeechDeviation);
+        std::vector<float> block(480);
+        int n = 0;
+
+        rx.setMeter(&meter);
+        for (int b = 0; b < 100; b++)
+        {
+            for (auto& v : block) {
+                v = static_cast<float>(level * kSpeechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
+            }
+            rx.process(block.data(), 480);
+        }
+        const modemcellular::SpeechStats s = meter.call();
+        if (level > 0.2) {
+            CHECK(s.speech > 0 && s.pauseShare() < 0.1);
+        } else {
+            CHECK(s.speech == 0 && s.pause > 0);
+        }
+    }
+}
+
 // one second of the call's 1 kHz at level towards the radio
 static std::vector<float> transmit(double level, double hz, AmpsTxSpeech& tx)
 {
@@ -130,6 +158,7 @@ static void testTransmit()
 int main()
 {
     testReceive();
+    testMeterGate();
     testTransmit();
 
     if (g_failures == 0) {
