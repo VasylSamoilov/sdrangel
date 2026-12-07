@@ -123,10 +123,11 @@ void CellularCallPanel::paintEvent(QPaintEvent *)
     const int levelW = D::levelWidth() * kPanelScale;
     const int spectrumW = D::spectrumWidth() * kPanelScale;
     const int h = 14 * kPanelScale;
-    struct Row { QString arrow; QString name; const SpeechStats *stats; };
+    struct Row { QString arrow; QString name; const SpeechStats *stats; bool held; };
     const SpeechStats& rx = m_live ? m_call.rxRecent : m_call.rxCall;
     const SpeechStats& tx = m_live ? m_call.txRecent : m_call.txCall;
-    const Row rows[2] = {{CellularSpeechPaint::up(), "from the phone", &rx}, {CellularSpeechPaint::down(), "to the phone", &tx}};
+    const Row rows[2] = {{CellularSpeechPaint::up(), "from the phone", &rx, m_live && m_call.rxHeld},
+        {CellularSpeechPaint::down(), "to the phone", &tx, m_live && m_call.txHeld}};
 
     for (const Row& r : rows)
     {
@@ -138,15 +139,19 @@ void CellularCallPanel::paintEvent(QPaintEvent *)
         {
             // the small drawings, scaled: the same code as the grid and the tiles
             p.save();
+            if (r.held) {
+                p.setOpacity(0.55);
+            }
             p.translate(x, y + (rh - h) / 2);
             p.scale(kPanelScale, kPanelScale);
             D::paintLevel(p, QRect(0, 0, D::levelWidth(), 14), *r.stats);
             D::paintSpectrum(p, QRect(D::levelWidth() + D::kGap, 0, D::spectrumWidth(), 14), *r.stats);
             p.restore();
             x += levelW + D::kGap * kPanelScale + spectrumW + 10;
-            p.setPen(m_live ? palette().color(QPalette::WindowText) : muted);
+            p.setPen(m_live && !r.held ? palette().color(QPalette::WindowText) : muted);
+            const QString text = r.held ? "pause, last speech: " + panelText(*r.stats) : panelText(*r.stats);
             p.drawText(QRect(x, y, width() - x - 4, rh), Qt::AlignVCenter | Qt::AlignLeft,
-                fm.elidedText(panelText(*r.stats), Qt::ElideRight, width() - x - 4));
+                fm.elidedText(text, Qt::ElideRight, width() - x - 4));
         }
         y += rh;
     }
@@ -169,7 +174,8 @@ QString CellularSpeechPaint::text(const CellularCallSpeech& call, bool whole)
 
     return QString("%1\n%2 from the phone (demodulated): %3\n%4 to the phone (to the modulator): %5\n"
         "Limit 4.7 kHz deviation. Transmitter's limiter in the call: %6 blocks")
-        .arg(head).arg(up()).arg(directionText(rx)).arg(down()).arg(directionText(tx)).arg(call.limited);
+        .arg(head).arg(up()).arg((!whole && call.rxHeld ? "pause, last speech: " : "") + directionText(rx))
+        .arg(down()).arg((!whole && call.txHeld ? "pause, last speech: " : "") + directionText(tx)).arg(call.limited);
 }
 
 QRect CellularSpeechPaint::speakerRect(const QRect& rect)
@@ -298,9 +304,9 @@ void CellularSpeechLine::paintEvent(QPaintEvent *)
     p.drawText(QRect(x, y, fm.horizontalAdvance(who) + 2, h), Qt::AlignVCenter | Qt::AlignLeft, who);
     x += fm.horizontalAdvance(who) + 10;
     const int w = CellularSpeechPaint::lineWidth(fm);
-    CellularSpeechPaint::direction(p, QRect(x, y, w, h), CellularSpeechPaint::up(), rx, dim);
+    CellularSpeechPaint::direction(p, QRect(x, y, w, h), CellularSpeechPaint::up(), rx, dim || m_call.rxHeld);
     x += w + 8;
-    CellularSpeechPaint::direction(p, QRect(x, y, w, h), CellularSpeechPaint::down(), tx, dim);
+    CellularSpeechPaint::direction(p, QRect(x, y, w, h), CellularSpeechPaint::down(), tx, dim || m_call.txHeld);
 }
 
 CellularSpeechDelegate::CellularSpeechDelegate(QObject *parent, int numberRole, Lookup lookup) :
@@ -340,8 +346,8 @@ void CellularSpeechDelegate::paint(QPainter *painter, const QStyleOptionViewItem
     if (live) {
         CellularSpeechPaint::speaker(*painter, CellularSpeechPaint::speakerRect(option.rect), seen->call.listen);
     }
-    CellularSpeechPaint::direction(*painter, line, CellularSpeechPaint::up(), rx, !live);
-    CellularSpeechPaint::direction(*painter, line.translated(0, h), CellularSpeechPaint::down(), tx, !live);
+    CellularSpeechPaint::direction(*painter, line, CellularSpeechPaint::up(), rx, !live || seen->call.rxHeld);
+    CellularSpeechPaint::direction(*painter, line.translated(0, h), CellularSpeechPaint::down(), tx, !live || seen->call.txHeld);
     painter->restore();
 }
 
