@@ -127,7 +127,8 @@ double CarrierRadio::centreFor(const std::vector<double>& frequencies, double ha
         return false;
     };
     const auto takes = [low, high, half, rate](double centre) {
-        return rate <= 0.0 || (low - half >= centre - 0.375 * rate && high + half <= centre + 0.375 * rate);
+        const double usable = kUsableFraction * rate / 2.0;
+        return rate <= 0.0 || (low - half >= centre - usable && high + half <= centre + usable);
     };
     if (!onCarrier(middle)) {
         return middle;
@@ -139,6 +140,18 @@ double CarrierRadio::centreFor(const std::vector<double>& frequencies, double ha
         }
     }
     return middle;
+}
+
+double CarrierRadio::rateFor(const std::vector<double>& frequencies, double half)
+{
+    if (frequencies.empty()) {
+        return kMinRate;
+    }
+    const double low = *std::min_element(frequencies.begin(), frequencies.end());
+    const double high = *std::max_element(frequencies.begin(), frequencies.end());
+    // rounded to whole kS/s, a hair under so that exact spans do not round up
+    const double needed = std::ceil((high - low + 2.0 * half) / kUsableFraction / 1e3 - 1e-9) * 1e3;
+    return std::max(needed, static_cast<double>(kMinRate));
 }
 
 // ---- receiver ----

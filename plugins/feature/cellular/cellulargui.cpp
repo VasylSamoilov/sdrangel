@@ -852,10 +852,16 @@ QString CellularNetworkDialog::describeDevice(const char *name, int index, bool 
     QString s = QString(" The %1 (%2%3) at %4 MHz, %5 kS/s: %6").arg(name).arg(tx ? "T" : "R").arg(index)
         .arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
         .arg(fits ? "<span style=\"color:#5fd07f;\">fits</span>" : "<span style=\"color:#ff6060;\">does not fit</span>");
-    if (!fits)
+    const double needed = modemcellular::CarrierRadio::rateFor(frequencies, half);
+    if (!fits && rate > 0 && rate < needed)
+    {
+        // no centre takes them: the rate is the fix
+        s += QString(": its rate has to be at least %1 kS/s").arg(needed / 1e3, 0, 'f', 0);
+    }
+    else if (!fits)
     {
         suggested = modemcellular::CarrierRadio::centreFor(frequencies, half, rate);
-        s += QString(": Centre puts it on %1 MHz").arg(suggested / 1e6, 0, 'f', 4);
+        s += QString(" (any centre that takes the carriers; Centre: %1 MHz)").arg(suggested / 1e6, 0, 'f', 4);
     }
     return s + ".";
 }

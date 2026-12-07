@@ -145,11 +145,23 @@ struct Uncovered
         if (!any) {
             return QString();
         }
-        // the fix first: a narrow cell shows that much
-        return QString("centre the %1 on %2 MHz (at %3 MHz, %4 kS/s it misses the %5 %6 MHz)")
-            .arg(device).arg(modemcellular::CarrierRadio::centreFor(all, half, span.sampleRate) / 1e6, 0, 'f', 4)
-            .arg(span.centre / 1e6, 0, 'f', 4).arg(span.sampleRate / 1e3, 0, 'f', 0).arg(link)
-            .arg(low == high ? QString::number(low / 1e6, 'f', 4) : QString("%1 - %2").arg(low / 1e6, 0, 'f', 4).arg(high / 1e6, 0, 'f', 4));
+        // the problem first (a narrow cell shows that much), then one way out: any centre that takes
+        // the carriers will do; a rate too low for their span is fixed by no centre
+        const double needed = modemcellular::CarrierRadio::rateFor(all, half);
+        if (span.sampleRate > 0.0 && span.sampleRate < needed)
+        {
+            const double allLow = *std::min_element(all.begin(), all.end());
+            const double allHigh = *std::max_element(all.begin(), all.end());
+            return QString("the %1 rate is too low: the %2 spans %3 MHz, %4 kS/s takes %5 MHz; %6 kS/s at least")
+                .arg(device).arg(link).arg((allHigh - allLow + 2.0 * half) / 1e6, 0, 'f', 3)
+                .arg(span.sampleRate / 1e3, 0, 'f', 0)
+                .arg(modemcellular::CarrierRadio::kUsableFraction * span.sampleRate / 1e6, 0, 'f', 3)
+                .arg(needed / 1e3, 0, 'f', 0);
+        }
+        return QString("the %1 at %2 MHz misses the %3 %4 MHz (e.g. %5 MHz takes it)")
+            .arg(device).arg(span.centre / 1e6, 0, 'f', 4).arg(link)
+            .arg(low == high ? QString::number(low / 1e6, 'f', 4) : QString("%1 - %2").arg(low / 1e6, 0, 'f', 4).arg(high / 1e6, 0, 'f', 4))
+            .arg(modemcellular::CarrierRadio::centreFor(all, half, span.sampleRate) / 1e6, 0, 'f', 4);
     }
 };
 

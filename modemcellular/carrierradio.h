@@ -69,6 +69,10 @@ public:
     // carrier), not on one of them (it would sit on the DC of the device): their middle, half a
     // carrier aside if one is there and the span allows it (rate 0: unknown, any side).
     static double centreFor(const std::vector<double>& frequencies, double half, double rate);
+    // the part of a stream its carriers may use (as the base stations take it), and the lowest
+    // rate (whole kS/s, at least kMinRate) whose usable part takes carriers at these frequencies
+    static constexpr double kUsableFraction = 0.75;
+    static double rateFor(const std::vector<double>& frequencies, double half);
 };
 
 // Receiver: stream samples in, a batch of all carriers per block out.

@@ -65,6 +65,12 @@ static void testRates()
     // no room to move aside: the middle all the same
     CHECK(CarrierRadio::centreFor({100.0e6, 100.03e6, 100.06e6}, 15e3, 120e3) == 100.03e6);
     CHECK(CarrierRadio::centreFor({}, 15e3, 1e6) == 0.0);
+    // the rate carriers need: span with their bands over the usable part, whole kS/s, at least 96 kS/s
+    CHECK(CarrierRadio::rateFor({880.59e6, 880.68e6, 880.77e6, 880.86e6}, 15e3) == 400e3);
+    CHECK(CarrierRadio::rateFor({463.0e6, 463.1e6}, 12.5e3) == 167e3);
+    CHECK(CarrierRadio::rateFor({463.0e6, 463.0435e6}, 12.5e3) == 92e3 + 4e3);     // 91.4 -> 92 -> the least, 96
+    CHECK(CarrierRadio::rateFor({880.0e6, 880.045e6}, 15e3) == 100e3);             // exactly 100: not 101
+    CHECK(CarrierRadio::rateFor({}, 15e3) == 96e3);
     CHECK(!CarrierReceiver(50000.0).valid());
     CHECK(CarrierReceiver(1e6).valid());
     CHECK(CarrierTransmitter(2e6).valid());
