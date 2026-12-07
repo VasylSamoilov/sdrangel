@@ -50,6 +50,7 @@ struct AmpsCarrierConfig
 struct AmpsNetworkConfig
 {
     int id = 0;                     // the carrier ids are id * kIdStride + channel number
+    AmpsVariant variant = AmpsVariant::Amps;
     uint16_t sid = 0;               // the system identification (osmocom -S sid=)
     int dcc = 0;
     int msPower = 4;                // the power level of the phones (osmocom's ms_power: CMAC, VMAC)

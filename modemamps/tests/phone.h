@@ -32,8 +32,11 @@
 #include "ampsmessages.h"
 #include "ampsrecc.h"
 #include "ampsstream.h"
+#include "ampsvariant.h"
 
 using namespace modemamps;
+
+static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 static int g_failures = 0;
 
@@ -56,7 +59,7 @@ class FoccReader
 {
 public:
     FoccReader() :
-        m_demod(kRate, kFskBitRate, kFskDeviation)
+        m_demod(kRate, kAmps.bitRate, kAmps.fskDeviation)
     {
         m_demod.setBitSink([this](int bit, double quality, double) {
             if (m_inFrame) {
@@ -133,7 +136,7 @@ class PhoneTx
 {
 public:
     PhoneTx() :
-        m_mod(kRate, kFskBitRate, kFskDeviation)
+        m_mod(kRate, kAmps.bitRate, kAmps.fskDeviation)
     {
         m_mod.setBitSource([this]() {
             if (m_bits.empty()) {

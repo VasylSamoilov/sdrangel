@@ -37,11 +37,12 @@ static int g_failures = 0;
     } while (0)
 
 static const double kRate = 48000.0;
+static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 // The bits as a phone sends them (silence before and after), into the receiver
 static void send(ReverseReceiver& rx, const std::vector<uint8_t>& bits, bool invert)
 {
-    ManchesterModulator mod(kRate, kFskBitRate, kFskDeviation);
+    ManchesterModulator mod(kRate, kAmps.bitRate, kAmps.fskDeviation);
     size_t next = 0;
     std::vector<float> block(480, 0.0f);
 
@@ -88,7 +89,7 @@ static void testRecc()
 
     for (bool invert : {false, true})
     {
-        ReverseReceiver rx(kRate, false);
+        ReverseReceiver rx(kAmps, kRate, false);
         const std::vector<ReverseBurst> b = receive(rx, reccMessage(2, w), invert);
 
         CHECK(b.size() == 2);
@@ -106,7 +107,7 @@ static void testRecc()
 static void testRvc()
 {
     const uint64_t w = encodeWord(words::kRvcOrderConfirmation, {{"F", 1}, {"T", 1}, {"ORDER", kOrderAlert}});
-    ReverseReceiver rx(kRate, false);
+    ReverseReceiver rx(kAmps, kRate, false);
     std::vector<ReverseBurst> b;
 
     rx.setChannel(ReverseReceiver::ChannelRvc);
@@ -126,7 +127,7 @@ static void testRvcWords()
 {
     const uint64_t w1 = encodeWord(words::kRvcDigits, {{"F", 1}, {"NAWC", 1}, {"DIGIT 1", 3}});
     const uint64_t w2 = encodeWord(words::kRvcDigits, {{"F", 0}, {"NAWC", 0}, {"DIGIT 1", 7}});
-    ReverseReceiver rx(kRate, false);
+    ReverseReceiver rx(kAmps, kRate, false);
     std::vector<ReverseBurst> b;
 
     rx.setChannel(ReverseReceiver::ChannelRvc);
@@ -162,7 +163,7 @@ static void testVote()
     for (int i = 0; i < 5; i++) {
         bits[kReccPrecursorBits + i * 48 + 5 + 7 * i] ^= 1;
     }
-    ReverseReceiver rx(kRate, false);
+    ReverseReceiver rx(kAmps, kRate, false);
     const std::vector<ReverseBurst> b = receive(rx, bits, false);
 
     CHECK(!b.empty());
@@ -177,7 +178,7 @@ static void testVote()
     for (int i = 0; i < 3; i++) {
         bits[kReccPrecursorBits + i * 48 + 9] ^= 1;
     }
-    ReverseReceiver rx2(kRate, false);
+    ReverseReceiver rx2(kAmps, kRate, false);
     const std::vector<ReverseBurst> b2 = receive(rx2, bits, false);
     CHECK(b2.size() == 1 && !b2.empty() && b2[0].okCount == 2 && !b2[0].valid() && b2[0].word() == 0);
 }
@@ -188,9 +189,9 @@ static void testTolerant()
     std::vector<uint8_t> bits = reccMessage(1, registration());
     bits[kReccDottingBits + 3] ^= 1;
 
-    ReverseReceiver strict(kRate, false);
+    ReverseReceiver strict(kAmps, kRate, false);
     CHECK(receive(strict, bits, false).empty());
-    ReverseReceiver tolerant(kRate, true);
+    ReverseReceiver tolerant(kAmps, kRate, true);
     const std::vector<ReverseBurst> b = receive(tolerant, bits, false);
     CHECK(b.size() == 2 && b[0].dcc == 1);
 }

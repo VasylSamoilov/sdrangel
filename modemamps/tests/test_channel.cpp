@@ -45,14 +45,14 @@ struct Bench
     AmpsChannel cc;
     AmpsChannel vc;
     AmpsChannel vc2;                    // 359, SAT colour code 1: the channel of a handoff
-    SatTone phoneSatTone2{kRate, 1};    // the phone transponding its SAT there
+    SatTone phoneSatTone2{kAmps, kRate, 1};    // the phone transponding its SAT there
     bool onVoice2 = false;
     FoccReader focc;
     PhoneTx phone;
     PhoneTx vcPhone;                    // the phone's messages on the RVC
     bool vcData = false;
-    SatDetector phoneSat{kRate};        // the phone hears the SAT of the voice channel
-    SatTone phoneSatTone{kRate, 0};     // and transponds it
+    SatDetector phoneSat{kAmps, kRate}; // the phone hears the SAT of the voice channel
+    SatTone phoneSatTone{kAmps, kRate, 0};      // and transponds it
     bool onVoice = false;
     bool tone = false;
     double toneLevel = 1.0;             // of the FSK deviation
@@ -121,14 +121,14 @@ struct Bench
                 for (int i = 0; i < kBlock; i++)
                 {
                     m_noise = m_noise * 1103515245u + 12345u;
-                    in[i] = static_cast<float>((static_cast<double>(m_noise >> 8) / 16777216.0 * 2.0 - 1.0) * 2.0 * kVoiceMaxDeviation);
+                    in[i] = static_cast<float>((static_cast<double>(m_noise >> 8) / 16777216.0 * 2.0 - 1.0) * 2.0 * kAmps.voiceMaxDeviation);
                 }
             }
             else if (onVoice)
             {
                 phoneSatTone.add(in.data(), kBlock);
                 for (int i = 0; tone && i < kBlock; i++) {
-                    in[i] += static_cast<float>(toneLevel * kFskDeviation * std::sin(2.0 * kPi * kSignallingToneHz * (t + i / kRate)));
+                    in[i] += static_cast<float>(toneLevel * kAmps.fskDeviation * std::sin(2.0 * kPi * kAmps.signallingToneHz * (t + i / kRate)));
                 }
                 for (int i = 0; speechHz > 0.0 && i < kBlock; i++) {
                     in[i] += static_cast<float>(2900.0 * std::sin(2.0 * kPi * speechHz * (t + i / kRate)));
@@ -209,7 +209,7 @@ static void testCall()
     b.run(1.0);
     CHECK(b.system.mode(1) == AmpsMode::Audio);
     // the network's 1 kHz at the speech level, about 1.27 of 2.9 kHz after gain, compressor and emphasis
-    CHECK(b.vc1kHz > 0.9 * kSpeechDeviation && b.vc1kHz < 1.6 * kSpeechDeviation);
+    CHECK(b.vc1kHz > 0.9 * kAmps.speechDeviation && b.vc1kHz < 1.6 * kAmps.speechDeviation);
 
     // the meters of the call: the network's tone to the phone, from the phone only its SAT (notched
     // out: measured, low)
@@ -385,7 +385,7 @@ static void testSpeechBandEdge()
         b.onVoice = true;
         b.run(1.0);
         CHECK(b.system.mode(1) == AmpsMode::Audio);
-        AmpsRxSpeech reference(kRate);
+        AmpsRxSpeech reference(kAmps, kRate);
         std::vector<float> heard;
         reference.setSink([&heard](float* s, int n) { heard.insert(heard.end(), s, s + n); });
         b.reference = &reference;
@@ -471,7 +471,7 @@ static void testCombined()
     AmpsChannel ch(system, 0, kRate);
     FoccReader focc;
     PhoneTx phone;
-    SatTone phoneSat{kRate, 0};
+    SatTone phoneSat{kAmps, kRate, 0};
     bool onVoice = false;
     bool tone = false;
     int clears = 0;
@@ -486,7 +486,7 @@ static void testCombined()
                 phoneSat.add(in.data(), kBlock);
             }
             for (int i = 0; tone && i < kBlock; i++) {
-                in[i] += static_cast<float>(kFskDeviation * std::sin(2.0 * kPi * kSignallingToneHz * (t + i / kRate)));
+                in[i] += static_cast<float>(kAmps.fskDeviation * std::sin(2.0 * kPi * kAmps.signallingToneHz * (t + i / kRate)));
             }
             ch.receive(in.data(), kBlock);
             ch.render(out.data(), kBlock);

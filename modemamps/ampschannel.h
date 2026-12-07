@@ -82,6 +82,7 @@ private:
     void meterMode(AmpsMode mode);
 
     AmpsSystem& m_system;
+    const AmpsAir& m_air;               // the system's values on the air
     int m_index;
     bool m_control;
     int m_scc;

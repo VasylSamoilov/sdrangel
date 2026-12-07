@@ -43,7 +43,8 @@ FoccMessage FoccMessage::voiceChannel(uint8_t dcc, uint32_t min1, uint16_t min2,
     return m;
 }
 
-FoccTransmitter::FoccTransmitter() :
+FoccTransmitter::FoccTransmitter(const AmpsAir& air) :
+    m_overheadRepeat(air.overheadRepeat),
     m_trainPos(0),
     m_frameCount(0),
     m_sending(false),
@@ -55,7 +56,7 @@ FoccTransmitter::FoccTransmitter() :
 
 uint64_t FoccTransmitter::nextWord()
 {
-    // the overhead train every kOverheadRepeat frames, one word per frame
+    // the overhead train every m_overheadRepeat frames, one word per frame
     if (m_frameCount == 0 && m_trainPos >= m_train.size())
     {
         m_train = m_si.overheadTrain(m_regid ? m_regid() : 0);
@@ -64,7 +65,7 @@ uint64_t FoccTransmitter::nextWord()
     if (m_trainPos < m_train.size())
     {
         const uint64_t word = m_train[m_trainPos++];
-        if (++m_frameCount >= kOverheadRepeat) {
+        if (++m_frameCount >= m_overheadRepeat) {
             m_frameCount = 0;
         }
         return word;
@@ -97,7 +98,7 @@ uint64_t FoccTransmitter::nextWord()
             if (++m_repeat == kMessageRepeats)
             {
                 m_sending = false;
-                if (m_frameCount >= kOverheadRepeat) {
+                if (m_frameCount >= m_overheadRepeat) {
                     m_frameCount = 0;
                 }
             }
@@ -105,7 +106,7 @@ uint64_t FoccTransmitter::nextWord()
         return word;
     }
 
-    if (++m_frameCount >= kOverheadRepeat) {
+    if (++m_frameCount >= m_overheadRepeat) {
         m_frameCount = 0;
     }
     return m_si.controlFiller();

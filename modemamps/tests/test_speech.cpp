@@ -36,6 +36,7 @@ static int g_failures = 0;
 
 static const double kPi = 3.14159265358979323846;
 static const double kRate = 48000.0;
+static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 // the amplitude of a frequency in the second half of x
 static double amplitude(const std::vector<float>& x, double hz, double rate)
@@ -54,8 +55,8 @@ static double amplitude(const std::vector<float>& x, double hz, double rate)
 // one second of a 1 kHz tone of level (1.0 = 2.9 kHz deviation) with the SAT, through the receiver
 static std::vector<float> receive(double level)
 {
-    AmpsRxSpeech rx(kRate);
-    SatTone sat(kRate, 1);
+    AmpsRxSpeech rx(kAmps, kRate);
+    SatTone sat(kAmps, kRate, 1);
     std::vector<float> out;
     std::vector<float> block(480);
     int n = 0;
@@ -64,7 +65,7 @@ static std::vector<float> receive(double level)
     for (int b = 0; b < 100; b++)
     {
         for (auto& v : block) {
-            v = static_cast<float>(level * kSpeechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
+            v = static_cast<float>(level * kAmps.speechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
         }
         sat.add(block.data(), 480);
         rx.process(block.data(), 480);
@@ -95,8 +96,8 @@ static void testMeterQuiet()
 
     for (double level : {0.22, 0.18})
     {
-        AmpsRxSpeech rx(kRate);
-        modemcellular::SpeechMeter meter(kVoiceMaxDeviation / kSpeechDeviation);
+        AmpsRxSpeech rx(kAmps, kRate);
+        modemcellular::SpeechMeter meter(kAmps.voiceMaxDeviation / kAmps.speechDeviation);
         std::vector<float> block(480);
         int n = 0;
 
@@ -104,7 +105,7 @@ static void testMeterQuiet()
         for (int b = 0; b < 100; b++)
         {
             for (auto& v : block) {
-                v = static_cast<float>(level * kSpeechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
+                v = static_cast<float>(level * kAmps.speechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
             }
             rx.process(block.data(), 480);
         }
@@ -135,23 +136,23 @@ static std::vector<float> transmit(double level, double hz, AmpsTxSpeech& tx)
 // Towards the radio: +3 dB, the compressor, the pre-emphasis; a loud tone held at 12 kHz
 static void testTransmit()
 {
-    AmpsTxSpeech tx(kRate);
+    AmpsTxSpeech tx(kAmps, kRate);
     const std::vector<float> out = transmit(1.0, 1000.0, tx);
-    const double a = amplitude(out, 1000.0, kRate) / kSpeechDeviation;
+    const double a = amplitude(out, 1000.0, kRate) / kAmps.speechDeviation;
     // +3 dB and the 2:1 compressor: 1.414^0.5 = 1.189; the shelf (318.3 us to 2 kHz) is 2.13 at
     // 1 kHz, halved 1.066 (osmocom's scale of 0.5 takes 2.0 out): 1.267
-    const double expected = std::sqrt(std::pow(10.0, kTxGainDb / 20.0)) * 1.066;
+    const double expected = std::sqrt(std::pow(10.0, kAmps.txGainDb / 20.0)) * 1.066;
 
     CHECK(std::fabs(a / expected - 1.0) < 0.03);
     CHECK(tx.limited() == 0);
 
-    AmpsTxSpeech loud(kRate);
+    AmpsTxSpeech loud(kAmps, kRate);
     const std::vector<float> l = transmit(20.0, 3000.0, loud);
     double peak = 0.0;
     for (float v : l) {
         peak = std::max(peak, static_cast<double>(std::fabs(v)));
     }
-    CHECK(peak <= kVoiceMaxDeviation + 1.0 && peak > 0.9 * kVoiceMaxDeviation);
+    CHECK(peak <= kAmps.voiceMaxDeviation + 1.0 && peak > 0.9 * kAmps.voiceMaxDeviation);
     CHECK(loud.limited() > 0);
 }
 

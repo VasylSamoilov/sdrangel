@@ -52,7 +52,7 @@ static bool isFiller(uint64_t word)
 
 static FoccTransmitter transmitter()
 {
-    FoccTransmitter tx;
+    FoccTransmitter tx(ampsAir(AmpsVariant::Amps));
     SystemInfo si;
 
     si.sid = 54;
@@ -73,7 +73,7 @@ static void testIdle()
         for (int i = 1; i < 6; i++) {
             CHECK(!isFiller(tx.nextWord()));
         }
-        for (int i = 6; i < FoccTransmitter::kOverheadRepeat; i++) {
+        for (int i = 6; i < 17; i++) {
             CHECK(isFiller(tx.nextWord()));
         }
     }

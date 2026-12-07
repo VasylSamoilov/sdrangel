@@ -29,19 +29,16 @@
 #include "emphasis.h"
 #include "speechmeter.h"
 #include "txaudiosource.h"
+#include "ampsvariant.h"
 #include "export.h"
 
 // The speech of an AMPS voice channel, osmocom-analog's tuned path (amps/dsp.c sender_send and
 // sender_receive_audio), on SDRangel's and modemcellular's primitives. The radio side is the
-// frequency deviation in Hz at the channel rate, the call side 8 kHz with 1.0 the speech level:
-// 2.9 kHz deviation at 1 kHz.
+// frequency deviation in Hz at the channel rate, the call side 8 kHz with 1.0 the speech level of
+// the system (AmpsAir: AMPS 2.9 kHz deviation at 1 kHz).
 namespace modemamps
 {
 
-constexpr double kSpeechDeviation = 2900.0;         // Hz at 1 kHz
-// TIA/EIA-553-A 3.1.3.1.3: the voice is limited to 12 kHz deviation, the SAT not counted (osmocom)
-constexpr double kVoiceMaxDeviation = 12000.0;
-constexpr double kTxGainDb = 3.0;                   // osmocom: the speech gain before the compressor
 constexpr double kTxKneeDb = 8.0;                   // osmocom: the knee of the compressor
 constexpr double kRxNoiseGate = 0.10;               // osmocom: the noise gate of the received audio
 
@@ -53,7 +50,7 @@ class MODEMAMPS_API AmpsRxSpeech
 public:
     using Sink = std::function<void(float* samples, int count)>;
 
-    explicit AmpsRxSpeech(double sampleRate);
+    AmpsRxSpeech(const AmpsAir& air, double sampleRate);
     AmpsRxSpeech(const AmpsRxSpeech&) = delete;
     AmpsRxSpeech& operator=(const AmpsRxSpeech&) = delete;
 
@@ -68,6 +65,7 @@ private:
     void callSample(double sample);
 
     modemcellular::SpeechMeter* m_meter = nullptr;
+    double m_speechDeviation;
     double m_sampleRate;
     modemcellular::BiquadHighpass m_highpass;
     modemcellular::BiquadNotch m_notch;
@@ -82,16 +80,17 @@ private:
     std::vector<float> m_block;
 };
 
-// From the call to the radio: at 8 kHz the gain, the compressor (lookahead 4 ms, knee 8 dB at
-// 500 Hz), the pre-emphasis (SDRangel's FMPreemphasis, 318.3 us to 2 kHz, halved to be neutral at
-// 1 kHz); up to the channel rate (modemcellular's TxAudioSource); there a block whose peak is above
-// the 12 kHz of the voice is scaled down to it (osmocom: per block sent). The SAT is not added.
+// From the call to the radio: at 8 kHz the gain, the compressor (AMPS: +3 dB, lookahead 4 ms, knee
+// 8 dB at 500 Hz; TACS: a plain compressor), the pre-emphasis (SDRangel's FMPreemphasis, 318.3 us to
+// 2 kHz, halved to be neutral at 1 kHz); up to the channel rate (modemcellular's TxAudioSource);
+// there a block whose peak is above the voice limit (AMPS 12 kHz) is scaled down to it (osmocom:
+// per block sent). The SAT is not added.
 class MODEMAMPS_API AmpsTxSpeech
 {
 public:
     using Pull = modemcellular::TxAudioSource::Pull;
 
-    explicit AmpsTxSpeech(double sampleRate);
+    AmpsTxSpeech(const AmpsAir& air, double sampleRate);
     AmpsTxSpeech(const AmpsTxSpeech&) = delete;
     AmpsTxSpeech& operator=(const AmpsTxSpeech&) = delete;
 
@@ -108,6 +107,9 @@ private:
     void pull(float* samples, int count);
 
     modemcellular::SpeechMeter* m_meter = nullptr;
+    double m_speechDeviation;
+    double m_limit;                     // the voice limit at the speech level
+    double m_gain;
     modemcellular::Compandor m_compandor;
     FMPreemphasis m_preemphasis;
     modemcellular::TxAudioSource m_source;

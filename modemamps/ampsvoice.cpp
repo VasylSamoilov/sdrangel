@@ -79,7 +79,8 @@ std::vector<double> hammingWindow()
 
 } // namespace
 
-SatTone::SatTone(double sampleRate, int scc) :
+SatTone::SatTone(const AmpsAir& air, double sampleRate, int scc) :
+    m_deviation(air.satDeviation),
     m_enabled(satFrequency(scc) > 0.0)
 {
     if (m_enabled) {
@@ -94,17 +95,19 @@ void SatTone::add(float* samples, int length)
     }
 
     for (int i = 0; i < length; i++) {
-        samples[i] += static_cast<float>(m_nco.next() * kSatDeviation);
+        samples[i] += static_cast<float>(m_nco.next() * m_deviation);
     }
 }
 
-SatDetector::SatDetector(double sampleRate) :
+SatDetector::SatDetector(const AmpsAir& air, double sampleRate) :
+    m_satDeviation(air.satDeviation),
+    m_fskDeviation(air.fskDeviation),
     m_window(static_cast<size_t>(sampleRate * kWindowSeconds + 0.5)),
     m_filled(0),
     m_hamming(hammingWindow()),
     m_goertzel{{Goertzel(satFrequency(0), static_cast<int>(sampleRate)), Goertzel(satFrequency(1), static_cast<int>(sampleRate)),
         Goertzel(satFrequency(2), static_cast<int>(sampleRate)), Goertzel(kNoiseHz, static_cast<int>(sampleRate)),
-        Goertzel(kSignallingToneHz, static_cast<int>(sampleRate))}},
+        Goertzel(air.signallingToneHz, static_cast<int>(sampleRate))}},
     m_state(-1),
     m_pending(-1),
     m_pendingCount(0),
@@ -158,7 +161,7 @@ void SatDetector::decode()
     double second = 0.0;
 
     for (int i = 0; i < 3; i++) {
-        levels[i] = results[i] / kSatDeviation;
+        levels[i] = results[i] / m_satDeviation;
     }
     for (int i = 1; i < 3; i++)
     {
@@ -173,7 +176,7 @@ void SatDetector::decode()
         }
     }
     const double satLevel = levels[strongest];
-    const double noiseLevel = results[3] / kSatDeviation;
+    const double noiseLevel = results[3] / m_satDeviation;
     const bool valid = satLevel >= second * kSatFreqRatio;
     double satQuality = (satLevel > noiseLevel && satLevel > 0.001) ? (satLevel - noiseLevel) / satLevel : 0.0;
     satQuality = std::max(satQuality, 0.0);
@@ -213,7 +216,7 @@ void SatDetector::decode()
     }
 
     // the signalling tone
-    const double sigLevel = results[4] / kFskDeviation;
+    const double sigLevel = results[4] / m_fskDeviation;
     double sigQuality = (results[4] > results[3] && results[4] > 0.001) ? (results[4] - results[3]) / results[4] : 0.0;
     sigQuality = std::max(sigQuality, 0.0);
 
@@ -258,11 +261,12 @@ void SatDetector::decode()
     }
 }
 
-FastToneDetector::FastToneDetector(double sampleRate) :
+FastToneDetector::FastToneDetector(const AmpsAir& air, double sampleRate) :
+    m_fskDeviation(air.fskDeviation),
     m_window(static_cast<size_t>(sampleRate * kFastWindowSeconds + 0.5)),
     m_filled(0),
     m_hamming(hammingWindow()),
-    m_goertzel{{Goertzel(kSignallingToneHz, static_cast<int>(sampleRate)), Goertzel(kNoiseHz, static_cast<int>(sampleRate))}},
+    m_goertzel{{Goertzel(air.signallingToneHz, static_cast<int>(sampleRate)), Goertzel(kNoiseHz, static_cast<int>(sampleRate))}},
     m_tone(false),
     m_count(0)
 {
@@ -292,7 +296,7 @@ void FastToneDetector::decode()
 {
     const double tone = windowAmplitude(m_goertzel[0], m_window, m_hamming);
     const double noise = windowAmplitude(m_goertzel[1], m_window, m_hamming);
-    const double level = tone / kFskDeviation;
+    const double level = tone / m_fskDeviation;
     const double quality = (tone > noise && tone > 0.001) ? (tone - noise) / tone : 0.0;
     const bool seen = quality > kFastQuality && level > kFastLevel;
 

@@ -52,8 +52,8 @@ int bitErrors(uint32_t a, uint32_t b)
 
 } // namespace
 
-ReverseReceiver::ReverseReceiver(double sampleRate, bool tolerant) :
-    m_demodulator(sampleRate, kFskBitRate, kFskDeviation),
+ReverseReceiver::ReverseReceiver(const AmpsAir& air, double sampleRate, bool tolerant) :
+    m_demodulator(sampleRate, air.bitRate, air.fskDeviation),
     m_tolerant(tolerant),
     m_channel(ChannelRecc),
     m_repeats(0),

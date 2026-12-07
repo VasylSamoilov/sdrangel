@@ -25,11 +25,13 @@
 #include <vector>
 
 #include "ampssysinfo.h"
+#include "ampsvariant.h"
 #include "export.h"
 
 // The forward control channel of a base station, as osmocom-analog's amps (frame.c
-// amps_encode_frame_focc): a stream of frames of 463 bits (46.3 ms), each one word in both streams
-// A and B. Every 17 frames (0.79 s) the overhead train, one word per frame; a mobile station
+// amps_encode_frame_focc): a stream of frames of 463 bits (46.3 ms at AMPS's 10 kbit/s), each one
+// word in both streams A and B. Every 17 frames (0.79 s; TACS 14) the overhead train, one word per
+// frame; a mobile station
 // control message (word 1 and word 2) three times; the control filler in between. The busy-idle
 // bits are idle (the system information has BIS 0).
 namespace modemamps
@@ -50,13 +52,12 @@ struct MODEMAMPS_API FoccMessage
 class MODEMAMPS_API FoccTransmitter
 {
 public:
-    static constexpr int kOverheadRepeat = 17;     // frames from one overhead train to the next
     static constexpr int kMessageRepeats = 3;
 
     // the registration ID of a train: osmocom's time in seconds
     using RegistrationId = std::function<uint32_t()>;
 
-    FoccTransmitter();
+    explicit FoccTransmitter(const AmpsAir& air);
 
     void setSystemInfo(const SystemInfo& si) { m_si = si; }
     const SystemInfo& systemInfo() const { return m_si; }
@@ -78,6 +79,7 @@ public:
     int nextBit();
 
 private:
+    int m_overheadRepeat;               // frames from one overhead train to the next
     SystemInfo m_si;
     RegistrationId m_regid;
     MessageSource m_source;

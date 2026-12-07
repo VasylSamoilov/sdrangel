@@ -40,6 +40,7 @@ const double kRvcNextWordMax = 0.25;
 
 AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_system(system),
+    m_air(ampsAir(system.config().variant)),
     m_index(index),
     m_control(system.config().channels[static_cast<size_t>(index)].type != AmpsChannelType::Voice),
     m_scc(system.config().channels[static_cast<size_t>(index)].scc),
@@ -47,15 +48,16 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_rxMode(AmpsMode::Off),
     m_txMode(AmpsMode::Off),
     m_dcFilter(kDcCutoff, sampleRate, 1),
-    m_reverse(sampleRate, false),
-    m_sat(sampleRate),
-    m_fastTone(sampleRate),
-    m_satTone(sampleRate, system.config().channels[static_cast<size_t>(index)].scc),
-    m_rxSpeech(sampleRate),
-    m_txSpeech(sampleRate),
-    m_rxMeter(kVoiceMaxDeviation / kSpeechDeviation, kSpeechDeviation),
-    m_txMeter(kVoiceMaxDeviation / kSpeechDeviation, kSpeechDeviation),
-    m_modulator(sampleRate, kFskBitRate, kFskDeviation)
+    m_reverse(m_air, sampleRate, false),
+    m_focc(m_air),
+    m_sat(m_air, sampleRate),
+    m_fastTone(m_air, sampleRate),
+    m_satTone(m_air, sampleRate, system.config().channels[static_cast<size_t>(index)].scc),
+    m_rxSpeech(m_air, sampleRate),
+    m_txSpeech(m_air, sampleRate),
+    m_rxMeter(m_air.voiceMaxDeviation / m_air.speechDeviation, m_air.speechDeviation),
+    m_txMeter(m_air.voiceMaxDeviation / m_air.speechDeviation, m_air.speechDeviation),
+    m_modulator(sampleRate, m_air.bitRate, m_air.fskDeviation)
 {
     m_reverse.setChannel(m_control ? ReverseReceiver::ChannelRecc : ReverseReceiver::ChannelRvc);
     m_reverse.setBurstHandler([this](const ReverseBurst& b) { return burst(b); });

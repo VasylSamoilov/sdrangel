@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 get_filename_component(SDRANGEL_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 
 set(MODEMAMPS_LIB_SOURCES
+    ../ampsvariant.cpp
     ../ampsbch.cpp
     ../ampsstream.cpp
     ../ampsword.cpp

@@ -23,8 +23,11 @@
 
 #include "ampsfsk.h"
 #include "ampsstream.h"
+#include "ampsvariant.h"
 
 using namespace modemamps;
+
+static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 static int g_failures = 0;
 
@@ -68,8 +71,8 @@ static Result loop(double rate, const std::vector<uint8_t>& data, double noise, 
     double trackGain = ManchesterDemodulator::kDefaultTrackGain)
 {
     const std::vector<uint8_t> bits = burst(data, 30);
-    ManchesterModulator mod(rate, kFskBitRate * (1.0 + ppm * 1e-6), kFskDeviation);
-    ManchesterDemodulator demod(rate, kFskBitRate, kFskDeviation);
+    ManchesterModulator mod(rate, kAmps.bitRate * (1.0 + ppm * 1e-6), kAmps.fskDeviation);
+    ManchesterDemodulator demod(rate, kAmps.bitRate, kAmps.fskDeviation);
     demod.setTrackGain(trackGain);
     std::mt19937 gen(seed);
     std::normal_distribution<double> gauss(0.0, noise);
@@ -144,7 +147,7 @@ static int errors(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
 static void testModulator()
 {
     const double rate = 96000.0;               // 4.8 samples per half bit
-    ManchesterModulator mod(rate, kFskBitRate, kFskDeviation);
+    ManchesterModulator mod(rate, kAmps.bitRate, kAmps.fskDeviation);
     const std::vector<uint8_t> bits = {1, 1, 0, 0};
     size_t next = 0;
     std::vector<float> out(200, 0.0f);
@@ -153,15 +156,15 @@ static void testModulator()
     const int n = mod.render(out.data(), static_cast<int>(out.size()), false);
     CHECK(n == 39);                             // 4 bits are 38.4 samples: 39 start within them
     for (int i = 0; i < n; i++) {
-        CHECK(std::fabs(out[i]) <= kFskDeviation + 0.01);
+        CHECK(std::fabs(out[i]) <= kAmps.fskDeviation + 0.01);
     }
     // the first 1 after the low start: low for half a bit, up to high at its end
-    CHECK(out[2] == static_cast<float>(-kFskDeviation));
-    CHECK(out[9] > 0.9 * kFskDeviation);
+    CHECK(out[2] == static_cast<float>(-kAmps.fskDeviation));
+    CHECK(out[9] > 0.9 * kAmps.fskDeviation);
     // the second 1: down to low at its middle, high again at its end
-    CHECK(out[14] < -0.95 * kFskDeviation && out[19] > 0.95 * kFskDeviation);
+    CHECK(out[14] < -0.95 * kAmps.fskDeviation && out[19] > 0.95 * kAmps.fskDeviation);
     // the 0 after a 1: high for half a bit, then down
-    CHECK(out[21] > 0.95 * kFskDeviation && out[28] < -0.85 * kFskDeviation);
+    CHECK(out[21] > 0.95 * kAmps.fskDeviation && out[28] < -0.85 * kAmps.fskDeviation);
 }
 
 static void testRoundTrip()
@@ -215,9 +218,9 @@ static void testClockTracking()
 static void testNoiseOnly()
 {
     const double rate = 48000.0;
-    ManchesterDemodulator demod(rate, kFskBitRate, kFskDeviation);
+    ManchesterDemodulator demod(rate, kAmps.bitRate, kAmps.fskDeviation);
     std::mt19937 gen(6);
-    std::normal_distribution<double> gauss(0.0, kFskDeviation);
+    std::normal_distribution<double> gauss(0.0, kAmps.fskDeviation);
     std::vector<float> block(480);
     int bits = 0;
 

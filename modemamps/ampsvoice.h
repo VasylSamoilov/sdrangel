@@ -26,30 +26,30 @@
 
 #include "dsp/goertzel.h"
 #include "dsp/nco.h"
+#include "ampsvariant.h"
 #include "export.h"
 
 // The tones of an AMPS voice channel (TIA/EIA-553-A 3.4.1, 2.4.1): the supervisory audio tone (SAT,
-// 5970, 6000 or 6030 Hz, 2 kHz deviation) the base station sends and the phone transponds, and the
-// signalling tone (ST, 10 kHz, 8 kHz deviation) of the phone. As osmocom-analog's amps (dsp.c
-// sat_encode, sat_decode); the audio side is the deviation in Hz.
+// 5970, 6000 or 6030 Hz, AMPS 2 kHz deviation) the base station sends and the phone transponds, and
+// the signalling tone (ST, AMPS 10 kHz at the FSK deviation) of the phone; the deviations and the
+// ST frequency are the system's (AmpsAir). As osmocom-analog's amps (dsp.c sat_encode, sat_decode);
+// the audio side is the deviation in Hz.
 namespace modemamps
 {
-
-constexpr double kSatDeviation = 2000.0;           // Hz
-constexpr double kSignallingToneHz = 10000.0;
 
 // The SAT towards the phone, SDRangel's oscillator.
 class MODEMAMPS_API SatTone
 {
 public:
     // scc 0..2; another value switches the tone off
-    SatTone(double sampleRate, int scc);
+    SatTone(const AmpsAir& air, double sampleRate, int scc);
 
     bool enabled() const { return m_enabled; }
     // adds the tone to the samples
     void add(float* samples, int length);
 
 private:
+    double m_deviation;
     bool m_enabled;
     NCO m_nco;
 };
@@ -72,7 +72,7 @@ public:
     // first window with it to the first without, to +-1 window, on the samples)
     using ToneSink = std::function<void(bool on, double quality, double length)>;
 
-    explicit SatDetector(double sampleRate);
+    SatDetector(const AmpsAir& air, double sampleRate);
 
     void setSatSink(SatSink sink) { m_satSink = std::move(sink); }
     void setQualitySink(QualitySink sink) { m_qualitySink = std::move(sink); }
@@ -88,6 +88,8 @@ private:
     void decode();
     double amplitude(Goertzel& goertzel);
 
+    double m_satDeviation;
+    double m_fskDeviation;
     SatSink m_satSink;
     QualitySink m_qualitySink;
     ToneSink m_toneSink;
@@ -115,7 +117,7 @@ class MODEMAMPS_API FastToneDetector
 public:
     using ToneSink = std::function<void(bool on)>;
 
-    explicit FastToneDetector(double sampleRate);
+    FastToneDetector(const AmpsAir& air, double sampleRate);
 
     void setToneSink(ToneSink sink) { m_toneSink = std::move(sink); }
     // the deviation in Hz, after the DC filter
@@ -127,6 +129,7 @@ public:
 private:
     void decode();
 
+    double m_fskDeviation;
     ToneSink m_toneSink;
     std::vector<float> m_window;
     size_t m_filled;

@@ -24,16 +24,13 @@
 
 #include "export.h"
 
-// The Manchester coded FSK of the AMPS data channels (TIA/EIA-553-A 3.7.1, 2.7.1): 10 kbit/s, the
-// frequency goes from low to high in the middle of a 1 and from high to low in the middle of a 0,
-// 8 kHz deviation. As osmocom-analog's amps/dsp.c (it works with the phones); the audio side is the
-// frequency deviation in Hz, at any sample rate from 48 kHz (the bit windows are taken between the
-// samples, osmocom needs 96 kHz for whole samples).
+// The Manchester coded FSK of the AMPS data channels (TIA/EIA-553-A 3.7.1, 2.7.1): the frequency goes
+// from low to high in the middle of a 1 and from high to low in the middle of a 0; the bit rate and
+// the deviation are the system's (AmpsAir: AMPS 10 kbit/s and 8 kHz). As osmocom-analog's amps/dsp.c
+// (it works with the phones); the audio side is the frequency deviation in Hz, at any sample rate
+// from 48 kHz (the bit windows are taken between the samples, osmocom needs 96 kHz for whole samples).
 namespace modemamps
 {
-
-constexpr double kFskBitRate = 10000.0;
-constexpr double kFskDeviation = 8000.0;           // Hz
 
 // Each half bit holds the frequency, or turns it over with half a cosine (osmocom's ramp).
 class MODEMAMPS_API ManchesterModulator

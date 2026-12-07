@@ -37,6 +37,7 @@ static int g_failures = 0;
 
 static const double kRate = 48000.0;
 static const int kWindow = 3200;            // 1/15 s
+static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 struct Events
 {
@@ -53,13 +54,13 @@ static void feed(SatDetector& d, Events& e, int windows, int scc, double level, 
     static double t = 0.0;
     std::normal_distribution<double> noise(0.0, 300.0);
     std::vector<float> block(kWindow);
-    SatTone sat(kRate, scc);
+    SatTone sat(kAmps, kRate, scc);
 
     for (int w = 0; w < windows; w++)
     {
         for (int i = 0; i < kWindow; i++)
         {
-            block[i] = static_cast<float>(noise(gen) + toneLevel * kFskDeviation * std::sin(2.0 * M_PI * kSignallingToneHz * t));
+            block[i] = static_cast<float>(noise(gen) + toneLevel * kAmps.fskDeviation * std::sin(2.0 * M_PI * kAmps.signallingToneHz * t));
             t += 1.0 / kRate;
         }
         std::vector<float> tone(kWindow, 0.0f);
@@ -74,7 +75,7 @@ static void feed(SatDetector& d, Events& e, int windows, int scc, double level, 
 
 static SatDetector detector(Events& e)
 {
-    SatDetector d(kRate);
+    SatDetector d(kAmps, kRate);
     d.setSatSink([&e](int scc, double) { e.sat.push_back({e.window, scc}); });
     d.setToneSink([&e](bool on, double, double length) {
         e.tone.push_back({e.window, on});
@@ -148,8 +149,8 @@ static void testFastTone()
 
     for (int k = 0; k < 20; k++)
     {
-        FastToneDetector d(kRate);
-        SatTone sat(kRate, 0);
+        FastToneDetector d(kAmps, kRate);
+        SatTone sat(kAmps, kRate, 0);
         std::vector<int> events;                        // the ms of each change
         int ms = 0;
         d.setToneSink([&events, &ms](bool) { events.push_back(ms); });
@@ -164,7 +165,7 @@ static void testFastTone()
             {
                 const double t = (ms * block + i) / kRate;
                 const bool on = ms >= toneStart && ms < toneEnd;
-                b[i] += static_cast<float>(noise(gen) + (on ? 1.0 : 0.1) * kFskDeviation * std::sin(2.0 * M_PI * kSignallingToneHz * t));
+                b[i] += static_cast<float>(noise(gen) + (on ? 1.0 : 0.1) * kAmps.fskDeviation * std::sin(2.0 * M_PI * kAmps.signallingToneHz * t));
             }
             d.process(b.data(), block);
         }

@@ -43,7 +43,8 @@ const double kKneeEmphasisHz = 500.0;
 
 } // namespace
 
-AmpsRxSpeech::AmpsRxSpeech(double sampleRate) :
+AmpsRxSpeech::AmpsRxSpeech(const AmpsAir& air, double sampleRate) :
+    m_speechDeviation(air.speechDeviation),
     m_sampleRate(sampleRate),
     m_highpass(300.0, sampleRate, 1),
     m_notch(kSatHz, sampleRate, 2, kSatNotchQ),
@@ -75,7 +76,7 @@ void AmpsRxSpeech::process(const float* samples, int length)
 {
     for (int i = 0; i < length; i++)
     {
-        double x = std::isfinite(samples[i]) ? samples[i] / kSpeechDeviation : 0.0;
+        double x = std::isfinite(samples[i]) ? samples[i] / m_speechDeviation : 0.0;
 
         x = m_notch.process(m_highpass.process(x));
         // the noise gate, above it the threshold taken off and made up again (osmocom)
@@ -115,14 +116,20 @@ void AmpsRxSpeech::callSample(double sample)
     m_block.clear();
 }
 
-AmpsTxSpeech::AmpsTxSpeech(double sampleRate) :
+AmpsTxSpeech::AmpsTxSpeech(const AmpsAir& air, double sampleRate) :
+    m_speechDeviation(air.speechDeviation),
+    m_limit(air.voiceMaxDeviation / air.speechDeviation),
+    m_gain(std::pow(10.0, air.txGainDb / 20.0)),
     m_compandor(modemcellular::kAudioSampleRate, 3.0, 13.5),
     m_preemphasis(modemcellular::kAudioSampleRate, static_cast<Real>(kPreemphasisTau), static_cast<Real>(kPreemphasisHigh)),
     m_source(sampleRate),
     m_limited(0)
 {
-    m_compandor.setCompressorLookahead(kLookaheadMs);
-    m_compandor.setCompressorKnee(std::pow(10.0, kTxKneeDb / 20.0), kKneeEmphasisHz);
+    if (air.txCompressorShaping)
+    {
+        m_compandor.setCompressorLookahead(kLookaheadMs);
+        m_compandor.setCompressorKnee(std::pow(10.0, kTxKneeDb / 20.0), kKneeEmphasisHz);
+    }
     m_source.setPull([this](float* samples, int count) { pull(samples, count); });
 }
 
@@ -141,9 +148,8 @@ void AmpsTxSpeech::pull(float* samples, int count)
         m_pull(samples, count);
     }
 
-    const double gain = std::pow(10.0, kTxGainDb / 20.0);
     for (int i = 0; i < count; i++) {
-        samples[i] = std::isfinite(samples[i]) ? static_cast<float>(samples[i] * gain) : 0.0f;
+        samples[i] = std::isfinite(samples[i]) ? static_cast<float>(samples[i] * m_gain) : 0.0f;
     }
     m_compandor.compress(samples, count);
     if (m_meter) {
@@ -159,7 +165,7 @@ void AmpsTxSpeech::generate(float* samples, int length)
     m_source.generate(samples, length, false, 1.0);
 
     // the voice limit, the block scaled down as a whole (osmocom)
-    const double limit = kVoiceMaxDeviation / kSpeechDeviation;
+    const double limit = m_limit;
     double peak = 0.0;
 
     for (int i = 0; i < length; i++) {
@@ -170,7 +176,7 @@ void AmpsTxSpeech::generate(float* samples, int length)
         m_limited++;
     }
     for (int i = 0; i < length; i++) {
-        samples[i] = static_cast<float>(samples[i] * scale * kSpeechDeviation);
+        samples[i] = static_cast<float>(samples[i] * scale * m_speechDeviation);
     }
 }
 

@@ -1,6 +1,7 @@
 project(modemamps)
 
 set(modemamps_SOURCES
+    ampsvariant.cpp
     ampsbch.cpp
     ampsstream.cpp
     ampsword.cpp
@@ -22,6 +23,7 @@ set(modemamps_SOURCES
 )
 
 set(modemamps_HEADERS
+    ampsvariant.h
     ampsbch.h
     ampsstream.h
     ampsword.h

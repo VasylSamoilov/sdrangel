@@ -31,6 +31,7 @@
 #include "ampsplan.h"
 #include "ampsrecc.h"
 #include "ampssysinfo.h"
+#include "ampsvariant.h"
 #include "calltypes.h"
 #include "clock.h"
 #include "timer.h"
@@ -76,6 +77,7 @@ struct AmpsChannelConfig
 
 struct AmpsSystemConfig
 {
+    AmpsVariant variant = AmpsVariant::Amps;
     SystemInfo si;
     std::vector<AmpsChannelConfig> channels;
     // the round trip of the radio (s): what the phone sends in answer to us arrives this much later

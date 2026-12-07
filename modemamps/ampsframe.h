@@ -24,6 +24,7 @@
 #include <utility>
 
 #include "ampsfsk.h"
+#include "ampsvariant.h"
 #include "export.h"
 
 // The receiver of the reverse channels of a base station, as osmocom-analog's amps (dsp.c
@@ -68,7 +69,7 @@ public:
     using BurstHandler = std::function<bool(const ReverseBurst&)>;
 
     // tolerant: a sync with one bit wrong is taken (osmocom's --tolerant)
-    ReverseReceiver(double sampleRate, bool tolerant);
+    ReverseReceiver(const AmpsAir& air, double sampleRate, bool tolerant);
 
     void setChannel(Channel channel);
     void setBurstHandler(BurstHandler handler) { m_handler = std::move(handler); }
