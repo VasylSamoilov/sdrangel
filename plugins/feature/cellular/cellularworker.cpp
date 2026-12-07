@@ -1158,10 +1158,15 @@ CellularWorker::Network *CellularWorker::consoleBusy()
     return nullptr;
 }
 
-// The network of a console call: given, the one the number was heard on, else the first on the air.
+// The network of a console call: given, the one the number was heard on, the first on the air whose
+// phones have numbers like it (NMT 7 digits, AMPS 10), else the first on the air (where it reaches
+// what answers other numbers).
 CellularWorker::Network *CellularWorker::consoleNetwork(int network, const QString& number)
 {
     Network *first = nullptr;
+    Network *fits = nullptr;
+    const bool digits = !number.isEmpty() && std::all_of(number.begin(), number.end(), [](QChar c) { return c.isDigit(); });
+
     for (const std::unique_ptr<Network>& n : m_networks)
     {
         if (!running(*n) || !n->console) {
@@ -1173,11 +1178,14 @@ CellularWorker::Network *CellularWorker::consoleNetwork(int network, const QStri
         if (network == 0 && n->phones.count(number.toStdString()) > 0) {
             return n.get();
         }
+        if (!fits && digits && number.size() == (n->ampsBridge ? 10 : 7)) {
+            fits = n.get();
+        }
         if (!first) {
             first = n.get();
         }
     }
-    return network == 0 ? first : nullptr;
+    return network != 0 ? nullptr : fits ? fits : first;
 }
 
 void CellularWorker::consoleEvent(Network& n, const std::string& text)

@@ -1734,8 +1734,8 @@ QWidget *CellularGUI::buildConsole()
     QHBoxLayout *numberRow = new QHBoxLayout();
     m_consoleNumber = new QLineEdit(page);
     m_consoleNumber->setPlaceholderText("number");
-    m_consoleNumber->setToolTip("The number to call: a phone (country digit and six digits) or any other number "
-        "(echo or music of its network). In a call the pad sends touch tones");
+    m_consoleNumber->setToolTip("The number to call: a phone (NMT: country digit and six digits, AMPS: ten digits) "
+        "or any other number (echo or music of its network). In a call the pad sends touch tones");
     QFont big = m_consoleNumber->font();
     big.setPointSizeF(big.pointSizeF() * 1.5);
     m_consoleNumber->setFont(big);
@@ -1745,6 +1745,12 @@ QWidget *CellularGUI::buildConsole()
     numberRow->addWidget(m_consoleNumber, 1);
     numberRow->addWidget(back);
     layout->addLayout(numberRow);
+    m_consoleNetwork = new QComboBox(page);
+    m_consoleNetwork->setToolTip("The network the console calls on. By the number: the network the phone was heard "
+        "on, else the first on the air with numbers like it (NMT 7 digits, AMPS 10)");
+    QFormLayout *networkRow = new QFormLayout();
+    networkRow->addRow("Call on", m_consoleNetwork);
+    layout->addLayout(networkRow);
 
     QGridLayout *pad = new QGridLayout();
     pad->setSpacing(3);
@@ -1857,14 +1863,14 @@ QWidget *CellularGUI::buildConsole()
     connect(back, &QToolButton::clicked, this, [this]() { m_consoleNumber->backspace(); });
     connect(m_consoleNumber, &QLineEdit::returnPressed, this, [this]() {
         if (!m_consoleNumber->text().isEmpty()) {
-            requestAction(0, m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
+            requestAction(m_consoleNetwork->currentData().toInt(), m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
         }
     });
     connect(m_consoleCall, &QToolButton::clicked, this, [this]() {
         if (m_consoleReport.m_state == Cellular::MsgReportConsole::Incoming) {
             requestAction(0, QString(), Cellular::MsgAction::ConsoleAnswer, QString(), 0);
         } else if (!m_consoleNumber->text().isEmpty()) {
-            requestAction(0, m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
+            requestAction(m_consoleNetwork->currentData().toInt(), m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
         }
     });
     connect(m_consoleHangUp, &QToolButton::clicked, this, [this]() {
@@ -1873,7 +1879,7 @@ QWidget *CellularGUI::buildConsole()
     connect(sms, &QToolButton::clicked, this, [this]() {
         const QString text = m_consoleSms->text();
         if (!consoleTarget().isEmpty() && !text.isEmpty()) {
-            requestAction(0, consoleTarget(), Cellular::MsgAction::ConsoleSms, text, 0);
+            requestAction(m_consoleNetwork->currentData().toInt(), consoleTarget(), Cellular::MsgAction::ConsoleSms, text, 0);
         }
     });
     auto changed = [this]() {
@@ -2370,18 +2376,25 @@ void CellularGUI::fillNetworkCombos()
 {
     const int test = m_testNetwork->currentData().toInt();
     const QVariant log = m_logNetwork->currentData();
+    const int console = m_consoleNetwork->currentData().toInt();
 
     m_testNetwork->blockSignals(true);
     m_logNetwork->blockSignals(true);
     m_testNetwork->clear();
     m_logNetwork->clear();
+    m_consoleNetwork->clear();
     m_logNetwork->addItem("All networks", -1);
     m_logNetwork->addItem("Tester", 0);
+    m_consoleNetwork->addItem("By the number", 0);
     for (const CellularNetworkSettings& n : m_settings.m_networks)
     {
         m_testNetwork->addItem(n.m_name, n.m_id);
         m_logNetwork->addItem(n.m_name, n.m_id);
+        m_consoleNetwork->addItem(QString("%1 (%2)").arg(n.m_name).arg(n.isAmps() ? "AMPS"
+            : n.m_system == CellularNetworkSettings::SystemNmt900 ? "NMT-900" : "NMT-450"), n.m_id);
     }
+    const int consoleAt = m_consoleNetwork->findData(console);
+    m_consoleNetwork->setCurrentIndex(consoleAt >= 0 ? consoleAt : 0);
     const int testAt = m_testNetwork->findData(test);
     m_testNetwork->setCurrentIndex(testAt >= 0 ? testAt : 0);
     const int logAt = m_logNetwork->findData(log.isValid() ? log.toInt() : -1);
