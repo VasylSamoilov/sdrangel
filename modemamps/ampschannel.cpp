@@ -53,8 +53,8 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_satTone(sampleRate, system.config().channels[static_cast<size_t>(index)].scc),
     m_rxSpeech(sampleRate),
     m_txSpeech(sampleRate),
-    m_rxMeter(kRxNoiseGate, kVoiceMaxDeviation / kSpeechDeviation),
-    m_txMeter(kRxNoiseGate, kVoiceMaxDeviation / kSpeechDeviation),
+    m_rxMeter(kMeterGate, kVoiceMaxDeviation / kSpeechDeviation),
+    m_txMeter(kMeterGate, kVoiceMaxDeviation / kSpeechDeviation),
     m_modulator(sampleRate, kFskBitRate, kFskDeviation)
 {
     m_reverse.setChannel(m_control ? ReverseReceiver::ChannelRecc : ReverseReceiver::ChannelRvc);

@@ -44,6 +44,9 @@ constexpr double kVoiceMaxDeviation = 12000.0;
 constexpr double kTxGainDb = 3.0;                   // osmocom: the speech gain before the compressor
 constexpr double kTxKneeDb = 8.0;                   // osmocom: the knee of the compressor
 constexpr double kRxNoiseGate = 0.10;               // osmocom: the noise gate of the received audio
+// The speech meters' gate (block rms, compressed): -30 dB, between the hiss left by the noise gate
+// (-33 to -40 dB) and the quiet speech of a real phone (-18 to -28 dB, on-air capture 2026-11-24)
+constexpr double kMeterGate = 0.0316;
 
 // From the radio to the call: at the channel rate a 300 Hz high pass, the notch of the SAT (6000 Hz,
 // Q 10, 2 sections) and the noise gate; down to 8 kHz (SDRangel's Interpolator); there the DC filter
