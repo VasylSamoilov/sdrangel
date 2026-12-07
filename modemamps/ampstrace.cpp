@@ -139,6 +139,14 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
         return "Flash With Info";
     case kOrderDisableDtmf:
         return "Disable DTMF";
+    case kOrderProtocolCapability:      // 553-A Table 3.7.1-1
+        if (ordq == 4 && msgType == 0) {
+            return "Protocol Capability Indicator";
+        }
+        if (ordq == 4 && msgType == 1) {
+            return "Protocol Capability Registration, Authentication Word C";
+        }
+        break;
     case kOrderLocalControl:
         return format("Local Control %u", msgType);
     default:

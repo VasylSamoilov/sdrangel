@@ -358,11 +358,23 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         return;
     }
 
-    // the order confirmation of an idle phone (osmocom: the audit's shown only)
-    if (m.t == 0 && (m.order == kOrderAudit || m.order == kOrderMessageWaiting))
+    // the order confirmation of an idle phone, through system access with the order's fields (553-A
+    // 2.6.2.3): Audit, Message Waiting (ORDQ 0), Abbreviated Alert (1/1/0)
+    if (m.t == 0 && (m.order == kOrderAudit || (m.order == kOrderMessageWaiting && m.ordq == 0)
+        || (m.order == kOrderAlert && m.ordq == 1 && m.msgType == 0)))
     {
         log(subscriber.number() + ": " + (m.order == kOrderMessageWaiting ? std::string("Message Waiting") : ampsOrderName(m.order, m.ordq, 0))
             + " confirmed");
+        return;
+    }
+    // 11010/100 with its MPCI (Table 3.7.1-1): with T 0 the confirmation of a Protocol Capability
+    // Indicator order (MSG_TYPE 0; osmocom sends that order, we do not yet), with T 1 the phone's protocol capability registration (MSG_TYPE 0,
+    // or 1 with Authentication Word C); logged only, as osmocom (08558d2eb)
+    if (m.order == kOrderProtocolCapability && m.ordq == 4 && (m.msgType == 0 || (m.t == 1 && m.msgType == 1)))
+    {
+        static const char* const kMpci[] = {"553-A, 553 or IS-54A", "627 dual-mode", "IS-95 dual-mode", "IS-136 dual-mode"};
+        log(subscriber.number() + (m.t == 0 ? ": Protocol Capability Indicator confirmed" : ": protocol capability registration")
+            + ": MPCI " + std::to_string(m.mpci) + ", " + kMpci[m.mpci & 3] + " mobile station");
         return;
     }
 

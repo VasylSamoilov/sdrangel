@@ -667,6 +667,34 @@ static void testOrders()
     CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderMessageWaiting
         && field(words::kExtendedAddressOrder, m.word2, "ORDQ") == 0 && field(words::kExtendedAddressOrder, m.word2, "LOCAL/MSG_TYPE") == 3);
     CHECK(!n.system.nextFocc(kCc, m));
+    // the idle phone's confirmations (553-A 2.6.2.3): Message Waiting, Abbreviated Alert, and the
+    // Protocol Capability Indicator with its MPCI; a reserved ORDQ of Message Waiting is none
+    ReccMessage c = phone(0, kOrderMessageWaiting, 0, "");
+    c.msgType = 3;
+    n.system.receivedRecc(kCc, c);
+    CHECK(logged(number + ": Message Waiting confirmed"));
+    n.system.receivedRecc(kCc, phone(0, kOrderAlert, 1, ""));
+    CHECK(logged(number + ": Abbreviated Alert confirmed"));
+    c = phone(0, kOrderProtocolCapability, 4, "");
+    c.mpci = 3;
+    n.system.receivedRecc(kCc, c);
+    CHECK(logged(number + ": Protocol Capability Indicator confirmed: MPCI 3, IS-136 dual-mode mobile station"));
+    // T 1: the phone's capability registration, without (MSG_TYPE 0) and with Word C (1); a
+    // confirmation (T 0) has no MSG_TYPE 1
+    c = phone(1, kOrderProtocolCapability, 4, "");
+    c.mpci = 2;
+    n.system.receivedRecc(kCc, c);
+    CHECK(logged(number + ": protocol capability registration: MPCI 2, IS-95 dual-mode mobile station"));
+    c.mpci = 1;
+    c.msgType = 1;
+    n.system.receivedRecc(kCc, c);
+    CHECK(logged(number + ": protocol capability registration: MPCI 1, 627 dual-mode mobile station"));
+    c.t = 0;
+    n.system.receivedRecc(kCc, c);
+    CHECK(logged(number + ": unsupported RECC message, ORDER 26 ORDQ 4 MSG_TYPE 1"));
+    n.system.receivedRecc(kCc, phone(0, kOrderMessageWaiting, 1, ""));
+    CHECK(logged(number + ": unsupported RECC message, ORDER 5 ORDQ 1 MSG_TYPE 0"));
+    CHECK(n.system.transactions().empty());
     // change power is of a call only; values out of range
     CHECK(n.system.changePower(number, 2) == AmpsSystem::OrderResult::NoCall);
     CHECK(n.system.changePower(number, 8) == AmpsSystem::OrderResult::Invalid);
