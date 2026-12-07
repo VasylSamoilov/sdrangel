@@ -283,6 +283,7 @@ private:
     void voiceChannels(QComboBox *box, int network) const;
     // Log
     QComboBox *m_logNetwork;
+    QComboBox *m_consoleNetwork;            // the network the console calls on, 0: by the number
     QCheckBox *m_logFrames;
     QPlainTextEdit *m_log;
     ButtonSwitch *m_logEnable;
