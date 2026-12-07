@@ -261,16 +261,15 @@ CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::stri
     if (listener) {
         listener(r.trace);
     }
-    if (r.rule == 0) {
-        return result;          // no rule: unknown number
-    }
 
     MobileLeg* leg = nullptr;
     std::unique_ptr<AudioEndpoint> endpoint;
     Cause refuse = Cause::Normal;
     std::string number = r.dialled;
 
-    switch (rule.target)
+    // a number no rule takes, a phone that cannot be paged, a console that is not there: refused as
+    // unknown, the caller hears its tone
+    switch (r.rule == 0 ? DialRule::Target::Refuse : rule.target)
     {
     case DialRule::Target::Phone:
         // a phone that is not registered is paged all the same (one that kept its area makes no
@@ -279,14 +278,15 @@ CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::stri
         {
             leg = pager ? pager(number) : nullptr;
             if (!leg) {
-                return result;
+                refuse = Cause::InvalidNumber;
             }
         }
         break;
     case DialRule::Target::Console:
-        number = console;
-        if (number.empty() || !isRegistered(number)) {
-            return result;
+        if (console.empty() || !isRegistered(console)) {
+            refuse = Cause::InvalidNumber;
+        } else {
+            number = console;
         }
         break;
     case DialRule::Target::Endpoint:
@@ -299,7 +299,7 @@ CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::stri
         refuse = Cause::InvalidNumber;
         break;
     case DialRule::Target::Refuse:
-        refuse = rule.cause == Cause::Normal ? Cause::InvalidNumber : rule.cause;
+        refuse = r.rule == 0 || rule.cause == Cause::Normal ? Cause::InvalidNumber : rule.cause;
         break;
     }
 

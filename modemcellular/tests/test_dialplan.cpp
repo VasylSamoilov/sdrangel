@@ -250,9 +250,16 @@ static void testRewriteAndRefuse()
     b.run();                    // the tone plays its timeout, then the call ends
     CHECK(caller.releases == before + 1 && caller.releaseCause == Cause::Busy);
 
-    const CallRouter::SetupResult none = b.system.setup(caller, "3111111", "999");
-    CHECK(!none.ok() && none.cause == Cause::InvalidNumber);
+    // no rule: the tone of an unknown number, then the call ends with that cause
+    CHECK(b.system.setup(caller, "3111111", "999").ok());
+    b.run();
+    CHECK(caller.releases == before + 2 && caller.releaseCause == Cause::InvalidNumber);
     CHECK(b.traces.back() == "no rule takes 999: refused (unknown number)");
+    // any number to a phone, one the network cannot page (not of its form): the same
+    b.system.setDialplan({rule(DialRule::Match::Any, "", DialRule::Target::Phone)});
+    CHECK(b.system.setup(caller, "3111111", "41234567").ok());
+    b.run();
+    CHECK(caller.releases == before + 3 && caller.releaseCause == Cause::InvalidNumber);
 
     // a test call with its called leg is not routed: the number stays, no rule runs
     const size_t traces = b.traces.size();
