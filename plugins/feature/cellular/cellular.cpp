@@ -1027,6 +1027,7 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
         item->setY1(n.m_y1);
         item->setAreaNo(n.m_areaNo);
         item->setMsPower(n.m_msPower);
+        item->setAmpsPower(n.m_ampsPower);
         *item->getCarriers() = n.m_carriers;
         item->setCompandor(n.m_compandor ? 1 : 0);
         item->setSendCallerId(n.m_sendCallerId ? 1 : 0);
@@ -1128,7 +1129,10 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
             n.m_areaNo = item->getAreaNo();
         }
         if (given("msPower")) {
-            n.m_msPower = item->getMsPower();
+            n.m_msPower = std::max(0, std::min(3, item->getMsPower()));
+        }
+        if (given("ampsPower")) {
+            n.m_ampsPower = std::max(0, std::min(7, item->getAmpsPower()));
         }
         if (given("carriers") && item->getCarriers()) {
             n.m_carriers = *item->getCarriers();

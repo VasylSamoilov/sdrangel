@@ -52,6 +52,8 @@ SWGCellularNetworkSettings::SWGCellularNetworkSettings() {
     m_area_no_isSet = false;
     ms_power = 0;
     m_ms_power_isSet = false;
+    amps_power = 0;
+    m_amps_power_isSet = false;
     carriers = nullptr;
     m_carriers_isSet = false;
     compandor = 0;
@@ -118,6 +120,8 @@ SWGCellularNetworkSettings::init() {
     m_area_no_isSet = false;
     ms_power = 0;
     m_ms_power_isSet = false;
+    amps_power = 0;
+    m_amps_power_isSet = false;
     carriers = new QString("");
     m_carriers_isSet = false;
     compandor = 0;
@@ -168,6 +172,7 @@ SWGCellularNetworkSettings::cleanup() {
     if(country != nullptr) { 
         delete country;
     }
+
 
 
 
@@ -233,6 +238,8 @@ SWGCellularNetworkSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&area_no, pJson["areaNo"], "qint32", "");
     
     ::SWGSDRangel::setValue(&ms_power, pJson["msPower"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&amps_power, pJson["ampsPower"], "qint32", "");
     
     ::SWGSDRangel::setValue(&carriers, pJson["carriers"], "QString", "QString");
     
@@ -319,6 +326,9 @@ SWGCellularNetworkSettings::asJsonObject() {
     }
     if(m_ms_power_isSet){
         obj->insert("msPower", QJsonValue(ms_power));
+    }
+    if(m_amps_power_isSet){
+        obj->insert("ampsPower", QJsonValue(amps_power));
     }
     if(carriers != nullptr && *carriers != QString("")){
         toJsonValue(QString("carriers"), carriers, obj, QString("QString"));
@@ -493,6 +503,16 @@ void
 SWGCellularNetworkSettings::setMsPower(qint32 ms_power) {
     this->ms_power = ms_power;
     this->m_ms_power_isSet = true;
+}
+
+qint32
+SWGCellularNetworkSettings::getAmpsPower() {
+    return amps_power;
+}
+void
+SWGCellularNetworkSettings::setAmpsPower(qint32 amps_power) {
+    this->amps_power = amps_power;
+    this->m_amps_power_isSet = true;
 }
 
 QString*
@@ -704,6 +724,9 @@ SWGCellularNetworkSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_ms_power_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_amps_power_isSet){
             isObjectUpdated = true; break;
         }
         if(carriers && *carriers != QString("")){

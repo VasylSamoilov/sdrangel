@@ -106,7 +106,10 @@ CellularNetworkSettings:
       description: "Area number 1..4, 0 for none."
     msPower:
       type: integer
-      description: "Power level of the phones 0..3 (3 is the highest)."
+      description: "NMT: the highest power level of the phones 0..3 (3 is the highest)."
+    ampsPower:
+      type: integer
+      description: "AMPS: the power level of the phones 0..7 (0 is the highest, 4 dB steps)."
     carriers:
       type: string
       description: "The carriers, comma separated: channel:type[:supervisory]. Type (required): cc, cca, ccb, tc, actc, cctc or test; supervisory tone 1..4 on a traffic channel, 0 for none (given for every traffic channel or for none; when none is given the traffic channels get 1..4 in turn). Example: 1:cctc:1, 5:tc:2, 6:tc:3"

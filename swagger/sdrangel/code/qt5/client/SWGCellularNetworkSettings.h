@@ -78,6 +78,9 @@ public:
     qint32 getMsPower();
     void setMsPower(qint32 ms_power);
 
+    qint32 getAmpsPower();
+    void setAmpsPower(qint32 amps_power);
+
     QString* getCarriers();
     void setCarriers(QString* carriers);
 
@@ -168,6 +171,9 @@ private:
 
     qint32 ms_power;
     bool m_ms_power_isSet;
+
+    qint32 amps_power;
+    bool m_amps_power_isSet;
 
     QString* carriers;
     bool m_carriers_isSet;
