@@ -986,7 +986,7 @@ void CellularWorker::setFarEnd(Network& n, const CellularFarEnd& farEnd)
         .arg(options.loop || options.input ? "looped" : "once, then the call ends").arg(limit), Cellular::MsgReportLog::Network);
 }
 
-// Listening in to one call at a time: on the default speaker of SDRangel (the console's later).
+// Listening in to one call at a time, on the console's speaker (its output device).
 void CellularWorker::listen(int network, const QString& number, int mode)
 {
     static const char * const names[] = {"off", "both sides (the phone left, the far end right)",
@@ -1010,14 +1010,15 @@ void CellularWorker::listen(int network, const QString& number, int mode)
         m_listenNetwork = 0;
         return;
     }
-    const int rate = audio->getOutputSampleRate(-1);
+    const int device = consoleOutputDevice();
+    const int rate = audio->getOutputSampleRate(device);
     if (!m_listener || m_listener->mode() == M::Off) {
         m_listener = std::make_unique<modemcellular::CallListener>(rate > 0 ? rate : 48000);
     }
     if (!m_audioSink)
     {
         m_listenWriter.setSampleRate(rate > 0 ? rate : 48000);     // the FIFO resized only when the rate changed
-        speakerSink(m_audioFifo, m_audioSink, true, -1);
+        speakerSink(m_audioFifo, m_audioSink, true, device);
     }
     // another call: the speaker moves there
     if (network != m_listenNetwork || number != m_listenNumber) {
@@ -1056,7 +1057,7 @@ void CellularWorker::applyOutputRates()
 
     if (m_listener && m_audioSink)
     {
-        const int rate = audio->getOutputSampleRate(-1);
+        const int rate = audio->getOutputSampleRate(consoleOutputDevice());
         if (rate > 0 && rate != m_listenWriter.getSampleRate())
         {
             m_listenWriter.discard();
@@ -1115,6 +1116,14 @@ void CellularWorker::setConsole(const CellularConsole& console)
         m_consoleWriter.discard();
         m_consoleWriter.setSampleRate(rate > 0 ? rate : 48000);
         speakerSink(m_consoleFifo, m_consoleSink, true, device);
+        // listening in moves with the speaker
+        if (m_audioSink && m_listener)
+        {
+            m_listenWriter.discard();
+            m_listener->setOutputRate(rate > 0 ? rate : 48000);
+            m_listenWriter.setSampleRate(rate > 0 ? rate : 48000);
+            speakerSink(m_audioFifo, m_audioSink, true, device);
+        }
     }
     m_consoleSpeaker->setVolumeDb(m_console.m_volumeDb);
     for (const std::unique_ptr<Network>& n : m_networks)
