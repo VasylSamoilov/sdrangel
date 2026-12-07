@@ -61,6 +61,49 @@ static void testBind()
     }
 }
 
+// TACS and JTACS: the carriers' band 12.5 kHz either side with 25 kHz to the next; JTACS receives
+// 55 MHz above where it sends
+static void testBindTacs()
+{
+    AmpsNetworkConfig tacs;
+    tacs.id = 2;
+    tacs.variant = AmpsVariant::Tacs;
+    tacs.carriers = {{323, AmpsChannelType::ControlPaging, 0}, {326, AmpsChannelType::Voice, 0}};
+    AmpsBaseStation t(tacs);
+    // 323: down 943.0625, up 898.0625 MHz; 326 75 kHz above
+    CHECK(t.issues().empty() && t.carriers().size() == 2 && t.carriers()[0].planned && t.carriers()[1].planned);
+    CHECK(t.bind({{1, 898.1e6, 200000.0}}, {{2, 943.1e6, 200000.0}}));
+    const auto rx = t.rxTuning();
+    CHECK(rx.size() == 2 && rx[0].passband == 12500.0 && rx[0].spacing == 25000.0 && std::fabs(rx[0].offset + 37500.0) < 1.0);
+    CHECK(AmpsBaseStation::carrierBandwidth(AmpsVariant::Tacs) == 25000.0 && AmpsBaseStation::carrierBandwidth(AmpsVariant::Amps) == 30000.0);
+
+    // a stream of 96 kS/s (36 kHz usable either side): a carrier 23 kHz off it fits TACS's band, not AMPS's
+    AmpsNetworkConfig edge;
+    edge.variant = AmpsVariant::Tacs;
+    edge.carriers = {{323, AmpsChannelType::ControlPagingVoice, 0}};
+    AmpsBaseStation e(edge);
+    CHECK(e.bind({{1, 898.0625e6 - 23000.0, 96000.0}}, {{2, 943.0625e6 - 23000.0, 96000.0}}));
+    edge.variant = AmpsVariant::Amps;
+    edge.carriers = {{353, AmpsChannelType::ControlPagingVoice, 0}};
+    AmpsBaseStation a(edge);
+    CHECK(!a.bind({{1, 835.590e6 - 23000.0, 96000.0}}, {{2, 880.590e6 - 23000.0, 96000.0}}));
+
+    AmpsNetworkConfig jtacs;
+    jtacs.id = 3;
+    jtacs.variant = AmpsVariant::Jtacs;
+    jtacs.carriers = {{418, AmpsChannelType::ControlPaging, 0}, {420, AmpsChannelType::Voice, 0}};
+    AmpsBaseStation j(jtacs);
+    // 418: down 865.225, up 920.225 MHz
+    CHECK(j.issues().empty() && j.carriers()[0].planned && j.carriers()[0].frequency.uplink > j.carriers()[0].frequency.downlink);
+    CHECK(j.bind({{1, 920.24e6, 200000.0}}, {{2, 865.24e6, 200000.0}}));
+    const auto jtx = j.txTuning();
+    CHECK(jtx.size() == 1 && jtx[0].passband == 12500.0 && std::fabs(jtx[0].offset + 15000.0) < 1.0);
+    // the plan refuses an odd control channel
+    jtacs.carriers = {{419, AmpsChannelType::ControlPaging, 0}};
+    AmpsBaseStation odd(jtacs);
+    CHECK(!odd.carriers()[0].planned);
+}
+
 // The control carrier sends the overhead train; the idle voice carriers are not keyed (osmocom: no
 // power); a call keys its voice carrier while its designation goes out, and its end takes it off
 static void testProcess()
@@ -231,6 +274,7 @@ static void testRadioPath(double rate, double& meanAir, double& worstAir)
 int main()
 {
     testBind();
+    testBindTacs();
     testProcess();
     testRefused();
     double refMean = 0.0, refWorst = 0.0;

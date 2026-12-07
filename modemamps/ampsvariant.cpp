@@ -35,12 +35,15 @@ const AmpsAir kAmps = {
     12000.0,    // voiceMaxDeviation
     3.0,        // txGainDb
     true,       // txCompressorShaping
-    17          // overheadRepeat
+    17,         // overheadRepeat
+    15000.0,    // passband: half the 30 kHz channel
+    30000.0     // channelSpacing
 };
 
 // TACS as osmocom has it (no standard text at hand): 8 kbit/s, 6.4 kHz FSK, 1.7 kHz SAT, 8 kHz
 // signalling tone, speech 2.3 kHz; the voice limited to the 9.5 kHz of the channel less the SAT;
-// a plain compandor; the overhead train every 14 frames
+// a plain compandor; the overhead train every 14 frames. The carrier's band as AMPS's scaled to the
+// 25 kHz channel (JTACS: its control channels 25 kHz apart, on the 12.5 kHz numbering)
 const AmpsAir kTacs = {
     8000.0,
     6400.0,
@@ -50,7 +53,9 @@ const AmpsAir kTacs = {
     9500.0 - 1700.0,
     0.0,
     false,
-    14
+    14,
+    12500.0,
+    25000.0
 };
 
 } // namespace

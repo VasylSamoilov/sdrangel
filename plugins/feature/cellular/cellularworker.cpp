@@ -2195,7 +2195,7 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
     }
     if (!ok)
     {
-        n.offReason = coverReason(n.ampsStation->carriers(), modemamps::AmpsBaseStation::kCarrierBandwidth / 2.0, rxSpan, txSpan);
+        n.offReason = coverReason(n.ampsStation->carriers(), modemamps::ampsAir(n.ampsStation->config().variant).passband, rxSpan, txSpan);
         if (n.offReason.isEmpty() && !n.ampsStation->streamIssues().empty()) {
             n.offReason = QString::fromStdString(n.ampsStation->streamIssues().front().text);
         }

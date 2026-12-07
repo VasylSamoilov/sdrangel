@@ -930,14 +930,14 @@ void CellularNetworkDialog::showAmpsBandwidth()
         m_bandwidth->setText("No carriers.");
         return;
     }
-    const double span = std::max(downMax - downMin, upMax - upMin) + modemamps::AmpsBaseStation::kCarrierBandwidth;
+    const double span = std::max(downMax - downMin, upMax - upMin) + modemamps::AmpsBaseStation::carrierBandwidth(modemamps::AmpsVariant::Amps);
     const int needed = std::max(static_cast<int>(std::ceil(span / modemamps::AmpsBaseStation::kUsableBandwidth / 1e3)) * 1000, 96000);
     QString text = QString("Down %1 - %2 MHz, up %3 - %4 MHz: span %5 MHz, needs at least %6 kS/s.")
         .arg(downMin / 1e6, 0, 'f', 4).arg(downMax / 1e6, 0, 'f', 4)
         .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
         .arg(span / 1e6, 0, 'f', 3).arg(needed / 1000);
 
-    const double half = modemamps::AmpsBaseStation::kCarrierBandwidth / 2.0;
+    const double half = modemamps::ampsAir(modemamps::AmpsVariant::Amps).passband;
     std::vector<double> downs, ups;
     for (const modemamps::AmpsCarrierConfig& c : carriers)
     {

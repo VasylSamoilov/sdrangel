@@ -45,6 +45,8 @@ struct AmpsAir
     double txGainDb;                // the speech gain before the compressor
     bool txCompressorShaping;       // the compressor's lookahead and knee
     int overheadRepeat;             // frames from one overhead train to the next
+    double passband;                // the band of a carrier, Hz either side (its filters)
+    double channelSpacing;          // Hz to the next carrier of the plan (where the filters reject)
 };
 
 MODEMAMPS_API const AmpsAir& ampsAir(AmpsVariant variant);

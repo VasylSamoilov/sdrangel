@@ -26,30 +26,29 @@ namespace modemamps
 namespace
 {
 
-int coveringStream(const std::vector<AmpsStreamSpan>& streams, double frequency, bool& dc)
+int coveringStream(const AmpsAir& air, const std::vector<AmpsStreamSpan>& streams, double frequency, bool& dc)
 {
     for (const AmpsStreamSpan& s : streams)
     {
         const double offset = std::fabs(frequency - s.centre);
 
-        if (s.sampleRate > 0.0
-            && offset + AmpsBaseStation::kCarrierBandwidth / 2.0 <= AmpsBaseStation::kUsableBandwidth * s.sampleRate / 2.0)
+        if (s.sampleRate > 0.0 && offset + air.passband <= AmpsBaseStation::kUsableBandwidth * s.sampleRate / 2.0)
         {
-            dc = offset < AmpsBaseStation::kCarrierBandwidth / 2.0;
+            dc = offset < air.passband;
             return s.id;
         }
     }
     return -1;
 }
 
-modemcellular::CarrierTuning tuning(int id, double frequency, double centre)
+modemcellular::CarrierTuning tuning(const AmpsAir& air, int id, double frequency, double centre)
 {
     modemcellular::CarrierTuning t;
 
     t.id = id;
     t.offset = frequency - centre;
-    t.passband = AmpsBaseStation::kPassband;
-    t.spacing = AmpsBaseStation::kChannelSpacing;
+    t.passband = air.passband;
+    t.spacing = air.channelSpacing;
     return t;
 }
 
@@ -132,8 +131,8 @@ bool AmpsBaseStation::bind(const std::vector<AmpsStreamSpan>& rxStreams, const s
         if (!c.planned) {
             continue;
         }
-        c.rxStream = coveringStream(rxStreams, c.frequency.uplink, rxDc);
-        c.txStream = coveringStream(txStreams, c.frequency.downlink, txDc);
+        c.rxStream = coveringStream(ampsAir(m_config.variant), rxStreams, c.frequency.uplink, rxDc);
+        c.txStream = coveringStream(ampsAir(m_config.variant), txStreams, c.frequency.downlink, txDc);
         if (c.rxStream < 0) {
             c.streamIssues.push_back({true, "no receive stream covers the uplink"});
         }
@@ -247,7 +246,7 @@ std::vector<modemcellular::CarrierTuning> AmpsBaseStation::rxTuning() const
     for (int index : m_onAir)
     {
         const AmpsCarrierStatus& c = m_carriers[static_cast<size_t>(index)];
-        out.push_back(tuning(carrierId(static_cast<size_t>(index)), c.frequency.uplink, m_rxSpan.centre));
+        out.push_back(tuning(ampsAir(m_config.variant), carrierId(static_cast<size_t>(index)), c.frequency.uplink, m_rxSpan.centre));
     }
     return out;
 }
@@ -268,7 +267,7 @@ std::vector<modemcellular::CarrierTuning> AmpsBaseStation::txTuning() const
         }
         const int index = m_onAir[i];
         const AmpsCarrierStatus& c = m_carriers[static_cast<size_t>(index)];
-        out.push_back(tuning(carrierId(static_cast<size_t>(index)), c.frequency.downlink, m_txSpan.centre));
+        out.push_back(tuning(ampsAir(m_config.variant), carrierId(static_cast<size_t>(index)), c.frequency.downlink, m_txSpan.centre));
     }
     return out;
 }
@@ -284,7 +283,7 @@ std::vector<modemcellular::CarrierTuning> AmpsBaseStation::txIdleTuning() const
         }
         const int index = m_onAir[i];
         const AmpsCarrierStatus& c = m_carriers[static_cast<size_t>(index)];
-        out.push_back(tuning(carrierId(static_cast<size_t>(index)), c.frequency.downlink, m_txSpan.centre));
+        out.push_back(tuning(ampsAir(m_config.variant), carrierId(static_cast<size_t>(index)), c.frequency.downlink, m_txSpan.centre));
     }
     return out;
 }

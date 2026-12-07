@@ -82,13 +82,11 @@ class MODEMAMPS_API AmpsBaseStation
 {
 public:
     static constexpr double kAudioRate = 48000.0;
-    // the part of a stream that is usable, and the band of a carrier: 15 kHz either side (8 kHz
-    // deviation of the FSK, 12 kHz of the voice), the channel spacing
+    // the part of a stream that is usable
     static constexpr double kUsableBandwidth = 0.75;
-    static constexpr double kPassband = 15000.0;
-    static constexpr double kCarrierBandwidth = 2.0 * kPassband;
-    static constexpr double kChannelSpacing = kAmpsChannelSpacing;
     static constexpr int kIdStride = 10000;
+    // the band of a carrier of the system, both sides (AmpsAir: AMPS 30 kHz, TACS 25 kHz)
+    static double carrierBandwidth(AmpsVariant variant) { return 2.0 * ampsAir(variant).passband; }
 
     explicit AmpsBaseStation(const AmpsNetworkConfig& config);
     ~AmpsBaseStation();
