@@ -2647,7 +2647,9 @@ void CellularGUI::showCarriers()
             if (row >= m_carriers->rowCount()) {
                 m_carriers->insertRow(row);
             }
-            const bool on = !c.state.startsWith("off");
+            // waiting: an idle AMPS voice channel, no carrier until a call (normal, not a fault)
+            const bool waiting = c.state == "idle (no call)";
+            const bool on = !c.state.startsWith("off") && !waiting;
             setCell(m_carriers, row, CarNetwork, n.m_name);
             setCell(m_carriers, row, CarChannel, QString::number(c.channel));
             setCell(m_carriers, row, CarType, c.type);
@@ -2659,7 +2661,8 @@ void CellularGUI::showCarriers()
             setCell(m_carriers, row, CarUnderruns, on ? QString::number(c.underruns) : QString());
             setCell(m_carriers, row, CarPhone, c.phone);
             for (int col = 0; col < CarColCount; col++) {
-                m_carriers->item(row, col)->setForeground(on ? QBrush() : QBrush(Qt::red));
+                m_carriers->item(row, col)->setForeground(on ? QBrush()
+                    : waiting ? palette().brush(QPalette::Disabled, QPalette::Text) : QBrush(Qt::red));
             }
             row++;
         }

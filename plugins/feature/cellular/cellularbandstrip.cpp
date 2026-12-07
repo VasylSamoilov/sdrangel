@@ -17,6 +17,7 @@
 
 #include "cellularbandstrip.h"
 
+#include <QFontMetricsF>
 #include <QHelpEvent>
 #include <QPainter>
 #include <QToolTip>
@@ -36,9 +37,15 @@ bool isOff(const QString& state)
     return state.startsWith("off");
 }
 
+// a channel that waits for a call with no carrier (an idle AMPS voice channel): no level to show
+bool isWaiting(const QString& state)
+{
+    return state == "idle (no call)";
+}
+
 bool isBusy(const CellularBandStrip::Carrier& c)
 {
-    return !isOff(c.state) && (!c.phone.isEmpty() || (!c.state.isEmpty() && c.state != "idle"));
+    return !isOff(c.state) && (!c.phone.isEmpty() || (!c.state.isEmpty() && !c.state.startsWith("idle")));
 }
 
 } // namespace
@@ -60,9 +67,10 @@ CellularBandStrip::CellularBandStrip(QWidget *parent) :
     });
     setMinimumHeight(80);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    setToolTip("The uplink band: the span of each receiver (green), one bar per carrier at its "
-        "uplink frequency, as high as its received level (-120 to 0 dB of full scale). Dim: idle; "
-        "full: it serves a phone (its number in the bar); red frame: off. A flash: frames came in");
+    setToolTip("What the receivers get (the uplink, from the phones): the span of each receiver (green), one bar "
+        "per carrier at its uplink frequency, as high as its received level (-120 to 0 dB of full scale). Dim: idle; "
+        "full: it serves a phone (its number in the bar); grey dotted frame: a voice channel waiting for a call "
+        "(no carrier until then); red frame: off. A flash: frames came in");
 }
 
 void CellularBandStrip::setData(const QList<QPair<double, double>>& spans, const QList<Carrier>& carriers)
@@ -174,7 +182,10 @@ void CellularBandStrip::paintEvent(QPaintEvent *)
     QFont small = font();
     small.setPointSizeF(std::max(6.0, small.pointSizeF() - 1.5));
     p.setFont(small);
-    double labelEnd = -1e9;
+    // what it shows: the receiving side
+    p.setPen(QColor(0x88, 0x88, 0x88));
+    p.drawText(QRectF(kSide, 0, width(), kTop), Qt::AlignLeft | Qt::AlignVCenter, "Received (uplink)");
+    double labelEnd = QFontMetricsF(small).horizontalAdvance("Received (uplink)") + kSide + 6.0;
 
     for (const Carrier& c : m_carriers)
     {
@@ -184,6 +195,12 @@ void CellularBandStrip::paintEvent(QPaintEvent *)
         if (isOff(c.state))
         {
             p.setPen(QPen(QColor(0xff, 0x60, 0x60), 1.0));
+            p.setBrush(Qt::NoBrush);
+            p.drawRect(column.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+        else if (isWaiting(c.state))
+        {
+            p.setPen(QPen(QColor(0x80, 0x80, 0x80), 1.0, Qt::DotLine));
             p.setBrush(Qt::NoBrush);
             p.drawRect(column.adjusted(0.5, 0.5, -0.5, -0.5));
         }
