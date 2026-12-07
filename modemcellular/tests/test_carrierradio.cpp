@@ -56,6 +56,18 @@ static void testRates()
     CHECK(CarrierRadio::decimation(1000000.0) == 0);
     CHECK(!CarrierReceiver(1e6).valid());
     CHECK(CarrierTransmitter(1.92e6).valid());
+
+    // the usable rates next to one that is not: what the radios tell the user
+    double below = 0.0, above = 0.0;
+    CarrierRadio::nearestRates(5e6, below, above);
+    CHECK(below == 4992000.0 && above == 5088000.0);
+    CHECK(CarrierRadio::rateSupported(below) && CarrierRadio::rateSupported(above));
+    CarrierRadio::nearestRates(1920000.0, below, above);        // usable: itself both ways
+    CHECK(below == 1920000.0 && above == 1920000.0);
+    CarrierRadio::nearestRates(50000.0, below, above);          // nothing below 96 kHz
+    CHECK(below == 0.0 && above == 96000.0);
+    CHECK(CarrierRadio::rateAdvice(5e6) == "the rate has to be a multiple of 96 kHz: 4992 or 5088 kS/s");
+    CHECK(CarrierRadio::rateAdvice(50000.0) == "the rate has to be a multiple of 96 kHz: 96 kS/s");
 }
 
 static void testFilters()

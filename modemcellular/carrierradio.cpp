@@ -85,6 +85,28 @@ int CarrierRadio::decimation(double streamRate)
     return static_cast<int>(factor);
 }
 
+void CarrierRadio::nearestRates(double streamRate, double& below, double& above)
+{
+    // an even factor to the audio rate: the rates are the multiples of twice the audio rate
+    const double step = 2.0 * kAudioRate;
+    const double steps = streamRate / step;
+
+    below = std::floor(steps + 1e-9) * step;
+    above = std::max(std::ceil(steps - 1e-9), 1.0) * step;
+}
+
+std::string CarrierRadio::rateAdvice(double streamRate)
+{
+    double below, above;
+    nearestRates(streamRate, below, above);
+    const auto ks = [](double rate) { return std::to_string(std::lround(rate / 1e3)); };
+    std::string text = "the rate has to be a multiple of 96 kHz: ";
+    if (below > 0.0) {
+        text += ks(below) + " or ";
+    }
+    return text + ks(above) + " kS/s";
+}
+
 // ---- receiver ----
 
 struct CarrierReceiver::Carrier
