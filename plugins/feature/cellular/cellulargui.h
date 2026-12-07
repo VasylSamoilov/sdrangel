@@ -285,7 +285,9 @@ private:
     // Log
     QComboBox *m_logNetwork;
     QComboBox *m_consoleNetwork;            // the network the console calls on, 0: by the number
-    QCheckBox *m_logFrames;
+    QToolButton *m_logKinds;                // a menu with a tick per kind
+    unsigned m_logKindMask = 0x3ff;         // bit k: kind k shown (all)
+    QLineEdit *m_logText;
     QTableWidget *m_log;
     ButtonSwitch *m_logEnable;
     QToolButton *m_logFilename;

@@ -16,6 +16,7 @@
 ///////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <bitset>
 #include <cmath>
 
 #include <QCheckBox>
@@ -1453,16 +1454,48 @@ QWidget *CellularGUI::buildLog()
 
     m_logNetwork = new QComboBox();
     m_logNetwork->setToolTip("The events of all networks, of the tester itself or of one network");
-    m_logFrames = new QCheckBox("Frames");
-    m_logFrames->setChecked(true);
-    m_logFrames->setToolTip("Show the frames from and to the phones (ch 18 < 10b ...), not only the events");
+    // the kinds shown: a tick per kind (all by default, as the frames were)
+    m_logKinds = new QToolButton(page);
+    m_logKinds->setText("All kinds");
+    m_logKinds->setPopupMode(QToolButton::InstantPopup);
+    m_logKinds->setToolTip("The kinds of lines shown: events, frames from and to the phones (ch 18 < 10b ...), calls, "
+        "short messages, indicators, power, phones, touch tones, the networks, warnings");
+    QMenu *kinds = new QMenu(m_logKinds);
+    static const char *const kindLabels[] = {"Events (no badge)", "FRAME: frames", "CALL: calls", "SMS: short messages",
+        "IND: indicators", "PWR: power", "PHONE: phones", "TONE: touch tones", "NET: networks", "WARN: warnings"};
+    for (int k = Cellular::MsgReportLog::Event; k <= Cellular::MsgReportLog::Warning; k++)
+    {
+        QAction *action = kinds->addAction(kindLabels[k]);
+        action->setCheckable(true);
+        action->setChecked(true);
+        connect(action, &QAction::toggled, this, [this, k](bool on) {
+            m_logKindMask = on ? (m_logKindMask | (1u << k)) : (m_logKindMask & ~(1u << k));
+            const int shown = static_cast<int>(std::bitset<32>(m_logKindMask).count());
+            m_logKinds->setText(shown == Cellular::MsgReportLog::Warning + 1 ? QString("All kinds")
+                : shown == 0 ? QString("No kinds") : QString("%1 kinds").arg(shown));
+            renderLog();
+        });
+    }
+    kinds->addSeparator();
+    kinds->addAction("All", this, [kinds]() {
+        for (QAction *a : kinds->actions()) {
+            if (a->isCheckable()) {
+                a->setChecked(true);
+            }
+        }
+    });
+    m_logKinds->setMenu(kinds);
+    m_logText = new QLineEdit(page);
+    m_logText->setPlaceholderText("filter: number or text");
+    m_logText->setClearButtonEnabled(true);
+    m_logText->setToolTip("Only the lines whose phone or text has this (any case)");
     QToolButton *clear = iconButton(nullptr, ":/bin.png", "Clear the log");
     // into a .csv file, as SDRangel's decoders log
     m_logEnable = new ButtonSwitch();
     m_logEnable->setIcon(QIcon(":/record_off.png"));
     m_logEnable->setToolTip("Start/stop logging into the .csv file: every line of all networks, also the frames");
     m_logFilename = iconButton(nullptr, ":/save.png", QString());
-    layout->addWidget(flowRow(page, {m_logNetwork, m_logFrames, clear, m_logEnable, m_logFilename}));
+    layout->addWidget(flowRow(page, {m_logNetwork, m_logKinds, m_logText, clear, m_logEnable, m_logFilename}));
     m_log = makeTable(page, {"Time", "Network", "Kind", "Phone", "What happened"});
     // fixed widths: sizing 5000 rows to their contents on every line would be slow
     m_log->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
@@ -1481,7 +1514,7 @@ QWidget *CellularGUI::buildLog()
     layout->addWidget(m_log);
 
     connect(m_logNetwork, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { renderLog(); });
-    connect(m_logFrames, &QCheckBox::toggled, this, [this]() { renderLog(); });
+    connect(m_logText, &QLineEdit::textChanged, this, [this]() { renderLog(); });
     connect(clear, &QToolButton::clicked, this, [this]() {
         m_logLines.clear();
         m_log->setRowCount(0);
@@ -3160,7 +3193,12 @@ bool CellularGUI::logShown(const LogLine& line) const
     if (network >= 0 && line.network != network) {
         return false;
     }
-    return m_logFrames->isChecked() || line.kind != Cellular::MsgReportLog::Frame;
+    const int kind = (line.kind >= Cellular::MsgReportLog::Event && line.kind <= Cellular::MsgReportLog::Warning) ? line.kind : 0;
+    if (!(m_logKindMask & (1u << kind))) {
+        return false;
+    }
+    const QString filter = m_logText->text().trimmed();
+    return filter.isEmpty() || line.text.contains(filter, Qt::CaseInsensitive);
 }
 
 // The phone a log line is about: the first number of a phone's form in it (NMT 7 digits, AMPS,
