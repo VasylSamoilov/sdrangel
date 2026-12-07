@@ -613,6 +613,9 @@ void CellularNetworkDialog::onPlanChanged()
 
     m_grid->setPlan(m_system->currentIndex() == 1 ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450,
         m_country->currentData().toString());
+    // the lowest value of Y1 is the digit of the country: shown as that digit
+    const modemnmt::NmtCountry *country = m_grid->country();
+    m_y1->setSpecialValueText(country ? QString("%1 (%2)").arg(country->y).arg(QString::fromLatin1(country->shortName)) : QString("country"));
     if (!deviceSpan(m_txDeviceSet->currentData().toInt(), true, downLow, downHigh, centre, rate)) {
         downLow = downHigh = 0.0;
     }
@@ -1442,7 +1445,7 @@ QWidget *CellularGUI::buildNetworks()
     m_networks->setToolTip("The networks of the tester; double click to edit one, right click to copy a cell. "
         "Right click on the header: show or hide columns; drag a header to move a column");
     CellularColumns::setup(m_networks, &m_settings.m_networkColumnIndexes, &m_settings.m_networkColumnSizes,
-        {"On", "Y1=8 test", "NMT-450", "FI - Finland", "8", "12", "10:cctc, 18:tc:1"});
+        {"On", "Y1=8 test", "NMT-450", "FI - Finland", "8 (test)", "12", "10:cctc, 18:tc:1"});
     copyMenu(m_networks);
     layout->addWidget(m_networks);
     QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a network (off until switched on)");
@@ -2339,7 +2342,11 @@ void CellularGUI::displaySettings()
         setCell(m_networks, row, NetSystem, n.isAmps() ? "AMPS" : n.m_system == CellularNetworkSettings::SystemNmt900 ? "NMT-900" : "NMT-450");
         // country, Y1 and traffic area are NMT's: an AMPS network has none of them
         setCell(m_networks, row, NetCountry, n.isAmps() ? QString() : n.m_country);
-        setCell(m_networks, row, NetY1, n.isAmps() ? QString() : n.m_y1 < 0 ? "country" : QString::number(n.m_y1));
+        // Y1 of the country is its digit; another value is a test network
+        const modemnmt::NmtCountry *country = n.isAmps() ? nullptr : modemnmt::nmtCountry(
+            n.m_system == CellularNetworkSettings::SystemNmt900 ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450, n.m_country.toStdString());
+        setCell(m_networks, row, NetY1, n.isAmps() ? QString()
+            : n.m_y1 >= 0 ? QString("%1 (test)").arg(n.m_y1) : country ? QString::number(country->y) : QString("?"));
         setCell(m_networks, row, NetArea, n.isAmps() ? QString() : QString::number(n.m_area));
         setCell(m_networks, row, NetCarriers, n.m_carriers);
         if (n.m_id == selected) {
