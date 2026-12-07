@@ -94,6 +94,7 @@ private:
     QComboBox *m_scc;
     QComboBox *m_ampsPower;
     QLabel *m_bandwidth;
+    QLabel *m_legend;                       // the colours of the grid, of the types of the system
     QPushButton *m_centreRx;
     QPushButton *m_centreTx;
     double m_rxCentre = 0.0;                // the centre the check found for each device, 0: none needed
@@ -101,6 +102,9 @@ private:
     QLabel *m_carriersError;
 
     CellularNetworkSettings m_settings;
+    // the channels of the other networks on the same devices: numbers of the system (NMT: and
+    // country) the dialog opened with, shown only while that is chosen
+    QMap<int, QString> m_others;
     QLineEdit *m_name;
     QCheckBox *m_enabled;
     QComboBox *m_system;

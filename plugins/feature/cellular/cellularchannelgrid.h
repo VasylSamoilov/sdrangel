@@ -23,6 +23,8 @@
 
 #include <vector>
 
+#include "ampsplan.h"
+#include "ampsvariant.h"
 #include "nmtbasestation.h"
 #include "nmtplan.h"
 
@@ -41,6 +43,19 @@ public:
 
     // the plan; the carriers that are not in it are dropped
     void setPlan(modemnmt::System system, const QString& country);
+
+    // AMPS, TACS, JTACS: the channels of the system in sections by band and dedicated control
+    // channels; a carrier's SAT colour code -1 is the network's
+    struct AmpsCarrier
+    {
+        int channel = 0;
+        modemamps::AmpsChannelType type = modemamps::AmpsChannelType::Voice;
+        int scc = -1;
+    };
+    void setAmpsPlan(modemamps::AmpsVariant variant);
+    void setAmpsCarriers(const std::vector<AmpsCarrier>& carriers);
+    std::vector<AmpsCarrier> ampsCarriers() const;
+    bool isAmps() const { return m_amps; }
     void setCarriers(const std::vector<modemnmt::NmtCarrierConfig>& carriers);
     std::vector<modemnmt::NmtCarrierConfig> carriers() const;
     // channels another network on the same devices uses, with its name
@@ -63,6 +78,8 @@ private:
         modemnmt::NmtChannelFrequency frequency;
         bool used = false;
         modemnmt::NmtCarrierConfig carrier;
+        AmpsCarrier amps;                   // AMPS family: the carrier of a used cell
+        bool control = false;               // AMPS family: a dedicated control channel
     };
 
     // the cells of one group: m_cells[first, first + count)
@@ -91,8 +108,12 @@ private:
     // a header is drawn from the left of what is visible: scrolling sideways repaints it all
     void scrollContentsBy(int dx, int dy) override;
 
+    void fitToChannels();                   // the column width for the widest number, then the rows
+
     const modemnmt::NmtCountry *m_country;
-    int m_minColumn;                        // px: the widest channel number of the plan
+    bool m_amps;
+    modemamps::AmpsVariant m_variant;
+    int m_minColumn;                       // px: the widest channel number of the plan
     std::vector<Cell> m_cells;              // by section, in each in the order of the downlink frequency
     std::vector<Section> m_sections;
     std::vector<int> m_rowFirst;            // the first cell of a row, -1 for a header

@@ -371,22 +371,14 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     form->addRow("Phone power (max)", m_msPower);
     // the channels: the plan of the country as a grid, the same as text below it
     m_grid = new CellularChannelGrid(page);
-    m_grid->setToolTip("The channels of the country plan by frequency (each row starts at the downlink frequency on its left). "
-        "Click: free, CC, TC, CC/TC; right click: any type and the supervisory tone of a traffic channel. "
-        "Grey: used by another network on the same devices; dark: outside the span of the devices");
     m_grid->setMinimumHeight(170);
-    m_grid->setOthers(others);
+    m_others = others;
     form->addRow(new QLabel("Carriers", page));
     form->addRow(m_grid);
-    QLabel *legend = new QLabel(page);
-    legend->setTextFormat(Qt::RichText);
-    legend->setWordWrap(true);
-    legend->setText("<span style=\"background-color:#c07a1a;\">&nbsp;CC&nbsp;</span> "
-        "<span style=\"background-color:#2f6db3;\">&nbsp;TC&nbsp;</span> "
-        "<span style=\"background-color:#7a4fb3;\">&nbsp;CC/TC&nbsp;</span> "
-        "<span style=\"background-color:#4a4a4a;\">&nbsp;other network&nbsp;</span> "
-        "<span style=\"background-color:#1c1c1c; color:#777777;\">&nbsp;outside the devices&nbsp;</span>");
-    form->addRow(legend);
+    m_legend = new QLabel(page);
+    m_legend->setTextFormat(Qt::RichText);
+    m_legend->setWordWrap(true);
+    form->addRow(m_legend);
     m_bandwidth = new QLabel(page);
     m_bandwidth->setWordWrap(true);
     m_bandwidth->setTextFormat(Qt::RichText);
@@ -407,7 +399,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     form->addRow(m_callerId);
     m_clock = new QCheckBox("Send the time of day", page);
     form->addRow(m_clock);
-    m_nmtRows = {m_country, m_y1, m_area, m_areaNo, m_msPower, m_grid, legend, m_compandor, m_clock};
+    m_nmtRows = {m_country, m_y1, m_area, m_areaNo, m_msPower, m_compandor, m_clock};
     m_smsc = new QLineEdit(page);
     m_smsc->setToolTip("The number the phones send short messages to; empty: no short messages from the phones");
     form->addRow("SMS centre", m_smsc);
@@ -581,6 +573,24 @@ void CellularNetworkDialog::showSystem()
             label->setVisible(isAmps);
         }
     }
+    // the grid and its legend: the types of the system
+    static const QString others = "<span style=\"background-color:#4a4a4a;\">&nbsp;other network&nbsp;</span> "
+        "<span style=\"background-color:#1c1c1c; color:#777777;\">&nbsp;outside the devices&nbsp;</span>";
+    m_legend->setText(isAmps
+        ? QString("<span style=\"background-color:#c07a1a;\">&nbsp;CC/PC&nbsp;</span> "
+            "<span style=\"background-color:#2f6db3;\">&nbsp;VC&nbsp;</span> "
+            "<span style=\"background-color:#7a4fb3;\">&nbsp;CC/PC/VC&nbsp;</span> ") + others
+        : QString("<span style=\"background-color:#c07a1a;\">&nbsp;CC&nbsp;</span> "
+            "<span style=\"background-color:#2f6db3;\">&nbsp;TC&nbsp;</span> "
+            "<span style=\"background-color:#7a4fb3;\">&nbsp;CC/TC&nbsp;</span> ") + others);
+    m_grid->setToolTip(isAmps
+        ? QString("The channels of the system by band and its dedicated control channels %1, by frequency (each row starts "
+            "at the downlink frequency on its left). Click: free, CC/PC, VC, CC/PC/VC; right click: any type and the SAT "
+            "colour code of a voice channel. Grey: used by another network on the same devices; dark: outside the span "
+            "of the devices").arg(QString::fromStdString(modemamps::ampsControlChannels(variant)))
+        : QString("The channels of the country plan by frequency (each row starts at the downlink frequency on its left). "
+            "Click: free, CC, TC, CC/TC; right click: any type and the supervisory tone of a traffic channel. "
+            "Grey: used by another network on the same devices; dark: outside the span of the devices"));
     const QString example = variant == modemamps::AmpsVariant::Tacs ? "323:cc, 326:vc, 329:vc; one carrier: 323:ccvc"
         : variant == modemamps::AmpsVariant::Jtacs ? "418:cc, 420:vc, 422:vc; one carrier: 418:ccvc"
         : "353:cc, 356:vc, 359:vc; one carrier: 353:ccvc";
@@ -600,9 +610,20 @@ void CellularNetworkDialog::onPlanChanged()
     double downLow = 0.0, downHigh = 0.0, upLow = 0.0, upHigh = 0.0, centre = 0.0;
     int rate = 0;
 
+    if (!deviceSpan(m_txDeviceSet->currentData().toInt(), true, downLow, downHigh, centre, rate)) {
+        downLow = downHigh = 0.0;
+    }
+    if (!deviceSpan(m_rxDeviceSet->currentData().toInt(), false, upLow, upHigh, centre, rate)) {
+        upLow = upHigh = 0.0;
+    }
+    const bool samePlan = m_system->currentIndex() == m_settings.m_system
+        && (ampsFamily() || m_country->currentData().toString() == m_settings.m_country);
+    m_grid->setOthers(samePlan ? m_others : QMap<int, QString>());
     if (ampsFamily())
     {
-        showAmpsBandwidth();
+        m_grid->setAmpsPlan(ampsVariant());
+        m_grid->setSpans(downLow, downHigh, upLow, upHigh);
+        onTextChanged();            // the carriers of the text into the grid of this plan
         return;
     }
 
@@ -611,19 +632,29 @@ void CellularNetworkDialog::onPlanChanged()
     // the lowest value of Y1 is the digit of the country: shown as that digit
     const modemnmt::NmtCountry *country = m_grid->country();
     m_y1->setSpecialValueText(country ? QString("%1 (%2)").arg(country->y).arg(QString::fromLatin1(country->shortName)) : QString("country"));
-    if (!deviceSpan(m_txDeviceSet->currentData().toInt(), true, downLow, downHigh, centre, rate)) {
-        downLow = downHigh = 0.0;
-    }
-    if (!deviceSpan(m_rxDeviceSet->currentData().toInt(), false, upLow, upHigh, centre, rate)) {
-        upLow = upHigh = 0.0;
-    }
     m_grid->setSpans(downLow, downHigh, upLow, upHigh);
     showBandwidth();
 }
 
 void CellularNetworkDialog::onGridChanged()
 {
-    m_carriers->setText(carriersText(m_grid->carriers()));
+    if (m_grid->isAmps())
+    {
+        // channel:type, and :sat where a voice channel has its own SAT colour code
+        QStringList items;
+        for (const CellularChannelGrid::AmpsCarrier& c : m_grid->ampsCarriers())
+        {
+            const char *type = c.type == modemamps::AmpsChannelType::ControlPaging ? "cc"
+                : c.type == modemamps::AmpsChannelType::Voice ? "vc" : "ccvc";
+            items.append(c.scc >= 0 && c.type != modemamps::AmpsChannelType::ControlPaging
+                ? QString("%1:%2:%3").arg(c.channel).arg(type).arg(c.scc) : QString("%1:%2").arg(c.channel).arg(type));
+        }
+        m_carriers->setText(items.join(", "));
+    }
+    else
+    {
+        m_carriers->setText(carriersText(m_grid->carriers()));
+    }
     onTextChanged();
 }
 
@@ -635,14 +666,40 @@ void CellularNetworkDialog::onTextChanged()
 
     if (ampsFamily())
     {
+        // the SAT colour code of an item that gives none is -1 here: the network's (the grid keeps it so)
+        const auto toGrid = [](const std::vector<modemamps::AmpsCarrierConfig>& list) {
+            std::vector<CellularChannelGrid::AmpsCarrier> out;
+            for (const modemamps::AmpsCarrierConfig& c : list)
+            {
+                CellularChannelGrid::AmpsCarrier g;
+                g.channel = c.channel;
+                g.type = c.type;
+                g.scc = c.scc;
+                out.push_back(g);
+            }
+            return out;
+        };
         std::vector<modemamps::AmpsCarrierConfig> ampsCarriers;
-        if (CellularNetworkSettings::parseAmpsCarriers(m_carriers->text(), m_scc->currentData().toInt(), ampsCarriers, error)) {
+        if (CellularNetworkSettings::parseAmpsCarriers(m_carriers->text(), -1, ampsCarriers, error))
+        {
             m_carriersError->hide();
+            m_grid->setAmpsCarriers(toGrid(ampsCarriers));
         }
         else
         {
             m_carriersError->setText(error);
             m_carriersError->show();
+            // the items that can be read are still shown
+            std::vector<modemamps::AmpsCarrierConfig> partial;
+            for (const QString& item : m_carriers->text().split(',', Qt::SkipEmptyParts))
+            {
+                std::vector<modemamps::AmpsCarrierConfig> one;
+                QString itemError;
+                if (CellularNetworkSettings::parseAmpsCarriers(item, -1, one, itemError)) {
+                    partial.insert(partial.end(), one.begin(), one.end());
+                }
+            }
+            m_grid->setAmpsCarriers(toGrid(partial));
         }
         showAmpsBandwidth();
         return;
@@ -1721,14 +1778,24 @@ void CellularGUI::editNetwork(int id)
         return;
     }
     // the channels other networks take on the same receiver or transmitter; a channel number is a
-    // frequency only in its plan: networks of the same system and country (AMPS has no grid)
+    // frequency only in its plan: networks of the same system (NMT: and country)
     QMap<int, QString> others;
     for (const CellularNetworkSettings& n : m_settings.m_networks)
     {
         if (n.m_id == id || (n.m_rxDeviceSetIndex != current->m_rxDeviceSetIndex && n.m_txDeviceSetIndex != current->m_txDeviceSetIndex)) {
             continue;
         }
-        if (current->isAmpsFamily() || n.m_system != current->m_system || n.m_country != current->m_country) {
+        if (n.m_system != current->m_system || (!current->isAmpsFamily() && n.m_country != current->m_country)) {
+            continue;
+        }
+        if (current->isAmpsFamily())
+        {
+            std::vector<modemamps::AmpsCarrierConfig> carriers;
+            QString error;
+            CellularNetworkSettings::parseAmpsCarriers(n.m_carriers, 0, carriers, error);
+            for (const modemamps::AmpsCarrierConfig& c : carriers) {
+                others[c.channel] = n.m_name;
+            }
             continue;
         }
         std::vector<modemnmt::NmtCarrierConfig> carriers;

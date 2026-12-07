@@ -23,6 +23,7 @@
 #include <QStyledItemDelegate>
 #include <QMenu>
 
+#include "ampsmessages.h"
 #include "ampsplan.h"
 #include "cellularchannelgrid.h"
 
@@ -139,6 +140,8 @@ QColor CellularChannelGrid::typeColourOf(const QString& text)
 CellularChannelGrid::CellularChannelGrid(QWidget *parent) :
     QTableWidget(parent),
     m_country(nullptr),
+    m_amps(false),
+    m_variant(modemamps::AmpsVariant::Amps),
     m_minColumn(20),
     m_downLow(0.0),
     m_downHigh(0.0),
@@ -183,6 +186,7 @@ void CellularChannelGrid::setPlan(modemnmt::System system, const QString& countr
 {
     const std::vector<modemnmt::NmtCarrierConfig> kept = carriers();
 
+    m_amps = false;
     m_country = modemnmt::nmtCountry(system, country.toStdString());
     m_cells.clear();
     m_sections.clear();
@@ -234,6 +238,146 @@ void CellularChannelGrid::setPlan(modemnmt::System system, const QString& countr
             m_sections.push_back(section);
         }
     }
+    fitToChannels();
+    setCarriers(kept);
+}
+
+// AMPS 1..799 and 991..1023, TACS 1..600, JTACS its four ranges: a section per band and per run of
+// dedicated control channels (JTACS: the even numbers of 418..456, one run), in the order of the
+// channel numbers; in a section the cells go by the downlink frequency
+void CellularChannelGrid::setAmpsPlan(modemamps::AmpsVariant variant)
+{
+    const std::vector<AmpsCarrier> kept = m_amps && m_variant == variant ? ampsCarriers() : std::vector<AmpsCarrier>();
+
+    m_amps = true;
+    m_variant = variant;
+    m_country = nullptr;
+    m_cells.clear();
+    m_sections.clear();
+    m_byChannel.clear();
+
+    // the dedicated control channels as runs: a gap of one number (JTACS: even only) stays in the run
+    std::vector<std::pair<int, int>> runs;
+    for (int ch = 1; ch <= 2047; ch++)
+    {
+        if (!modemamps::ampsControlChannel(variant, ch)) {
+            continue;
+        }
+        if (!runs.empty() && ch <= runs.back().second + 2) {
+            runs.back().second = ch;
+        } else {
+            runs.push_back({ch, ch});
+        }
+    }
+    const auto inRun = [&runs](int ch) {
+        for (const auto& r : runs)
+        {
+            if (ch >= r.first && ch <= r.second) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const char *name = variant == modemamps::AmpsVariant::Tacs ? "TACS" : variant == modemamps::AmpsVariant::Jtacs ? "JTACS" : "AMPS";
+    const double spacingKHz = variant == modemamps::AmpsVariant::Amps ? 30.0 : variant == modemamps::AmpsVariant::Tacs ? 25.0 : 12.5;
+
+    int previous = -10;
+    std::string sectionBand;
+    bool sectionControl = false;
+    for (int ch = 1; ch <= 2047; ch++)
+    {
+        Cell cell;
+        modemamps::AmpsChannelFrequency f;
+        if (!modemamps::ampsChannelFrequency(variant, ch, f)) {
+            continue;
+        }
+        cell.channel = ch;
+        cell.frequency.downlink = f.downlink;
+        cell.frequency.uplink = f.uplink;
+        cell.control = modemamps::ampsControlChannel(variant, ch);
+        const std::string band = modemamps::ampsBand(variant, ch);
+        const bool control = inRun(ch);
+        if (m_sections.empty() || ch != previous + 1 || band != sectionBand || control != sectionControl)
+        {
+            Section section;
+            section.first = static_cast<int>(m_cells.size());
+            section.open = control;
+            m_sections.push_back(section);
+            sectionBand = band;
+            sectionControl = control;
+        }
+        m_cells.push_back(cell);
+        m_sections.back().count++;
+        previous = ch;
+    }
+    for (Section& s : m_sections)
+    {
+        const int first = m_cells[s.first].channel;
+        const int last = m_cells[s.first + s.count - 1].channel;
+        const std::string band = modemamps::ampsBand(variant, first);
+        const bool control = inRun(first);
+        s.title = QString("%1%2  %3%4%5").arg(band.empty() ? QString() : QString("Band %1").arg(QString::fromStdString(band)))
+            .arg(control ? " control" : "").arg(first).arg(QChar(0x2013)).arg(last);
+        s.tip = control
+            ? QString("%1 dedicated control channels %2: a control and paging channel (CC/PC) goes here; a voice channel "
+                "here is warned about").arg(name).arg(QString::fromStdString(modemamps::ampsControlChannels(variant)))
+            : QString("%1 channels, %2 kHz apart: voice channels (VC)").arg(name).arg(spacingKHz, 0, 'g', 3);
+        std::stable_sort(m_cells.begin() + s.first, m_cells.begin() + s.first + s.count, [](const Cell& a, const Cell& b) {
+            return a.frequency.downlink < b.frequency.downlink;
+        });
+    }
+    fitToChannels();
+    setAmpsCarriers(kept);
+}
+
+void CellularChannelGrid::setAmpsCarriers(const std::vector<AmpsCarrier>& carriers)
+{
+    for (Cell& cell : m_cells) {
+        cell.used = false;
+    }
+    for (const AmpsCarrier& c : carriers)
+    {
+        const auto it = m_byChannel.constFind(c.channel);
+        if (it != m_byChannel.constEnd())
+        {
+            m_cells[*it].used = true;
+            m_cells[*it].amps = c;
+        }
+    }
+    for (size_t s = 0; s < m_sections.size(); s++)
+    {
+        Section& section = m_sections[s];
+        for (int i = section.first; i < section.first + section.count && !section.open; i++)
+        {
+            if (m_cells[i].used)
+            {
+                section.open = true;
+                showSection(static_cast<int>(s));
+            }
+        }
+    }
+    refresh();
+}
+
+std::vector<CellularChannelGrid::AmpsCarrier> CellularChannelGrid::ampsCarriers() const
+{
+    std::vector<AmpsCarrier> out;
+
+    if (!m_amps) {
+        return out;
+    }
+    for (const Cell& cell : m_cells)
+    {
+        if (cell.used) {
+            out.push_back(cell.amps);
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const AmpsCarrier& a, const AmpsCarrier& b) { return a.channel < b.channel; });
+    return out;
+}
+
+void CellularChannelGrid::fitToChannels()
+{
     // the text is laid out with fractional advances (2023 is 22.19 px in the small Liberation
     // Sans): the integer width (22) would leave a column too narrow by a fraction, and elided
     const QFontMetricsF metrics(font());
@@ -248,7 +392,6 @@ void CellularChannelGrid::setPlan(modemnmt::System system, const QString& countr
     m_minColumn = std::max(20, widest + margins);
     fitColumns();
     layOut();
-    setCarriers(kept);
 }
 
 // the rows: per section its header (when there are several) and its cells, ten in a row
@@ -381,6 +524,9 @@ void CellularChannelGrid::scrollContentsBy(int dx, int dy)
 
 void CellularChannelGrid::setCarriers(const std::vector<modemnmt::NmtCarrierConfig>& carriers)
 {
+    if (m_amps) {
+        return;
+    }
     for (Cell& cell : m_cells) {
         cell.used = false;
     }
@@ -414,6 +560,9 @@ std::vector<modemnmt::NmtCarrierConfig> CellularChannelGrid::carriers() const
 {
     std::vector<modemnmt::NmtCarrierConfig> out;
 
+    if (m_amps) {
+        return out;
+    }
     for (const Cell& cell : m_cells)
     {
         if (cell.used) {
@@ -484,7 +633,20 @@ void CellularChannelGrid::paintCell(int index)
     QString tip = QString("Channel %1: down %2 MHz, up %3 MHz").arg(cell.channel)
         .arg(cell.frequency.downlink / 1e6, 0, 'f', 4).arg(cell.frequency.uplink / 1e6, 0, 'f', 4);
 
-    if (cell.used)
+    if (m_amps && cell.control) {
+        tip += ". A dedicated control channel";
+    }
+    if (cell.used && m_amps)
+    {
+        const QString type = QString::fromLatin1(modemamps::ampsTypeName(cell.amps.type));
+        it->setBackground(typeColourOf(type));
+        it->setForeground(Qt::white);
+        tip += ". " + type;
+        if (cell.amps.type != modemamps::AmpsChannelType::ControlPaging) {
+            tip += cell.amps.scc < 0 ? QString(", SAT of the network") : QString(", SAT colour code %1").arg(cell.amps.scc);
+        }
+    }
+    else if (cell.used)
     {
         it->setBackground(typeColour(cell.carrier.type));
         it->setForeground(Qt::white);
@@ -522,12 +684,32 @@ void CellularChannelGrid::paintCell(int index)
     it->setToolTip(tip);
 }
 
-// free, CC, TC, CC/TC, free
+// free, CC, TC, CC/TC, free; AMPS: free, CC/PC, VC, CC/PC/VC, free
 void CellularChannelGrid::cycle(int index)
 {
     using T = modemnmt::ChannelType;
+    using A = modemamps::AmpsChannelType;
     Cell& cell = m_cells[index];
 
+    if (m_amps)
+    {
+        if (!cell.used)
+        {
+            cell.used = true;
+            cell.amps = AmpsCarrier();
+            cell.amps.channel = cell.channel;
+            cell.amps.type = A::ControlPaging;
+        }
+        else if (cell.amps.type == A::ControlPaging) {
+            cell.amps.type = A::Voice;
+        } else if (cell.amps.type == A::Voice) {
+            cell.amps.type = A::ControlPagingVoice;
+        } else {
+            cell.used = false;
+        }
+        cellChanged(index);
+        return;
+    }
     if (!cell.used)
     {
         cell.used = true;
@@ -566,6 +748,48 @@ void CellularChannelGrid::menu(const QPoint& pos)
     }
     Cell& cell = m_cells[index];
     QMenu menu(this);
+
+    if (m_amps)
+    {
+        using A = modemamps::AmpsChannelType;
+        menu.addAction("Free", this, [this, index]() {
+            m_cells[index].used = false;
+            cellChanged(index);
+        });
+        for (A type : {A::ControlPaging, A::Voice, A::ControlPagingVoice})
+        {
+            QAction *a = menu.addAction(QString::fromLatin1(modemamps::ampsTypeName(type)), this, [this, index, type]() {
+                Cell& c = m_cells[index];
+                if (!c.used)
+                {
+                    c.amps = AmpsCarrier();
+                    c.amps.channel = c.channel;
+                }
+                c.used = true;
+                c.amps.type = type;
+                cellChanged(index);
+            });
+            a->setCheckable(true);
+            a->setChecked(cell.used && cell.amps.type == type);
+        }
+        if (cell.used && cell.amps.type != A::ControlPaging)
+        {
+            // -1: the network's SAT colour code, else 0..2 on this channel
+            QMenu *sat = menu.addMenu("SAT colour code");
+            for (int value = -1; value <= 2; value++)
+            {
+                const QString label = value < 0 ? QString("The network's") : QString("%1 (%2 Hz)").arg(value).arg(modemamps::satFrequency(value), 0, 'f', 0);
+                QAction *a = sat->addAction(label, this, [this, index, value]() {
+                    m_cells[index].amps.scc = value;
+                    cellChanged(index);
+                });
+                a->setCheckable(true);
+                a->setChecked(cell.amps.scc == value);
+            }
+        }
+        menu.exec(viewport()->mapToGlobal(pos));
+        return;
+    }
     const bool nmt900 = m_country && m_country->system == modemnmt::System::Nmt900;
     QList<T> types = {T::Cc, T::Tc, T::CcTc};
 
