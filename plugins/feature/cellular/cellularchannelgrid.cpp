@@ -23,6 +23,7 @@
 #include <QStyledItemDelegate>
 #include <QMenu>
 
+#include "ampsplan.h"
 #include "cellularchannelgrid.h"
 
 const int CellularChannelGrid::kColumns;
@@ -121,6 +122,16 @@ QColor CellularChannelGrid::typeColourOf(const QString& text)
         if (typeText(type) == text) {
             return typeColour(type);
         }
+    }
+    // AMPS: the colours of the NMT types of the same role (control, voice, both)
+    if (text == modemamps::ampsTypeName(modemamps::AmpsChannelType::ControlPaging)) {
+        return typeColour(T::Cc);
+    }
+    if (text == modemamps::ampsTypeName(modemamps::AmpsChannelType::Voice)) {
+        return typeColour(T::Tc);
+    }
+    if (text == modemamps::ampsTypeName(modemamps::AmpsChannelType::ControlPagingVoice)) {
+        return typeColour(T::CcTc);
     }
     return QColor();
 }
