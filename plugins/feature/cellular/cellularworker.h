@@ -188,6 +188,7 @@ private:
         std::unique_ptr<modemcellular::ConsoleLeg> console;    // the console's number on this network
         bool music = false;                     // the far end of calls to no phone: music, else echo
         std::unique_ptr<CellularMusicInput> musicInput;    // the audio input of the music, if it plays one
+        modemcellular::CallRouter::EndpointFactory farEnd;  // the far end of other numbers, as set (test calls too)
         // AMPS: the tester's orders the phone was busy for (paged, being assigned), in their order
         struct PendingAmpsOrder
         {
@@ -328,6 +329,8 @@ private:
     void setHandlers(Network& n);
     // what answers the calls to numbers that are no phone: echo or music with their settings
     void setFarEnd(Network& n, const CellularFarEnd& farEnd);
+    // the far end of a test call: the network's other numbers as set
+    static std::unique_ptr<modemcellular::AudioEndpoint> testFarEnd(const Network& n);
 
     MessageQueue m_inputMessageQueue;
     MessageQueue *m_reports;

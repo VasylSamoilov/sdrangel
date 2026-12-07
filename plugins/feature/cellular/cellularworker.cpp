@@ -638,12 +638,7 @@ void CellularWorker::action(const Cellular::MsgAction& msg)
     case Cellular::MsgAction::Call:
     {
         modemcellular::Cause cause = modemcellular::Cause::Normal;
-        std::unique_ptr<modemcellular::AudioEndpoint> endpoint;
-        if (n.music) {
-            endpoint = std::make_unique<modemcellular::MusicEndpoint>();
-        } else {
-            endpoint = std::make_unique<modemcellular::EchoEndpoint>(1.0);
-        }
+        std::unique_ptr<modemcellular::AudioEndpoint> endpoint = testFarEnd(n);
         const bool registered = system.isRegistered(country, digits);
         ok = n.caller->call(number, "", n.bridge->legOf(number), std::move(endpoint), &cause);
         if (ok) {
@@ -797,12 +792,7 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
     case Cellular::MsgAction::Call:
     {
         modemcellular::Cause cause = modemcellular::Cause::Normal;
-        std::unique_ptr<modemcellular::AudioEndpoint> endpoint;
-        if (n.music) {
-            endpoint = std::make_unique<modemcellular::MusicEndpoint>();
-        } else {
-            endpoint = std::make_unique<modemcellular::EchoEndpoint>(1.0);
-        }
+        std::unique_ptr<modemcellular::AudioEndpoint> endpoint = testFarEnd(n);
         bool registered = false;
         system.forEachRegistered([&registered, &number](const modemamps::AmpsSubscriber& s) {
             registered = registered || s.number() == number;
@@ -934,6 +924,17 @@ void CellularWorker::sendPostponedAmps(Network& n)
     }
 }
 
+std::unique_ptr<modemcellular::AudioEndpoint> CellularWorker::testFarEnd(const Network& n)
+{
+    if (n.farEnd) {
+        return n.farEnd();
+    }
+    if (n.music) {
+        return std::make_unique<modemcellular::MusicEndpoint>();
+    }
+    return std::make_unique<modemcellular::EchoEndpoint>(1.0);
+}
+
 void CellularWorker::setFarEnd(Network& n, const CellularFarEnd& farEnd)
 {
     const int id = n.id;
@@ -946,9 +947,10 @@ void CellularWorker::setFarEnd(Network& n, const CellularFarEnd& farEnd)
         const double delay = std::max(0.2, std::min(3.0, farEnd.m_echoDelayMs / 1000.0));
         const double level = std::min(0, farEnd.m_echoLevelDb);
         const bool announce = farEnd.m_echoAnnounce;
-        n.cellular->setFallbackFactory([delay, level, announce]() {
+        n.farEnd = [delay, level, announce]() {
             return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::EchoEndpoint(delay, level, announce));
-        });
+        };
+        n.cellular->setFallbackFactory(n.farEnd);
         log(id, QString("other numbers: echo, %1 s late, %2 dB%3%4").arg(delay, 0, 'f', 1).arg(level, 0, 'f', 0)
             .arg(announce ? ", a tone when it answers" : "").arg(limit), Cellular::MsgReportLog::Network);
         return;
@@ -976,9 +978,10 @@ void CellularWorker::setFarEnd(Network& n, const CellularFarEnd& farEnd)
         what = QString("the audio input %1 (%2 Hz)").arg(farEnd.m_musicInput.isEmpty() ? "by default" : farEnd.m_musicInput)
             .arg(input->rate());
     }
-    n.cellular->setFallbackFactory([options]() {
+    n.farEnd = [options]() {
         return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::MusicEndpoint(options));
-    });
+    };
+    n.cellular->setFallbackFactory(n.farEnd);
     log(id, QString("other numbers: music, %1, %2 dB, %3%4").arg(what).arg(options.levelDb, 0, 'f', 0)
         .arg(options.loop || options.input ? "looped" : "once, then the call ends").arg(limit), Cellular::MsgReportLog::Network);
 }
