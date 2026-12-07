@@ -183,7 +183,7 @@ private:
     const CellularSpeechSeen *speechOf(const QString& number) const;
     void fillNetworkCombos();
     void addLog(int network, const QString& text, int kind);
-    QString logHtml(const LogLine& line, bool withNetwork) const;
+    void appendLogRow(const LogLine& line);
     bool logShown(const LogLine& line) const;
     void renderLog();
     QString networkName(int id) const;
@@ -286,7 +286,7 @@ private:
     QComboBox *m_logNetwork;
     QComboBox *m_consoleNetwork;            // the network the console calls on, 0: by the number
     QCheckBox *m_logFrames;
-    QPlainTextEdit *m_log;
+    QTableWidget *m_log;
     ButtonSwitch *m_logEnable;
     QToolButton *m_logFilename;
     std::deque<LogLine> m_logLines;

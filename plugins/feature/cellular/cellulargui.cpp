@@ -117,6 +117,17 @@ enum NetworkColumn
     NetColCount
 };
 
+// the columns of the log
+enum LogColumn
+{
+    LogTime,
+    LogNetwork,
+    LogKind,
+    LogPhone,           // the phone the line is about
+    LogText,
+    LogColumns
+};
+
 enum CarrierColumn
 {
     CarNetwork,
@@ -1452,17 +1463,28 @@ QWidget *CellularGUI::buildLog()
     m_logEnable->setToolTip("Start/stop logging into the .csv file: every line of all networks, also the frames");
     m_logFilename = iconButton(nullptr, ":/save.png", QString());
     layout->addWidget(flowRow(page, {m_logNetwork, m_logFrames, clear, m_logEnable, m_logFilename}));
-    m_log = new QPlainTextEdit(page);
-    m_log->setReadOnly(true);
-    m_log->setLineWrapMode(QPlainTextEdit::WidgetWidth);    // a narrow window shows whole lines
-    m_log->setMinimumHeight(60);
+    m_log = makeTable(page, {"Time", "Network", "Kind", "Phone", "What happened"});
+    // fixed widths: sizing 5000 rows to their contents on every line would be slow
+    m_log->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_log->horizontalHeader()->setStretchLastSection(true);
+    const QFontMetrics fm(m_log->font());
+    m_log->setColumnWidth(LogTime, fm.horizontalAdvance("00:00:00") + 12);
+    m_log->setColumnWidth(LogNetwork, fm.horizontalAdvance("Network 10") + 12);
+    m_log->setColumnWidth(LogKind, fm.horizontalAdvance("PHONE") + 16);
+    m_log->setColumnWidth(LogPhone, fm.horizontalAdvance("2162177526") + 12);
+    m_log->verticalHeader()->setDefaultSectionSize(fm.height() + 4);
+    m_log->setWordWrap(false);
+    m_log->setToolTip("The events of the networks, one per row: the time, the network, the kind, the phone the line is "
+        "about and what happened (the tooltip of a row has the whole text). Rows stay where they are; the table "
+        "follows the newest line only while it is scrolled to the end. Right click: copy");
+    copyMenu(m_log);
     layout->addWidget(m_log);
 
     connect(m_logNetwork, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { renderLog(); });
     connect(m_logFrames, &QCheckBox::toggled, this, [this]() { renderLog(); });
     connect(clear, &QToolButton::clicked, this, [this]() {
         m_logLines.clear();
-        m_log->clear();
+        m_log->setRowCount(0);
     });
     connect(m_logEnable, &ButtonSwitch::clicked, this, [this](bool checked) {
         m_settings.m_logEnabled = checked;
@@ -3141,26 +3163,45 @@ bool CellularGUI::logShown(const LogLine& line) const
     return m_logFrames->isChecked() || line.kind != Cellular::MsgReportLog::Frame;
 }
 
-// "12:00:01 [SMS] Y1=8: SMS from ...": the kind as a coloured badge, the text escaped (it may
-// carry what a phone sent)
-QString CellularGUI::logHtml(const LogLine& line, bool withNetwork) const
+// The phone a log line is about: the first number of a phone's form in it (NMT 7 digits, AMPS,
+// TACS, JTACS 10), empty for none.
+static QString logPhone(const QString& text)
+{
+    static const QRegularExpression number("(?<![0-9])([0-9]{10}|[0-9]{7})(?![0-9])");
+    const QRegularExpressionMatch m = number.match(text);
+    return m.hasMatch() ? m.captured(1) : QString();
+}
+
+// One line as the last row of the table: the kind as a coloured badge; the text as it came (it
+// may carry what a phone sent), whole in the tooltip.
+void CellularGUI::appendLogRow(const LogLine& line)
 {
     using K = Cellular::MsgReportLog;
     // by kind: Event (no badge), Frame, Call, Sms, Mwi, Power, Phone, Tone, Network, Warning
-    static const char *const colours[] = {
-        "", "#3a3a3a", "#2e6b3e", "#5b4a20", "#4a3b6b", "#6b4a2b", "#2b4867", "#2b5b5b", "#3b3b5b", "#7a2b2b"
+    static const QColor colours[] = {
+        QColor(), QColor(0x3a, 0x3a, 0x3a), QColor(0x2e, 0x6b, 0x3e), QColor(0x5b, 0x4a, 0x20), QColor(0x4a, 0x3b, 0x6b),
+        QColor(0x6b, 0x4a, 0x2b), QColor(0x2b, 0x48, 0x67), QColor(0x2b, 0x5b, 0x5b), QColor(0x3b, 0x3b, 0x5b), QColor(0x7a, 0x2b, 0x2b)
     };
     const int kind = (line.kind >= K::Event && line.kind <= K::Warning) ? line.kind : K::Event;
-    const QString badge = K::kindName(static_cast<K::Kind>(kind));
-    QString html = line.time.toHtmlEscaped() + " ";
+    const int row = m_log->rowCount();
 
-    if (!badge.isEmpty()) {
-        html += QString("<span style=\"background-color:%1;\">&nbsp;%2&nbsp;</span> ").arg(colours[kind]).arg(badge);
+    m_log->insertRow(row);
+    const QString texts[] = {line.time, line.network ? networkName(line.network) : QString("tester"),
+        K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text), line.text};
+    for (int col = 0; col < LogColumns; col++)
+    {
+        QTableWidgetItem *item = new QTableWidgetItem(texts[col]);
+        if (col == LogKind && colours[kind].isValid())
+        {
+            item->setBackground(colours[kind]);
+            item->setForeground(QColor(0xe8, 0xe8, 0xe8));
+            item->setTextAlignment(Qt::AlignCenter);
+        }
+        if (col == LogText) {
+            item->setToolTip(line.text);
+        }
+        m_log->setItem(row, col, item);
     }
-    if (withNetwork && line.network) {
-        html += networkName(line.network).toHtmlEscaped() + ": ";
-    }
-    return html + line.text.toHtmlEscaped();
 }
 
 void CellularGUI::addLog(int network, const QString& text, int kind)
@@ -3180,29 +3221,28 @@ void CellularGUI::addLog(int network, const QString& text, int kind)
     // the view stays where the user scrolled to; at the end it follows
     QScrollBar *bar = m_log->verticalScrollBar();
     const bool atEnd = bar->value() >= bar->maximum();
-    const int value = bar->value();
-    const bool all = m_logNetwork->currentData().toInt() < 0;
 
-    m_log->appendHtml(logHtml(line, all));
-    bar->setValue(atEnd ? bar->maximum() : value);
+    appendLogRow(line);
+    if (m_log->rowCount() > m_maxLogLines) {
+        m_log->removeRow(0);
+    }
+    if (atEnd) {
+        m_log->scrollToBottom();
+    }
 }
 
 void CellularGUI::renderLog()
 {
-    const bool all = m_logNetwork->currentData().toInt() < 0;
-
-    m_log->setMaximumBlockCount(0);
-    m_log->clear();
     m_log->setUpdatesEnabled(false);
+    m_log->setRowCount(0);
     for (const LogLine& line : m_logLines)
     {
         if (logShown(line)) {
-            m_log->appendHtml(logHtml(line, all));
+            appendLogRow(line);
         }
     }
     m_log->setUpdatesEnabled(true);
-    m_log->setMaximumBlockCount(m_maxLogLines);
-    m_log->verticalScrollBar()->setValue(m_log->verticalScrollBar()->maximum());
+    m_log->scrollToBottom();
 }
 
 // ---- the plumbing of a feature GUI ----
