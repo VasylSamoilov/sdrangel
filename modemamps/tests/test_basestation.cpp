@@ -219,13 +219,34 @@ static void testRefused()
 // The control channel through the carrier radio at the stream rate: a phone reads as many words
 // as straight from the base station, at a multiple of 96 kHz and at rates that need the
 // resampler; the bits are as good as at the reference rate (its quality, mean and worst)
-static void testRadioPath(double rate, double& meanAir, double& worstAir)
+// The network of the radio path: osmocom's AMPS layout, for TACS the same on 323..332 (25 kHz apart)
+static AmpsNetworkConfig radioNetwork(AmpsVariant variant)
 {
-    AmpsBaseStation bs(network());
-    FoccReader direct;
-    FoccReader overAir;
+    if (variant == AmpsVariant::Amps) {
+        return network();
+    }
+    AmpsNetworkConfig c;
+    c.id = 1;
+    c.variant = variant;
+    c.sid = 54;
+    c.carriers = {{323, AmpsChannelType::ControlPaging, 0}, {326, AmpsChannelType::Voice, 0},
+        {329, AmpsChannelType::Voice, 0}, {332, AmpsChannelType::Voice, 0}};
+    return c;
+}
 
-    CHECK(bs.bind({{1, 835.725e6, rate}}, {{2, 880.725e6, rate}}));
+static void testRadioPath(AmpsVariant variant, double rate, double& meanAir, double& worstAir)
+{
+    const bool amps = variant == AmpsVariant::Amps;
+    const AmpsAir& air = ampsAir(variant);
+    AmpsBaseStation bs(radioNetwork(variant));
+    FoccReader direct(air);
+    FoccReader overAir(air);
+    // TACS 323..332: down 943.0625..943.2875 MHz, the centre between
+    const double rxCentre = amps ? 835.725e6 : 898.175e6;
+    const double txCentre = amps ? 880.725e6 : 943.175e6;
+    const std::vector<int> ids = amps ? std::vector<int>{10353, 10356, 10359, 10362} : std::vector<int>{10323, 10326, 10329, 10332};
+
+    CHECK(bs.bind({{1, rxCentre, rate}}, {{2, txCentre, rate}}));
     modemcellular::CarrierTransmitter radioTx(rate);
     modemcellular::CarrierReceiver phoneRx(rate);
     radioTx.setCarriers(bs.txTuning());
@@ -244,7 +265,7 @@ static void testRadioPath(double rate, double& meanAir, double& worstAir)
     {
         modemcellular::CarrierBatch rx;
         modemcellular::CarrierBatch tx;
-        rx.reset(static_cast<uint64_t>(b) * kBlock, kBlock, {10353, 10356, 10359, 10362});
+        rx.reset(static_cast<uint64_t>(b) * kBlock, kBlock, ids);
         bs.process(rx, tx);
         direct.process(tx.carrier(0), kBlock);
         pending.insert(pending.end(), tx.carrier(0), tx.carrier(0) + kBlock);
@@ -265,8 +286,8 @@ static void testRadioPath(double rate, double& meanAir, double& worstAir)
     double meanDirect, worstDirect;
     stats(direct.qualities, meanDirect, worstDirect);
     stats(overAir.qualities, meanAir, worstAir);
-    std::printf("control channel at %.0f kS/s: %zu words over the air, %zu straight; bit quality mean %.3f worst %.3f (straight %.3f, %.3f)\n",
-        rate / 1e3, overAir.words.size(), direct.words.size(), meanAir, worstAir, meanDirect, worstDirect);
+    std::printf("%s control channel at %.0f kS/s: %zu words over the air, %zu straight; bit quality mean %.3f worst %.3f (straight %.3f, %.3f)\n",
+        amps ? "AMPS" : "TACS", rate / 1e3, overAir.words.size(), direct.words.size(), meanAir, worstAir, meanDirect, worstDirect);
     // the channel filters cost a little (0.05 at 1.92 MS/s), well above osmocom's best of 0.68
     CHECK(meanAir > meanDirect - 0.08 && worstAir > 0.68);
     CHECK(direct.words.size() > 50);
@@ -277,19 +298,91 @@ static void testRadioPath(double rate, double& meanAir, double& worstAir)
     }
 }
 
+// the power of the tone at f (Goertzel), the amplitude squared over 2
+static double tonePower(const std::vector<float>& x, double f)
+{
+    const double w = 2.0 * kPi * f / kRate;
+    double re = 0.0, im = 0.0;
+    for (size_t i = 0; i < x.size(); i++)
+    {
+        re += x[i] * std::cos(w * static_cast<double>(i));
+        im -= x[i] * std::sin(w * static_cast<double>(i));
+    }
+    const double a = 2.0 * std::hypot(re, im) / static_cast<double>(x.size());
+    return a * a / 2.0;
+}
+
+// A voice carrier at the system's limit through the carrier filters: a 3 kHz tone at the voice limit and
+// the SAT (6 kHz) on top, the peak of the channel. The level of the tone and the SINAD after the radio.
+static void testVoicePath(AmpsVariant variant, double rate, double& sinadDb, double& levelDb)
+{
+    const AmpsAir& air = ampsAir(variant);
+    modemcellular::CarrierTuning t;
+    t.id = 1;
+    t.offset = 75000.0;
+    t.passband = air.passband;
+    t.spacing = air.channelSpacing;
+    modemcellular::CarrierTransmitter radioTx(rate);
+    modemcellular::CarrierReceiver phoneRx(rate);
+    radioTx.setCarriers({t});
+    phoneRx.setCarriers({t});
+    // whole cycles of both tones in the window: 3 kHz and 6 kHz at 48 kHz
+    const double voice = air.voiceMaxDeviation;
+    const double sat = air.satDeviation;
+    uint64_t n = 0;
+    radioTx.setAudioSource([&](size_t, float* audio, size_t count) {
+        for (size_t i = 0; i < count; i++, n++)
+        {
+            const double s = static_cast<double>(n) / kRate;
+            audio[i] = static_cast<float>(voice * std::sin(2.0 * kPi * 3000.0 * s) + sat * std::sin(2.0 * kPi * 6000.0 * s));
+        }
+    });
+    std::vector<float> out;
+    phoneRx.setBatchHandler([&out](const modemcellular::CarrierBatch& b) { out.insert(out.end(), b.carrier(0), b.carrier(0) + b.length); });
+    std::vector<std::complex<float>> stream(static_cast<size_t>(rate / 100.0));
+    for (int b = 0; b < 100; b++)       // 1 s
+    {
+        radioTx.pull(stream.data(), stream.size());
+        phoneRx.feed(stream.data(), stream.size());
+    }
+    // the last 0.5 s (the filters settled), 24000 samples: whole cycles of both
+    std::vector<float> tail(out.end() - 24000, out.end());
+    double total = 0.0;
+    for (float v : tail) {
+        total += static_cast<double>(v) * v;
+    }
+    total /= static_cast<double>(tail.size());
+    const double tones = tonePower(tail, 3000.0) + tonePower(tail, 6000.0);
+    sinadDb = 10.0 * std::log10(total / std::max(total - tones, 1e-9));
+    levelDb = 10.0 * std::log10(tonePower(tail, 3000.0) / (voice * voice / 2.0));
+    std::printf("%s voice at the limit (%.0f + SAT %.0f Hz), %.0f kS/s, band +-%.1f kHz: SINAD %.1f dB, tone %+.2f dB\n",
+        variant == AmpsVariant::Amps ? "AMPS" : "TACS", voice, sat, rate / 1e3, air.passband / 1e3, sinadDb, levelDb);
+}
+
 int main()
 {
     testBind();
     testBindTacs();
     testProcess();
     testRefused();
-    double refMean = 0.0, refWorst = 0.0;
-    testRadioPath(1920000.0, refMean, refWorst);
-    for (double rate : {2000000.0, 1234567.0, 5000000.0})
+    for (AmpsVariant variant : {AmpsVariant::Amps, AmpsVariant::Tacs})
     {
-        double mean = 0.0, worst = 0.0;
-        testRadioPath(rate, mean, worst);
-        CHECK(mean > refMean - 0.005 && worst > refWorst - 0.03);
+        double refMean = 0.0, refWorst = 0.0;
+        testRadioPath(variant, 1920000.0, refMean, refWorst);
+        for (double rate : {2000000.0, 1234567.0, 5000000.0})
+        {
+            double mean = 0.0, worst = 0.0;
+            testRadioPath(variant, rate, mean, worst);
+            CHECK(mean > refMean - 0.005 && worst > refWorst - 0.03);
+        }
+    }
+    // TACS's narrower band costs its voice no more than AMPS's costs AMPS's
+    for (double rate : {1920000.0, 1234567.0})
+    {
+        double ampsSinad = 0.0, ampsLevel = 0.0, tacsSinad = 0.0, tacsLevel = 0.0;
+        testVoicePath(AmpsVariant::Amps, rate, ampsSinad, ampsLevel);
+        testVoicePath(AmpsVariant::Tacs, rate, tacsSinad, tacsLevel);
+        CHECK(tacsSinad > ampsSinad - 3.0 && std::fabs(tacsLevel) < 0.5);
     }
 
     if (g_failures == 0) {
