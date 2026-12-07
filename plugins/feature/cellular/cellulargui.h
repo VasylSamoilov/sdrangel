@@ -174,13 +174,13 @@ private:
     void showStatus(const Cellular::MsgReportStatus& report);
     // the Mobiles table: the book and the phones the networks hear, one row per phone
     void showMobiles();
-    int mobileRow(modemnmt::System system, const QString& number) const;
-    void editMobile(modemnmt::System system, const QString& number);
+    int mobileRow(modemcellular::Standard system, const QString& number) const;
+    void editMobile(modemcellular::Standard system, const QString& number);
     void addMobile();
-    void forgetMobile(modemnmt::System system, const QString& number);
+    void forgetMobile(modemcellular::Standard system, const QString& number);
     // what the phone does now on the networks, and the network that heard it last
     QString liveText(const QString& number, int& network, QColor& colour, QString& line) const;
-    modemnmt::System systemOf(int network) const;
+    modemcellular::Standard systemOf(int network) const;
     void showCarriers();
     void showSummary();
     void showNetworkStates();

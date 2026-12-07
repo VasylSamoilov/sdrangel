@@ -199,7 +199,7 @@ CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& recor
     };
 
     section("Identity");
-    info("Number", QString::fromStdString(record.number) + (record.system == modemnmt::System::Nmt900 ? " (NMT-900)" : " (NMT-450)"));
+    info("Number", QString::fromStdString(record.number) + QString(" (%1)").arg(modemcellular::standardName(record.system)));
     field("Name", F::Name, "A name for the phone, in the lists and the log", false);
     field("Notes", F::Notes, "Anything about the phone", false);
     section("Now");

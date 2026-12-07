@@ -30,7 +30,7 @@ const char *NmtPhoneRecord::fieldName(Field f)
     return (f >= 0 && f < FieldCount) ? names[f] : "";
 }
 
-NmtPhoneRecord& NmtPhoneBook::record(System system, const std::string& number)
+NmtPhoneRecord& NmtPhoneBook::record(modemcellular::Standard system,const std::string& number)
 {
     NmtPhoneRecord& r = m_records[key(system, number)];
 
@@ -39,13 +39,13 @@ NmtPhoneRecord& NmtPhoneBook::record(System system, const std::string& number)
     return r;
 }
 
-const NmtPhoneRecord *NmtPhoneBook::find(System system, const std::string& number) const
+const NmtPhoneRecord *NmtPhoneBook::find(modemcellular::Standard system,const std::string& number) const
 {
     const auto it = m_records.find(key(system, number));
     return it != m_records.end() ? &it->second : nullptr;
 }
 
-bool NmtPhoneBook::forget(System system, const std::string& number)
+bool NmtPhoneBook::forget(modemcellular::Standard system,const std::string& number)
 {
     return m_records.erase(key(system, number)) > 0;
 }
@@ -68,12 +68,12 @@ static bool learn(NmtBookField& field, const std::string& value)
     return true;
 }
 
-bool NmtPhoneBook::learnPassword(System system, const std::string& number, const std::string& password)
+bool NmtPhoneBook::learnPassword(modemcellular::Standard system,const std::string& number, const std::string& password)
 {
     return learn(record(system, number).fields[NmtPhoneRecord::Password], password);
 }
 
-bool NmtPhoneBook::learnDialled(System system, const std::string& number, const std::string& dialled, int y1, int area)
+bool NmtPhoneBook::learnDialled(modemcellular::Standard system,const std::string& number, const std::string& dialled, int y1, int area)
 {
     if (dialled.empty()) {
         return false;
@@ -82,7 +82,7 @@ bool NmtPhoneBook::learnDialled(System system, const std::string& number, const 
     return true;
 }
 
-bool NmtPhoneBook::learnSmsCentre(System system, const std::string& number, const std::string& centre, int y1, int area)
+bool NmtPhoneBook::learnSmsCentre(modemcellular::Standard system,const std::string& number, const std::string& centre, int y1, int area)
 {
     if (centre.empty()) {
         return false;
@@ -93,7 +93,7 @@ bool NmtPhoneBook::learnSmsCentre(System system, const std::string& number, cons
     return true;
 }
 
-bool NmtPhoneBook::learnArea(System system, const std::string& number, int y1, int area)
+bool NmtPhoneBook::learnArea(modemcellular::Standard system,const std::string& number, int y1, int area)
 {
     NmtPhoneRecord& r = record(system, number);
     const std::pair<int, int> a(y1, area);
@@ -109,7 +109,7 @@ bool NmtPhoneBook::learnArea(System system, const std::string& number, int y1, i
     return true;
 }
 
-bool NmtPhoneBook::edit(System system, const std::string& number, NmtPhoneRecord::Field field, const std::string& value)
+bool NmtPhoneBook::edit(modemcellular::Standard system,const std::string& number, NmtPhoneRecord::Field field, const std::string& value)
 {
     if (field < 0 || field >= NmtPhoneRecord::FieldCount) {
         return false;

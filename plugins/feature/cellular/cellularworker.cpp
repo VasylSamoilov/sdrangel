@@ -439,7 +439,7 @@ void CellularWorker::setHandlers(Network& n)
         const std::string centre = info.dialled().empty() ? n.config.smscNumber : info.dialled().front().number;
         info.noteSmsCentre(centre, y1, area);
         if (m_reports) {
-            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::SmsCentre, n.config.system, number,
+            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::SmsCentre, modemnmt::standardOf(n.config.system), number,
                 centre, y1, area));
         }
     };
@@ -481,7 +481,7 @@ void CellularWorker::setHandlers(Network& n)
         }
         log(n.id, QString("%1 calls %2: %3").arg(QString::fromStdString(number)).arg(to).arg(type), Cellular::MsgReportLog::Call);
         if (m_reports) {
-            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::Dialled, n.config.system, number, dialled, y1, area));
+            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::Dialled, modemnmt::standardOf(n.config.system), number, dialled, y1, area));
         }
     });
     system.setSmsHandlers(
@@ -1408,7 +1408,7 @@ void CellularWorker::notePhone(Network& n, size_t index, const modemnmt::Frame& 
         int y1, area;
         trafficArea(n, y1, area);
         if (m_reports) {
-            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::Area, n.config.system, id, std::string(), y1, area));
+            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::Area, modemnmt::standardOf(n.config.system), id, std::string(), y1, area));
         }
     }
     phone.number = QString::fromStdString(id);
@@ -1425,7 +1425,7 @@ void CellularWorker::notePhone(Network& n, size_t index, const modemnmt::Frame& 
         const std::string before = info.password();
         info.notePassword(frame.msPassword);
         if (info.password() != before && m_reports) {
-            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::Password, n.config.system, id, info.password()));
+            m_reports->push(Cellular::MsgBookLearn::create(Cellular::MsgBookLearn::Password, modemnmt::standardOf(n.config.system), id, info.password()));
         }
     }
 }

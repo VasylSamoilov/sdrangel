@@ -706,7 +706,7 @@ bool Cellular::handleMessage(const Message& cmd)
         if (action.getAction() == MsgAction::Forget)
         {
             const CellularNetworkSettings *network = m_settings.network(action.getNetwork());
-            const modemnmt::System system = network && network->m_system == 1 ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450;
+            const modemcellular::Standard system = network ? network->standard() : modemcellular::Standard::Nmt450;
             modemnmt::NmtPhoneRecord record;
             record.system = system;
             record.number = action.getNumber().toStdString();
@@ -778,7 +778,8 @@ void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) co
 
         m->init();
         *m->getNumber() = QString::fromStdString(r->number);
-        m->setSystem(r->system == modemnmt::System::Nmt900 ? 1 : 0);
+        // as the system of a network: 0 NMT-450, 1 NMT-900, 2 AMPS
+        m->setSystem(r->system == modemcellular::Standard::Amps ? 2 : r->system == modemcellular::Standard::Nmt900 ? 1 : 0);
         *m->getName() = QString::fromStdString(r->value(F::Name));
         *m->getNotes() = QString::fromStdString(r->value(F::Notes));
         *m->getPassword() = QString::fromStdString(r->value(F::Password));
@@ -822,7 +823,7 @@ void Cellular::webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSD
             if (number.size() != 7 || number.contains(QRegularExpression("[^0-9]"))) {
                 continue;
             }
-            const modemnmt::System system = m->getSystem() == 1 ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450;
+            const modemcellular::Standard system = m->getSystem() == 1 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
             const std::string n = number.toStdString();
             const auto given = [&](const char *field) {
                 return featureSettingsKeys.contains(QString("mobiles[%1].%2").arg(i).arg(field));
