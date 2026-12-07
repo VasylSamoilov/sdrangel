@@ -204,6 +204,19 @@ CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& recor
     field("Notes", F::Notes, "Anything about the phone", false);
     section("Now");
     info("On the air", live);
+    // the rest is what NMT phones tell (traffic areas, password, SMS, voice mail, dialled numbers)
+    const auto finish = [this, layout](int height) {
+        QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        resize(380, height);
+    };
+    if (record.system == modemcellular::Standard::Amps)
+    {
+        finish(260);
+        return;
+    }
     section("Network");
     QStringList areas;
     for (const std::pair<int, int>& a : record.areas) {
@@ -221,12 +234,7 @@ CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& recor
     field("Code", F::VoiceMailCode, "The code of the voice mail, if the phone keeps one", false);
     section("Seen");
     info("Dialled", QString::fromStdString(modemnmt::NmtPhoneInfo::text(record.dialled, false)));
-
-    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    resize(380, 560);
+    finish(560);
 }
 
 QString CellularMobileDialog::text(const Edit& e) const
