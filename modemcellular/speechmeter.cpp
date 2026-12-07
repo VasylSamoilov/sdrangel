@@ -52,6 +52,11 @@ void SpeechStats::add(const SpeechStats& other)
         bandEnergy[i] += other.bandEnergy[i];
     }
     peak = std::max(peak, other.peak);
+    if (other.limit > 0.0)
+    {
+        limit = other.limit;
+        referenceHz = other.referenceHz;
+    }
 }
 
 double SpeechStats::pauseShare() const
@@ -101,9 +106,10 @@ std::array<double, SpeechStats::kBands> SpeechStats::bandsDb() const
 
 // Each band is two identical band pass sections (RBJ, 0 dB at the centre) whose cascade is 3 dB
 // down at the band edges: the bands meet at -3 dB.
-SpeechMeter::SpeechMeter(double gate, double limit) :
+SpeechMeter::SpeechMeter(double gate, double limit, double referenceHz) :
     m_gate(gate),
     m_limit(limit),
+    m_referenceHz(referenceHz),
     m_blockFill(0),
     m_step(0),
     m_stepFill(0)
@@ -147,6 +153,8 @@ void SpeechMeter::reset()
     m_step = 0;
     m_stepFill = 0;
     m_call = SpeechStats();
+    m_call.limit = m_limit;
+    m_call.referenceHz = m_referenceHz;
 }
 
 void SpeechMeter::process(const float* samples, int count)
@@ -222,6 +230,8 @@ SpeechStats SpeechMeter::recent() const
     for (const SpeechStats& s : m_steps) {
         all.add(s);
     }
+    all.limit = m_limit;
+    all.referenceHz = m_referenceHz;
     return all;
 }
 

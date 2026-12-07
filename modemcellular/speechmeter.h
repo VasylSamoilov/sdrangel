@@ -49,6 +49,10 @@ struct MODEMCELLULAR_API SpeechStats
     double energy = 0.0;                    // sum of the squared speech samples
     std::array<double, kBands> bandEnergy{};
     double peak = 0.0;                      // largest speech sample (absolute)
+    // of the meter: its limit (relative to the reference) and the reference as deviation (Hz at
+    // 1.0); 0: not known (stats not from a meter)
+    double limit = 0.0;
+    double referenceHz = 0.0;
 
     void add(const SpeechStats& other);
     bool empty() const { return speech == 0 && pause == 0; }
@@ -76,7 +80,9 @@ public:
     static constexpr int kStep = 1600;          // 200 ms
     static constexpr int kSteps = 10;           // 2 s
 
-    SpeechMeter(double gate, double limit);
+    // referenceHz: the deviation of 1.0 (NMT 3 kHz, AMPS 2.9 kHz), for the peak and the limit in Hz;
+    // 0: not a deviation
+    SpeechMeter(double gate, double limit, double referenceHz = 0.0);
     ~SpeechMeter();
     SpeechMeter(const SpeechMeter&) = delete;
     SpeechMeter& operator=(const SpeechMeter&) = delete;
@@ -95,6 +101,7 @@ private:
 
     double m_gate;
     double m_limit;
+    double m_referenceHz;
     struct Coeffs { std::array<double, 3> a; std::array<double, 3> b; };
     std::vector<Coeffs> m_coeffs;                                   // per band
     std::vector<std::unique_ptr<IIRFilter<double, 2>>> m_filters;  // two sections per band

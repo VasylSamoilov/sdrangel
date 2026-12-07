@@ -345,6 +345,8 @@ void putStats(Writer& w, const SpeechStats& s)
     w.put(s.energy);
     w.putArray(s.bandEnergy.data(), s.bandEnergy.size());
     w.put(s.peak);
+    w.put(s.limit);
+    w.put(s.referenceHz);
 }
 
 void getStats(Reader& r, SpeechStats& s)
@@ -356,9 +358,11 @@ void getStats(Reader& r, SpeechStats& s)
     s.energy = r.get<double>();
     r.getArray(s.bandEnergy.data(), s.bandEnergy.size());
     s.peak = r.get<double>();
+    s.limit = r.get<double>();
+    s.referenceHz = r.get<double>();
 }
 
-const size_t kStatsBytes = SpeechStats::kBins * 8 + 3 * 8 + 8 + SpeechStats::kBands * 8 + 8;
+const size_t kStatsBytes = SpeechStats::kBins * 8 + 3 * 8 + 8 + SpeechStats::kBands * 8 + 8 + 2 * 8;
 
 } // namespace
 

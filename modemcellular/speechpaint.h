@@ -47,18 +47,33 @@ namespace detail
     const int kGap = 5;
     const double kBandFloorDb = -40.0;
 
-    // the limit of the call meters: 4.7 kHz of the 3 kHz reference (+3.9 dB)
-    inline double limitDb() { return 20.0 * std::log10(4.7 / 3.0); }
+    // the limit of the meter that counted (NMT 4.7 kHz of 3 kHz, +3.9 dB; AMPS 12 kHz of 2.9 kHz,
+    // +12.3 dB, above the scale); stats of no meter: NMT's
+    inline double limitDb(const modemcellular::SpeechStats& s)
+    {
+        return 20.0 * std::log10(s.limit > 0.0 ? s.limit : 4.7 / 3.0);
+    }
 
-    inline QColor binColour(int bin)
+    // the reference as deviation, Hz (stats of no meter: NMT's 3 kHz); the peak and the limit in kHz
+    inline double referenceHz(const modemcellular::SpeechStats& s) { return s.referenceHz > 0.0 ? s.referenceHz : 3000.0; }
+    inline double peakKHz(const modemcellular::SpeechStats& s) { return s.peak * referenceHz(s) / 1000.0; }
+    inline double limitKHz(const modemcellular::SpeechStats& s) { return (s.limit > 0.0 ? s.limit : 4.7 / 3.0) * referenceHz(s) / 1000.0; }
+
+    // the limit on the scale (the top bin holds it); an AMPS limit is above the scale
+    inline bool limitOnScale(const modemcellular::SpeechStats& s)
+    {
+        return limitDb(s) <= modemcellular::SpeechStats::kHighDb;
+    }
+
+    inline QColor binColour(int bin, const modemcellular::SpeechStats& s)
     {
         using modemcellular::SpeechStats;
         const double db = SpeechStats::kLowDb + (bin + 0.5) * (SpeechStats::kHighDb - SpeechStats::kLowDb) / SpeechStats::kBins;
 
-        if (bin == SpeechStats::kBins - 1) {
+        if (bin == SpeechStats::kBins - 1 && limitOnScale(s)) {
             return QColor(0xd2, 0x48, 0x3f);        // the bin of the limit
         }
-        if (db > limitDb() - 3.0) {
+        if (db > limitDb(s) - 3.0) {
             return QColor(0xd4, 0x9a, 0x2a);        // within 3 dB of the limit
         }
         if (db < -20.0) {
@@ -87,17 +102,21 @@ namespace detail
                 bh = std::max(bh, 3);
             }
             if (bh > 0) {
-                p.fillRect(QRect(x0 + i * kBinWidth, r.bottom() - bh + 1, kBinWidth - 1, bh), binColour(i));
+                p.fillRect(QRect(x0 + i * kBinWidth, r.bottom() - bh + 1, kBinWidth - 1, bh), binColour(i, s));
             }
         }
         p.setPen(QColor(0x3a, 0x40, 0x48));
         p.drawLine(x0, r.bottom(), x0 + SpeechStats::kBins * kBinWidth - 2, r.bottom());
-        const double frac = (limitDb() - SpeechStats::kLowDb) / (SpeechStats::kHighDb - SpeechStats::kLowDb);
-        const int lx = x0 + static_cast<int>(frac * SpeechStats::kBins * kBinWidth) - 1;
-        QPen pen(QColor(0xd2, 0x48, 0x3f));
-        pen.setStyle(Qt::DotLine);
-        p.setPen(pen);
-        p.drawLine(lx, r.top(), lx, r.bottom());
+        // the red line at the limit, where it is on the scale (not for AMPS: 12 kHz is far above)
+        if (limitOnScale(s))
+        {
+            const double frac = (limitDb(s) - SpeechStats::kLowDb) / (SpeechStats::kHighDb - SpeechStats::kLowDb);
+            const int lx = x0 + static_cast<int>(frac * SpeechStats::kBins * kBinWidth) - 1;
+            QPen pen(QColor(0xd2, 0x48, 0x3f));
+            pen.setStyle(Qt::DotLine);
+            p.setPen(pen);
+            p.drawLine(lx, r.top(), lx, r.bottom());
+        }
     }
 
     inline void paintSpectrum(QPainter& p, const QRect& r, const modemcellular::SpeechStats& s)

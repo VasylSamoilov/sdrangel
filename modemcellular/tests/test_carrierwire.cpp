@@ -220,6 +220,8 @@ static void testSpeech()
             c.call.bandEnergy[b] = 100.0 * (b + 1);
         }
         c.recent.peak = 1.567;
+        c.recent.limit = 12000.0 / 2900.0;
+        c.call.referenceHz = 2900.0;
         speech.carriers.push_back(c);
     }
     std::vector<uint8_t> wire = encodeSpeech(speech);
@@ -237,6 +239,7 @@ static void testSpeech()
         CHECK(a.recent.energy == b.recent.energy && a.call.energy == b.call.energy);
         CHECK(a.recent.bandEnergy == b.recent.bandEnergy && a.call.bandEnergy == b.call.bandEnergy);
         CHECK(a.recent.peak == b.recent.peak && a.call.speech == b.call.speech);
+        CHECK(a.recent.limit == b.recent.limit && a.call.referenceHz == b.call.referenceHz);
     }
     for (size_t cut = 1; cut < wire.size(); cut += 7) {
         CHECK(!decodeSpeech(wire.data(), cut, out));

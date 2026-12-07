@@ -45,7 +45,7 @@ QString directionText(const SpeechStats& s)
     }
     return QString("%1 dB rms, 99 % below %2 dB, %3 % at the limit, peak %4 kHz, pauses %5 %, bands %6 dB")
         .arg(s.levelDb(), 0, 'f', 1).arg(s.p99Db(), 0, 'f', 1).arg(100.0 * s.limitShare(), 0, 'f', 1)
-        .arg(3.0 * s.peak, 0, 'f', 1).arg(100.0 * s.pauseShare(), 0, 'f', 0).arg(bands.join(" "));
+        .arg(CellularSpeechPaint::detail::peakKHz(s), 0, 'f', 1).arg(100.0 * s.pauseShare(), 0, 'f', 0).arg(bands.join(" "));
 }
 
 // the numbers of a direction for the panel, short
@@ -55,7 +55,7 @@ QString panelText(const SpeechStats& s)
         return QString("no speech, pauses %1 %").arg(100.0 * s.pauseShare(), 0, 'f', 0);
     }
     return QString("%1 dB rms, peak %2 kHz, %3 at the limit, pauses %4 %")
-        .arg(s.levelDb(), 0, 'f', 1).arg(3.0 * s.peak, 0, 'f', 1)
+        .arg(s.levelDb(), 0, 'f', 1).arg(CellularSpeechPaint::detail::peakKHz(s), 0, 'f', 1)
         .arg(CellularSpeechPaint::detail::limitText(s)).arg(100.0 * s.pauseShare(), 0, 'f', 0);
 }
 
@@ -170,9 +170,10 @@ QString CellularSpeechPaint::text(const CellularCallSpeech& call, bool whole)
         : QString("Call on channel %1, the last 2 s").arg(call.channel);
 
     return QString("%1\n%2 from the phone (demodulated): %3\n%4 to the phone (to the modulator): %5\n"
-        "Limit 4.7 kHz deviation. Transmitter's limiter in the call: %6 blocks")
+        "Limit %6 kHz deviation. Transmitter's limiter in the call: %7 blocks")
         .arg(head).arg(up()).arg((!whole && call.rxHeld ? "pause, last speech: " : "") + directionText(rx))
-        .arg(down()).arg((!whole && call.txHeld ? "pause, last speech: " : "") + directionText(tx)).arg(call.limited);
+        .arg(down()).arg((!whole && call.txHeld ? "pause, last speech: " : "") + directionText(tx))
+        .arg(CellularSpeechPaint::detail::limitKHz(tx), 0, 'f', 1).arg(call.limited);
 }
 
 QRect CellularSpeechPaint::speakerRect(const QRect& rect)
