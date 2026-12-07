@@ -141,6 +141,7 @@ public:
             ConsoleAnswer,  // answers the call that rings
             ConsoleHangUp,  // ends its call, or refuses the one that rings
             ConsoleDigit,   // a touch tone into its call (text: the key)
+            ConsoleFlash,   // the flash (register recall) in its call, to the network
             ConsoleSms,     // a short message from the console's number to the phone (text)
             FlashInfo       // AMPS: the flash with info, a text shown on the phone in its call (the caller of a waiting call)
         };

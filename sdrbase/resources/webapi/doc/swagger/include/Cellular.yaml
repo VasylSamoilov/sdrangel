@@ -310,8 +310,9 @@ CellularActions:
         The console: consoledial (calls number: a phone or another number; networkId 0 picks the
         network by the kind of number), consoleanswer (answers the call that rings),
         consolehangup (ends its call), consoledigit (text: one touch tone in its call),
+        consoleflash (the flash, register recall, in its connected call to the network, which logs it),
         consolesms (NMT: text as a short message from the console's number to number).
-        consoleanswer, consolehangup and consoledigit need no networkId.
+        consoleanswer, consolehangup, consoledigit and consoleflash need no networkId.
     number:
       type: string
       description: "Number of the phone: NMT the country digit and six digits, AMPS the 10 digits."

@@ -60,7 +60,8 @@ MESSAGE_CLASS_DEFINITION(Cellular::MsgAction, Message)
 namespace
 {
 const char* const kActionNames[] = {"call", "hangup", "release", "sms", "mwi", "power", "move", "hold", "forget", "listen",
-    "audit", "disabledtmf", "consoledial", "consoleanswer", "consolehangup", "consoledigit", "consolesms", "flashinfo"};
+    "audit", "disabledtmf", "consoledial", "consoleanswer", "consolehangup", "consoledigit", "consoleflash", "consolesms",
+    "flashinfo"};
 }
 
 bool Cellular::MsgAction::parse(const QString& name, Action& action)
@@ -957,14 +958,15 @@ int Cellular::webapiActionsPost(const QStringList& featureActionsKeys, SWGSDRang
     if (!MsgAction::parse(*actions->getAction(), action))
     {
         errorMessage = QString("Unknown action %1 (call, hangup, release, sms, mwi, power, move, hold, forget, listen, audit, "
-            "disabledtmf, flashinfo)").arg(*actions->getAction());
+            "disabledtmf, flashinfo, consoledial, consoleanswer, consolehangup, consoledigit, consoleflash, consolesms)")
+            .arg(*actions->getAction());
         return 400;
     }
 
     const QString number = actions->getNumber() ? actions->getNumber()->trimmed() : QString();
-    // the console's answer, hang up and touch tones are of its own call: no number
+    // the console's answer, hang up, touch tones and flash are of its own call: no number
     const bool consoleOwn = (action == MsgAction::ConsoleAnswer) || (action == MsgAction::ConsoleHangUp)
-        || (action == MsgAction::ConsoleDigit);
+        || (action == MsgAction::ConsoleDigit) || (action == MsgAction::ConsoleFlash);
     if (number.isEmpty() && !consoleOwn)
     {
         errorMessage = "The action needs the number of the phone";

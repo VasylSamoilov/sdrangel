@@ -155,6 +155,25 @@ bool ConsoleLeg::digit(char key)
     return true;
 }
 
+bool ConsoleLeg::flash()
+{
+    CallRef ref;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_state != State::Connected) {
+            return false;
+        }
+        ref = m_ref;
+    }
+    const bool sent = m_system.flash(ref, m_number);
+    if (sent)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        event("flash sent");
+    }
+    return sent;
+}
+
 void ConsoleLeg::addTones(float* samples, int count)
 {
     for (int i = 0; i < count && !m_keys.empty(); i++)

@@ -75,6 +75,12 @@ void CellularSystem::setSubscriberListener(SubscriberListener listener)
     m_listener = std::move(listener);
 }
 
+void CellularSystem::setFlashListener(FlashListener listener)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_flashListener = std::move(listener);
+}
+
 bool CellularSystem::registerSubscriber(const std::string& number, MobileLeg& leg)
 {
     bool ok;
@@ -205,6 +211,26 @@ void CellularSystem::audioToMobile(CallRef callref, float* samples, int count)
     m_router.audioToMobile(callref, samples, count);
 }
 
+bool CellularSystem::flash(CallRef callref, const std::string& from)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+
+        if (!m_router.hasCall(callref)) {
+            return false;
+        }
+
+        Event ev;
+        ev.flash = true;
+        ev.callref = callref;
+        ev.number = from;
+        m_events.push_back(std::move(ev));
+    }
+
+    flush();
+    return true;
+}
+
 void CellularSystem::run()
 {
     {
@@ -260,6 +286,7 @@ void CellularSystem::flush()
     {
         Event ev;
         SubscriberListener listener;
+        FlashListener flashListener;
 
         {
             std::lock_guard<std::mutex> lock(m_mutex);
@@ -277,6 +304,8 @@ void CellularSystem::flush()
 
             if (ev.subscriber) {
                 listener = m_listener;
+            } else if (ev.flash) {
+                flashListener = m_flashListener;
             } else {
                 m_delivering = ev.notification.leg;
                 m_deliveringThread = std::this_thread::get_id();
@@ -287,6 +316,12 @@ void CellularSystem::flush()
         {
             if (listener) {
                 listener(ev.number, ev.registered);
+            }
+        }
+        else if (ev.flash)
+        {
+            if (flashListener) {
+                flashListener(ev.callref, ev.number);
             }
         }
         else

@@ -171,6 +171,22 @@ static void testConsoleCalls()
     CHECK(amplitude(pause, 770.0) < 0.01);
     CHECK(has(bench.events, "touch tone 5 sent"));
 
+    // the flash goes to the network (its listener), with the call and the console's number;
+    // nothing else: the call goes on, no second call, nothing for the mobile
+    {
+        std::vector<std::pair<CallRef, std::string>> flashes;
+        bench.system.setFlashListener([&flashes](CallRef ref, const std::string& from) { flashes.push_back({ref, from}); });
+        const size_t calls = bench.system.callCount();
+        CHECK(console.flash());
+        bench.step(console);
+        CHECK(flashes.size() == 1 && flashes[0].first != 0 && flashes[0].first != mobile.ref && flashes[0].second == "1000001");
+        CHECK(console.state() == ConsoleLeg::State::Connected);
+        CHECK(bench.system.callCount() == calls && mobile.releases == 0);
+        CHECK(has(bench.events, "flash sent"));
+        CHECK(!bench.system.flash(0, "1000001") && flashes.size() == 1);   // no such call: nothing
+        bench.system.setFlashListener(nullptr);
+    }
+
     // one call at a time; the mobile hangs up
     Cause cause = Cause::Normal;
     CHECK(!console.dial("1999999", nullptr, &cause) && cause == Cause::Busy);
@@ -178,6 +194,7 @@ static void testConsoleCalls()
     bench.step(console);
     CHECK(console.state() == ConsoleLeg::State::Idle);
     CHECK(has(bench.events, "call with 1123456: ended (normal)"));
+    CHECK(!console.flash());            // no call: no flash
     bench.system.unregisterSubscriber("1123456", mobile);
 
     // a phone that is not registered is still reached on the leg given (paged), not the fallback

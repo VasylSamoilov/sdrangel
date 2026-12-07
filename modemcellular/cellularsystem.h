@@ -55,6 +55,9 @@ class MODEMCELLULAR_API CellularSystem
 public:
     // Called when a subscriber number becomes reachable (registered = true) or is removed.
     using SubscriberListener = std::function<void(const std::string& number, bool registered)>;
+    // Called when a leg sends the flash (register recall) in its call: the call and the
+    // number of the leg that sent it.
+    using FlashListener = std::function<void(CallRef callref, const std::string& from)>;
 
     // One system is one base station of one standard; toneSet is the tone region of that
     // standard (NMT: Denmark, AMPS: American, TACS: Uk, JTACS: Japan).
@@ -70,6 +73,7 @@ public:
     void setToneTimeout(double seconds);
     void setCallLimit(double seconds);
     void setSubscriberListener(SubscriberListener listener);
+    void setFlashListener(FlashListener listener);
 
     // Subscriber hooks for the protocol layers: call when a mobile registers, de-registers
     // or times out. A number registered again moves to the new leg.
@@ -87,6 +91,9 @@ public:
     void release(CallRef callref, Cause cause);
     void audioFromMobile(CallRef callref, const float* samples, int count);
     void audioToMobile(CallRef callref, float* samples, int count);
+    // The flash (register recall) a leg sends in its call, to the network: the flash listener
+    // gets it, the call is not changed. False (nothing sent) if there is no such call.
+    bool flash(CallRef callref, const std::string& from);
 
     // Fires due timers, then delivers queued notifications.
     void run();
@@ -100,6 +107,8 @@ private:
         CallRouter::Notification notification;
         std::string number;
         bool registered = false;
+        bool flash = false;                 // a flash in the call callref from number
+        CallRef callref = 0;
     };
 
     void flush();
@@ -109,6 +118,7 @@ private:
     TimerService m_timers;
     CallRouter m_router;
     SubscriberListener m_listener;
+    FlashListener m_flashListener;
     std::deque<Event> m_events;
     bool m_flushing;
     MobileLeg* m_delivering;                // leg whose callback is running

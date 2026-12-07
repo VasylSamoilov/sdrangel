@@ -1860,8 +1860,8 @@ QWidget *CellularGUI::buildConsole()
     m_consoleFlash->setText("F");
     m_consoleFlash->setMaximumWidth(22);
     m_consoleFlash->setEnabled(false);
-    m_consoleFlash->setToolTip("Flash (register recall) to the far end. NMT has no signal that takes it to a phone: "
-        "it waits for a far end that does (the network port)");
+    m_consoleFlash->setToolTip("Flash (register recall): sends the flash signal to the network, in a connected call. "
+        "The network logs it");
     m_consoleSpeakerMute = new QToolButton(page);
     QIcon sound;
     sound.addFile(":/sound_on.png", QSize(), QIcon::Normal, QIcon::Off);
@@ -1983,6 +1983,9 @@ QWidget *CellularGUI::buildConsole()
         } else if (!m_consoleNumber->text().isEmpty()) {
             requestAction(m_consoleNetwork->currentData().toInt(), m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
         }
+    });
+    connect(m_consoleFlash, &QToolButton::clicked, this, [this]() {
+        requestAction(0, QString(), Cellular::MsgAction::ConsoleFlash, QString(), 0);
     });
     connect(m_consoleHangUp, &QToolButton::clicked, this, [this]() {
         requestAction(0, QString(), Cellular::MsgAction::ConsoleHangUp, QString(), 0);
@@ -2136,6 +2139,7 @@ void CellularGUI::showConsole()
         : inCall ? "QToolButton { background-color: rgb(40,120,40); }"
         : "QToolButton { background-color: rgb(30,80,30); }");
     m_consoleHangUp->setEnabled(inCall);
+    m_consoleFlash->setEnabled(r.m_state == R::Connected);
     m_consoleHangUp->setStyleSheet(inCall ? "QToolButton { background-color: rgb(200,40,40); }"
         : "QToolButton { background:rgb(79,79,79); }");
     m_consoleSpeakerMute->setStyleSheet(inCall && !c.m_speakerMute ? "QToolButton { background-color : green; }"

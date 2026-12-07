@@ -77,6 +77,8 @@ public:
     void hangUp();
     // A touch tone (0-9, *, #, A-D) into the speech sent, while connected: 100 ms tone, 60 ms pause.
     bool digit(char key);
+    // The flash (register recall) to the network, while connected. False if not connected.
+    bool flash();
     // count samples of audio both ways at kAudioSampleRate, and the events since the last time
     void process(int count);
 

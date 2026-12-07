@@ -147,6 +147,8 @@ public:
     void audioToMobile(CallRef callref, float* samples, int count);
 
     size_t callCount() const { return m_calls.size(); }
+    // a leg of a call has this reference
+    bool hasCall(CallRef callref) const { return findCall(callref) != nullptr; }
 
 private:
     struct Call;

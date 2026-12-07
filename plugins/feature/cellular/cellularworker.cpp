@@ -768,6 +768,7 @@ void CellularWorker::action(const Cellular::MsgAction& msg)
     case Cellular::MsgAction::ConsoleAnswer:
     case Cellular::MsgAction::ConsoleHangUp:
     case Cellular::MsgAction::ConsoleDigit:
+    case Cellular::MsgAction::ConsoleFlash:
     case Cellular::MsgAction::ConsoleSms:
         return;
     }
@@ -879,6 +880,7 @@ void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, cons
     case Cellular::MsgAction::ConsoleAnswer:
     case Cellular::MsgAction::ConsoleHangUp:
     case Cellular::MsgAction::ConsoleDigit:
+    case Cellular::MsgAction::ConsoleFlash:
     case Cellular::MsgAction::ConsoleSms:
         return;
     }
@@ -1143,7 +1145,15 @@ void CellularWorker::setConsole(const CellularConsole& console)
 void CellularWorker::makeConsole(Network& n)
 {
     n.console.reset();
-    if (!n.cellular || m_console.m_number.isEmpty()) {
+    if (!n.cellular) {
+        return;
+    }
+    // a flash sent in a call reaches the network: it is logged, nothing more
+    const int id = n.id;
+    n.cellular->setFlashListener([this, id](modemcellular::CallRef callref, const std::string& from) {
+        log(id, QString("flash from %1 in call %2").arg(QString::fromStdString(from)).arg(callref), Cellular::MsgReportLog::Event);
+    });
+    if (m_console.m_number.isEmpty()) {
         return;
     }
     n.console = std::make_unique<modemcellular::ConsoleLeg>(*n.cellular, m_console.m_number.toStdString());
@@ -1276,6 +1286,11 @@ void CellularWorker::consoleAction(const Cellular::MsgAction& msg)
     case Cellular::MsgAction::ConsoleDigit:
         if (busy && !msg.getText().isEmpty()) {
             busy->console->digit(msg.getText().at(0).toLatin1());
+        }
+        return;
+    case Cellular::MsgAction::ConsoleFlash:
+        if (!busy || !busy->console->flash()) {
+            log(busy ? busy->id : 0, what + ": refused: the console has no call that is connected");
         }
         return;
     case Cellular::MsgAction::ConsoleSms:
