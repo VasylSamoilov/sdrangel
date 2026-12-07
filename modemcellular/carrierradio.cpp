@@ -149,8 +149,8 @@ double CarrierRadio::rateFor(const std::vector<double>& frequencies, double half
     }
     const double low = *std::min_element(frequencies.begin(), frequencies.end());
     const double high = *std::max_element(frequencies.begin(), frequencies.end());
-    // rounded to whole kS/s, a hair under so that exact spans do not round up
-    const double needed = std::ceil((high - low + 2.0 * half) / kUsableFraction / 1e3 - 1e-9) * 1e3;
+    // rounded up to whole kS/s
+    const double needed = std::ceil((high - low + 2.0 * half) / kUsableFraction / 1e3) * 1e3;
     return std::max(needed, static_cast<double>(kMinRate));
 }
 
