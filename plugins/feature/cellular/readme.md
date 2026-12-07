@@ -2,7 +2,7 @@
 
 <h2>Introduction</h2>
 
-This feature runs analogue cellular base stations (NMT-450 and NMT-900) on the radios of SDRangel. Phones register, make and receive calls and send short messages. Calls to numbers that are not registered are answered by an echo or by music.
+This feature runs analogue cellular base stations (NMT-450, NMT-900 and AMPS) on the radios of SDRangel. Phones register, make and receive calls, and on NMT send short messages. Calls to numbers that are not registered are answered by an echo or by music. A console at the PC is a phone of its own on every network: it calls the phones and is called by them, with the speaker and the microphone of the PC.
 
 The feature holds the networks and all their protocol state. The radio part is done by two channel plugins, one on each device:
 
@@ -14,7 +14,7 @@ A network is one base station with its own carriers, registered phones, calls an
 <h2>Setting up</h2>
 
 1. Add a receiving device set with a Cellular Rx channel and a transmitting device set with a Cellular Tx channel.
-2. Set the sample rate of both devices: any rate from 96 kS/s works (a multiple of 96 kHz such as 960 kS/s or 1.92 MS/s needs a little less CPU). The carriers of a network have to be inside the span of the device (75 % of the sample rate). Channel 1 of NMT-450 in Denmark is 463.000 MHz down and 453.000 MHz up, so a device at 453.3 MHz and one at 463.3 MHz with 960 kS/s carry the channels 1 to about 27.
+2. Set the sample rate of both devices: any rate from 96 kS/s works (a multiple of 96 kHz such as 960 kS/s or 1.92 MS/s needs a little less CPU). The carriers of a network have to be inside the span of the device (75 % of the sample rate). Channel 1 of NMT-450 in Denmark is 463.000 MHz down and 453.000 MHz up, so a device at 453.3 MHz and one at 463.3 MHz with 960 kS/s carry the channels 1 to about 27. AMPS channel 353 is 880.590 MHz down and 835.590 MHz up, 30 kHz per channel.
 3. Run both devices.
 4. Add this feature, pick the device sets of the radios in the settings of the network (Networks tab), switch it on and press Start.
 
@@ -42,31 +42,56 @@ Opens the options of the tester:
 
 <h3>4: Tabs</h3>
 
-Mobiles, Test, Log, Networks and Carriers, below.
+Mobiles, Console, Test, Log, Networks and Carriers, below.
+
+Under the tabs a line shows the call that is followed: the selected phone of Mobiles (its call, or its last call dimmed), else the only call that is on. It has the number, the speech from the phone and to the phone (the last 2 s, or the whole last call), and in a call the speaker button to listen in (as in the Speech column of Mobiles). Its tooltip has the numbers. The line is hidden when there is nothing to show.
 
 <h3>5: Mobiles</h3>
 
-The phones the tester knows, its book, and the phones the networks hear (their identity in a frame for the channel it came on, or a roaming update), one row per phone. The first line has a dot for what it does (green in a call, orange ringing or paged, blue registered, grey heard, dark not seen), its name and number; the second line what is known of it: the country digit Y1 of the last network that heard it, its password K, SMS centre, voice mail number, short messages the centre keeps for it and an indicator that waits for it. The State column has what it does now and where it was heard last. Rows stay where they are.
+The phones the tester knows, its book, and the phones the networks hear (their identity in a frame for the channel it came on, or a roaming update), one row per phone. The first line has a dot for what it does (green in a call, orange ringing or paged, blue registered, grey heard, dark not seen), its name and number; the second line what is known of it: the country digit Y1 of the last network that heard it, its password K, SMS centre, voice mail number, short messages the centre keeps for it and an indicator that waits for it. The State column has what it does now and where it was heard last (network, level, power level, time). The Speech column has the speech of its call: from the phone (demodulated) on the first line, to the phone on the second. Each has the pauses (grey), where the speech landed from -40 to +4 dB of the reference (the red line is the largest deviation), six bands from 300 Hz to 3.4 kHz and the share at the limit; the last 2 s during the call, after it the whole call dimmed. The tooltip has the numbers. In a call the speaker button at its left listens in: both sides (the phone left, the far end right), the phone only or the far end only, or off. Listening in plays on the default audio output; the speaker mute of the Console tab mutes it too. Rows stay where they are.
 
 What the tester learns of a phone goes into its record by itself: the password in its seizure frames (when two frames agree), the numbers it dials, the SMS centre it really sends to or fetches from (with the traffic area of the network), the traffic areas it was heard on.
 
 ![Record of a phone](../../../doc/img/Cellular_plugin_mobile.png)
 
-Double click (or the pencil) opens the record: name, notes, password, SMS centre and voice mail number (pick one of the numbers it dialled or type one), voice mail code. Each value is marked learned or typed: a typed value stays, learning does not change it; clear it to learn it again. The book is kept with the settings (presets) and over restarts of the networks. The plus adds a phone by its number, the bin forgets one (a phone the networks hear comes back). Right click: the record, copy the number, the actions of the Test tab on the phone (by the network that heard it last, else the network of the Test tab), and forget.
+Double click (or the pencil) opens the record: name, notes, password, SMS centre and voice mail number (pick one of the numbers it dialled or type one), voice mail code. Each value is marked learned or typed: a typed value stays, learning does not change it; clear it to learn it again. The book is kept with the settings (presets) and over restarts of the networks. The plus adds a phone by its number (the country digit and six digits), the bin forgets one (a phone the networks hear comes back). Right click: the record, copy the number, the actions of the Test tab on the phone (by the network that heard it last, else the network of the Test tab): Call, Hang up (the call of the tester), Release, SMS and Keep SMS on NMT or Call waiting info on AMPS, Messages waiting, Power in call, Move call to a free channel; then Test this phone (puts the phone and its network into the Test tab) and Forget.
 
-<h3>6: Test</h3>
+<h3>6: Console</h3>
+
+The phone of the operator, on every network on the air. Only one call at a time over all networks: a call to the console while it is in a call on another network is refused (the log tells it).
+
+* The first line: a bell (red while a call rings), what the console does now (Idle, Calling ...: paging, Calling ...: it rings, ... calls the console, In a call with ... and its time, with the network) and Console number: its own number, 7 digits as a phone's (1000001 by default). The phones call it on every network on the air, and its calls and messages come from it.
+* Under it: the phone of the call as the network hears it (as in Mobiles: its state, channel, power level and signal), and the touch tones the phone sent in the call ("Tones from ...").
+* The number to call: a phone (NMT: the country digit and six digits, AMPS: ten digits) or any other number (the echo or music of its network). The key next to it deletes the last digit, Enter calls.
+* Call on: the network the console calls on. By the number: the network the phone was heard on, else the first network on the air with numbers like it (NMT 7 digits, AMPS 10), else the first on the air. Or one network by its name.
+* The pad: the digits of the number; in a call it sends touch tones.
+* Call calls the number; while a call rings it is Answer. Hang up hangs up, or refuses the call that rings. AUTO answers a call to the console at once, without ringing (tests without anyone at the PC). F, the flash (register recall) to the far end, is greyed: NMT has no signal that takes it to a phone.
+* The speaker: left click mutes or unmutes it (listening in too), right click selects the audio output; it is green while a call is heard. Next to it its level, -40 to 0 dB.
+* The microphone: left click switches it on or off (touch tones still go), right click selects the audio input. Next to it its gain, -20 to +20 dB.
+* SMS: a short message from the console's number to the phone of the call, else to the number typed (NMT only). Table opens the character table of the SMS codepage of the network: a click inserts a character, <0xNN> sends the code NN. The button or Enter sends it.
+* Messages waiting: the indicators ticked go to the phone of the call, else to the number typed, as in the Test tab.
+* Voice channel and Power: move the call to another voice channel of the network (or any free one) and order the power level of the phone. Usable only in a call with a phone.
+
+The number, the audio devices, the levels and AUTO are kept with the settings.
+
+<h3>7: Test</h3>
 
 ![Cellular Test tab](../../../doc/img/Cellular_plugin_test.png)
 
-Actions of a network on one phone. Network: the network that does it. Phone: the country digit and the six digits, typed or one the network heard; below it what the phone does now.
+Actions of a network on one phone. The rows follow the system of the network. Network: the network that does it. Phone: NMT the country digit and the six digits, AMPS the ten digits, typed or one the network heard; below it what the phone does now.
 
-* Call: the network calls the phone, registered or not; it rings, and when it answers it hears itself (echo, after 1 s) or music, as set in Other numbers. Hang up ends that call. Release ends any call of the phone from the network side.
-* SMS: Send sends a short message to the phone; the log tells whether the phone took it. Keep leaves it in the SMS centre until the phone calls the centre for its waiting messages. Messages the phones send to the SMS centre are in the log too.
-* Indicator: a message waiting indicator (SMS, voice mail, fax, e-mail, data). A phone that is idle is called without ringing for it and gets it in the clearing of that call; a phone in a conversation gets it at once and again in the clearing of its call; in another procedure of a call only in the clearing. When the phone is busy with something else the indicator is postponed and goes out when the phone is free (the log tells both). The SMS indicator tells the phone that messages wait in its SMS centre: a phone with SMS calls the centre by itself and asks for them; the log tells it, and a kept message goes to it then. The network cannot switch an indicator off: the phone does, e.g. the voice mail lamp when the user calls the voice mail. Seen with one NMT-450 phone: the voice mail lamp lit at once in a conversation; the SMS indicator made it fetch only when it came in a clearing alone, not when it came in the conversation (also not with the copy in the clearing that follows), and not while its message memory was full (it fetched as soon as there was room).
-* Power: orders the phone in its call to high, medium or low power.
-* Move: switches the call to another traffic channel of the network (any: the first free one).
+* Call: the network calls the phone, registered or not; it rings, and when it answers it hears itself (echo, after 1 s) or music, as set in Other numbers. Release ends the call of the tester to the phone, or any other call of the phone from the network side.
+* SMS (NMT): Send sends a short message to the phone; the log tells whether the phone took it. Keep leaves it in the SMS centre until the phone calls the centre for its waiting messages. Table opens the character table of the SMS codepage of the network. Messages the phones send to the SMS centre are in the log too.
+* Messages waiting (NMT): message waiting indicators (SMS, voice mail, fax, e-mail, data, spare), the ones ticked are sent in one message by the bell button. A phone that is idle is called without ringing for it and gets it in the clearing of that call; a phone in a conversation gets it at once and again in the clearing of its call; in another procedure of a call only in the clearing. When the phone is busy with something else the indicator is postponed and goes out when the phone is free (the log tells both). The SMS indicator tells the phone that messages wait in its SMS centre: a phone with SMS calls the centre by itself and asks for them; the log tells it, and a kept message goes to it then. The network cannot switch an indicator off: the phone does, e.g. the voice mail lamp when the user calls the voice mail. Seen with one NMT-450 phone: the voice mail lamp lit at once in a conversation; the SMS indicator made it fetch only when it came in a clearing alone, not when it came in the conversation (also not with the copy in the clearing that follows), and not while its message memory was full (it fetched as soon as there was room).
+* Call waiting info (AMPS): a text of up to 33 ASCII characters the phone shows in its call, as the caller of a waiting call (the flash with info). It goes on the voice channel of a phone that rings or talks; the log shows its confirmation.
+* Messages waiting (AMPS): the message waiting order with the number of messages, 0 to 31; 0 clears the indicator. It goes on the control channel to an idle phone, on its voice channel in a call or while it rings; a phone being paged gets it when it is free.
+* Power: Order orders the power level to the phone in its call: NMT high, medium or low; AMPS 0 (highest) to 7 (lowest), 4 dB apart. The log tells whether the phone took it.
+* Voice channel: Move switches the call to that traffic channel of the network, or to any free one (AMPS: the handoff; the call moves when the SAT of the phone is heard there).
+* Orders (AMPS): Audit, the phone confirms it is there (on the control channel when idle, on its voice channel in a call). Disable DTMF, the phone in its conversation mutes its touch tones until it has sent the called address after its next flash. The log shows the confirmations.
 
-<h3>7: Log</h3>
+On AMPS an order the phone cannot take now (it is in another procedure) is postponed and goes out when it can; the log tells both.
+
+<h3>8: Log</h3>
 
 ![Cellular Log tab](../../../doc/img/Cellular_plugin_log.png)
 
@@ -74,32 +99,49 @@ The events of all networks, of the tester itself, or of one network. A badge tel
 
 The record button writes the log into a .csv file as well (the save button picks the file; it is appended to, the header is written when it is new): every line of all networks and of the tester, with the frames, whatever the view shows, in the columns Date, Time, Network (empty for the tester), Kind (the badge) and Text. A frame sent again and again is a line with its count there too. The file is written by the feature, so it is written also without the window and with SDRangel's server (`logEnabled`, `logFilename` in the settings).
 
-<h3>8: Networks</h3>
+<h3>9: Networks</h3>
 
 ![Cellular Networks tab](../../../doc/img/Cellular_plugin_networks.png)
 
-The networks of the tester. State: the tick puts the network on the air while the tester runs (a network is switched on or off without touching the others); the text next to it says what it does now: "on the air, 2 registered" in green; in red why it is off with the fix ("centre the transmitter on 880.7250 MHz (at 835.7250 MHz, 1920 kS/s it misses the downlink 880.5900 - 880.8600 MHz)", "the receiver is not running"); "off" (not ticked) or "on when started" (the tester stopped) in grey. The tooltip has the whole text. Devices: the device sets of the receiver and the transmitter (R0 / T1); the tooltip has their devices and centre frequencies as they are now. The plus button adds a network (off until switched on), the pencil (or a double click) opens the settings of the selected network, the bin removes it. Changed settings of a running network are taken with OK: the network starts again with them, and its calls are cleared. Renaming a network does not start it again. The settings of a network:
+The networks of the tester. State: the tick puts the network on the air while the tester runs (a network is switched on or off without touching the others); the text next to it says what it does now: "on the air, 2 registered" in green; in red why it is off with the fix ("the transmitter at 835.7250 MHz misses the downlink 880.5900 - 880.8600 MHz (e.g. 880.7250 MHz takes it)": any centre that takes the carriers will do; "the transmitter rate is too low: ... 400 kS/s at least", "the receiver is not running"); "off" (not ticked) or "on when started" (the tester stopped) in grey. The tooltip has the whole text. Name, System, Country, Y1 (the digit of the country, or the test value), Area and Carriers as set; Country, Y1 and Area are empty for AMPS. Devices: the device sets of the receiver and the transmitter (R0 / T1); the tooltip has their devices and centre frequencies as they are now. The plus button adds a network (off until switched on), the pencil (or a double click) opens the settings of the selected network, the bin removes it. Changed settings of a running network are taken with OK: the network starts again with them, and its calls are cleared. Renaming a network does not start it again. The settings of a network (the rows follow the system):
 
 ![Settings of a network](../../../doc/img/Cellular_plugin_network.png)
 
 
 * Name: the name of the network.
 * On the air while the tester runs: as the tick of State in the list.
-* System: NMT-450 or NMT-900.
+* System: NMT-450, NMT-900 or AMPS. Carriers that the new system cannot read are replaced by its example (NMT `1:cctc, 5:tc`, AMPS `353:cc, 356:vc, 359:vc, 362:vc`).
+
+For AMPS:
+
+* SID: the system identification of the network, 0 to 32767; the phone shows home or roaming by it.
+* DCC: the digital colour code of the control channel, 0 to 3; the phones send it back.
+* SAT: the SAT colour code of the voice channels, 0 (5970 Hz), 1 (6000 Hz) or 2 (6030 Hz), the same on all voice channels of the base station; a carrier may give its own.
+* Phone power: the power level the phones send with, 0 (highest) to 7 (lowest), 4 dB apart.
+* Carriers: the channels as text, comma separated `channel:type[:sat]`. Types: `cc` (control and paging, channels 313 to 354), `vc` (voice), `ccvc` (control and paging, and the voice channel of a call when no `vc` is free: one transceiver; some phones may reject it). The SAT colour code 0 to 2 of a voice channel, if not the network's. Example: `353:cc, 356:vc, 359:vc`; one carrier: `353:ccvc`. A network needs a control channel and as many voice channels as calls should run at once. Above the text: the span of the channels (30 kHz each), the sample rate it needs, and whether the transmitter and the receiver of the network carry it, as for NMT below. AMPS has no channel grid.
+
+For NMT:
+
 * Country: the frequency plan (channel numbers and frequencies) and the country digit of the traffic area. Countries that were not tried with a phone are marked untested.
-* Country digit Y1: "country" sends the first digit of the traffic area that belongs to the country (DK 5, SE 6, NO 7, FI 8 ...). A value 0..15 (NMT-900 0..7) makes a test network with that digit on the frequency plan of the country. A phone takes only calling channels with the Y1 of its country selector, so test networks with different Y1 at the same time show which one a phone is set to.
+* Country digit Y1: the lowest value is the digit of the country, shown with its name (DK 5, SE 6, NO 7, FI 8 ...): it is sent as the first digit of the traffic area. A value 0..15 (NMT-900 0..7) makes a test network with that digit on the frequency plan of the country. A phone takes only calling channels with the Y1 of its country selector, so test networks with different Y1 at the same time show which one a phone is set to.
 * Traffic area: the second digit of the traffic area (1 to 9, up to 15 in some countries). Phones that were registered in another area register again.
 * Area number: 1 to 4 keeps the phones of that area, none takes every phone.
-* Phone power: the power level the phones send with, 3 is the highest.
-* Carriers: the channels of the network, in a grid of the channels of the country plan in the order of their frequency (each row starts at the downlink frequency on its left), in sections by the groups of the standard: Ordinary, Extension (NMT-450 181-200, optional, subject to national regulation), Interleaved (12.5 kHz between the ordinary channels: NMT-450 201-380, optional; NMT-900 from 1024 up, which the phones have) and Interleaved extension (NMT-450 381-400). A click on the header of a section opens or closes it; its tooltip says what the standard says of the group. The ordinary channels, the interleaved channels of NMT-900 and every section with a carrier start open. A plan of one group has no headers. A click on a channel cycles free, CC, TC, CC/TC; right click: any type, and the supervisory tone of a traffic channel (auto, none, 1 to 4). Channels of other networks on the same devices are grey, channels outside the span of the devices dark; the tooltip of a channel has its frequencies. Under the grid: the span of the channels, the sample rate it needs, and whether the transmitter and the receiver of the network carry it (if not, the centre frequency that would, which the Centre button of the device sets). The same channels as text, kept with the grid: comma separated `channel:type[:supervisory]`. Every channel needs its type: `cc` (calling channel), `tc` (traffic channel), `cctc` (both), `actc`, `cca`, `ccb` (NMT-900) or `test`. A traffic channel may have a supervisory tone 1 to 4. Example: `1:cctc:1, 5:tc:2, 6:tc:3`. A network needs a calling channel and as many traffic channels as calls should run at once. When no channel gives a supervisory tone, the traffic channels get the tones 1, 2, 3, 4, 1 ... in turn. When one channel gives a tone, every traffic channel needs its tone; 0 is no tone, which is warned about: a call that loses the phone is not cleared. A network without a calling or without a traffic channel is warned about in its log.
-* Compandor on speech, Send the number of the caller, Send the time of day: options of the network.
+* Phone power (max): the highest power level the phones may send with, in the power bits of every frame: 3 high (15 W, handheld 7 W), 2 medium (10 dB less), 1 or 0 low (20 dB less); 1 by default. A phone that receives the network strongly in a call goes lower by itself; the Test tab can order another level in a call.
+* Carriers: the channels of the network, in a grid of the channels of the country plan in the order of their frequency (each row starts at the downlink frequency on its left), in sections by the groups of the standard: Ordinary, Extension (NMT-450 181-200, optional, subject to national regulation), Interleaved (12.5 kHz between the ordinary channels: NMT-450 201-380, optional; NMT-900 from 1024 up, which the phones have) and Interleaved extension (NMT-450 381-400). A click on the header of a section opens or closes it; its tooltip says what the standard says of the group. The ordinary channels, the interleaved channels of NMT-900 and every section with a carrier start open. A plan of one group has no headers. A click on a channel cycles free, CC, TC, CC/TC; right click: any type, and the supervisory tone of a traffic channel (auto, none, 1 to 4). Channels of other networks on the same devices are grey, channels outside the span of the devices dark; the tooltip of a channel has its frequencies. Under the grid: the span of the channels, the sample rate it needs, and whether the transmitter and the receiver of the network carry it (if not, the centre frequency that would, which the Centre button of the device sets; or, when its sample rate is too low for the span, the rate it needs). The same channels as text, kept with the grid: comma separated `channel:type[:supervisory]`. Every channel needs its type: `cc` (calling channel), `tc` (traffic channel), `cctc` (both), `actc`, `cca`, `ccb` (NMT-900) or `test`. A traffic channel may have a supervisory tone 1 to 4. Example: `1:cctc:1, 5:tc:2, 6:tc:3`. A network needs a calling channel and as many traffic channels as calls should run at once. When no channel gives a supervisory tone, the traffic channels get the tones 1, 2, 3, 4, 1 ... in turn. When one channel gives a tone, every traffic channel needs its tone; 0 is no tone, which is warned about: a call that loses the phone is not cleared. A network without a calling or without a traffic channel is warned about in its log.
+* Compandor on speech, Send the time of day: options of the network.
 * SMS centre: the number the phones send short messages to. Empty: no short messages from the phones, but a phone whose record (Mobiles) has an SMS centre reaches the centre on that number, whatever this one is: pick the number it dialled for its messages in its record, and its next message comes through, without changing the network.
-* Other numbers: what answers a call to a number that is not registered, echo or music.
-* Receiver device set, Transmitter device set: the device sets with the Cellular Rx and the Cellular Tx channel of the network. The lists hold the device sets that have such a channel, with their device and centre frequency (R0 TestSource 453.000 MHz). A device set that is chosen but not there, or has no such channel, stays in the list with the reason, until another one is picked. Centre (next to each list) tunes the device so that it takes all the carriers of the network, while the dialog stays open; it is greyed when the device takes them already. The centre is the middle of the carriers, or half a carrier aside when a carrier is there (a carrier at the centre sits on the DC of the device).
+* SMS codepage: the character set of the short messages to the phones: the GSM default alphabet, or an NMT Character Set for the letters it has. A character without a code refuses the message. Received messages are shown with the set their coding names.
+
+For both:
+
+* Send the number of the caller: an option of the network.
+* Other numbers: what answers a call to a number that is not registered, Echo or Music. Echo: Delay (0.2 to 3 s, how late the caller hears itself), Level (-30 to 0 dB, never louder than the caller spoke), A tone when it answers (1 kHz for 200 ms). Music: Source (the built-in melody, a sound file or an audio input), File (a 16 bit PCM WAV file, any rate, mono or stereo), Input (the SDRangel audio input), Level (-30 to 0 dB), Play (looped, or once and then hang up; an audio input plays on).
+* Longest call: the longest call of the network after the answer (between phones, to the echo or the music), up to 3600 s; the call is ended then on both sides. No limit by default.
+* Receiver device set, Transmitter device set: the device sets with the Cellular Rx and the Cellular Tx channel of the network. The lists hold the device sets that have such a channel, with their device and centre frequency (R0 TestSource 453.000 MHz). A device set that is chosen but not there, or has no such channel, stays in the list with the reason, until another one is picked. Centre (next to each list) is one way to fix a device that misses carriers: it tunes the device so that it takes all the carriers of the network, while the dialog stays open; it is greyed when the device takes them already or when no centre would (the rate is too low). The centre is the middle of the carriers, or half a carrier aside when a carrier is there (a carrier at the centre sits on the DC of the device).
 
 A network is refused if its carriers do not fit one receiving and one transmitting device.
 
-<h3>9: Carriers</h3>
+<h3>10: Carriers</h3>
 
 ![Cellular Carriers tab](../../../doc/img/Cellular_plugin_carriers.png)
 
@@ -109,12 +151,23 @@ Above the table, the uplink band as a strip: the span of each receiver (green), 
 
 In the tables of Networks and Carriers a right click on a cell copies its text, a right click on the header shows or hides columns, and a column is moved by dragging its header; the order and sizes of the columns are kept in the settings.
 
+<h3>11: Call</h3>
+
+A section of its own under the tabs: the call that is followed, large. It follows the selected phone of Mobiles, on the Console tab the call of the console, else the only call that is on; it stays with that phone from before its call, through its channel moves, to after it, until a call of another phone is followed.
+
+* The title: the number of the phone (with the console when it is the console's call), the channel and "the last 2 s" during the call or "the whole call" after it. "No speech measured" when the call is not on a channel.
+* From the phone (demodulated) and to the phone: the level meter and the spectrum at twice their size, and the level in dB rms, the peak deviation in kHz, the share at the limit and the pauses.
+* The phone as the network hears it, as in Mobiles.
+* The log lines of the phone (its number, or its six digits after X=) and of its channel, from before its call on; a line "--- number on channel n" marks the channel it is on.
+* The button at the right (pause while it follows, play when stopped): following, the meters and the log lines come in; stopped, they stay where they are.
+
 <h2>Web API</h2>
 
-Settings (`GET`, `PUT`, `PATCH` on `/sdrangel/featureset/{n}/feature/{m}/settings`) and report (`GET .../report`) are documented in the web API documentation under `CellularSettings` and `CellularReport`. The actions on a phone are `POST .../actions` with `CellularActions` (`networkId`, `action`: call, hangup, release, sms, mwi, power, move, hold, forget, listen, audit, disabledtmf or flashinfo, `number`, `text`, `value`; the web API documentation says what each one does on NMT and on AMPS). The book of phones is `mobiles` in the settings: a `PATCH` or `PUT` with `mobiles` merges each item into the book by `system` and `number` (a new phone is added), the fields given become typed values (an empty string gives a field back to learning), and no network starts again for it; `forget` removes a phone from the book (the system is the one of the network given). `hold` is Keep of the Test tab. For `mwi` to a phone in a call, `text` `incall` sends the indicators only in the conversation and `clearing` only in the clearing sequence; empty sends them in both, as the Indicator button does. A `PATCH` with a `networks` list replaces the networks: those it names by `id` are changed and started or stopped as `enabled` says, those it does not name are removed; fields that are not given keep their value; a network that runs starts again when its settings changed. A `PUT` does the same and also starts the networks that run again, with the new settings.
+Settings (`GET`, `PUT`, `PATCH` on `/sdrangel/featureset/{n}/feature/{m}/settings`) and report (`GET .../report`) are documented in the web API documentation under `CellularSettings` and `CellularReport`. The actions on a phone are `POST .../actions` with `CellularActions` (`networkId`, `action`: call, hangup, release, sms, mwi, power, move, hold, forget, listen, audit, disabledtmf or flashinfo, `number`, `text`, `value`; the web API documentation says what each one does on NMT and on AMPS). The book of phones is `mobiles` in the settings: a `PATCH` or `PUT` with `mobiles` merges each item into the book by `system` and `number` (a new phone is added), the fields given become typed values (an empty string gives a field back to learning), and no network starts again for it; `forget` removes a phone from the book (the system is the one of the network given). `hold` is Keep of the Test tab. `listen` listens in on the call of the phone, `value` 0 off, 1 both sides, 2 the phone only, 3 the far end only. The console has the actions `consoledial` (`number`; `networkId` 0 picks the network by the number), `consoleanswer`, `consolehangup`, `consoledigit` (`text`: the key, in a call) and `consolesms` (`number`, `text`). For `mwi` to a phone in a call, `text` `incall` sends the indicators only in the conversation and `clearing` only in the clearing sequence; empty sends them in both, as the Indicator button does. A `PATCH` with a `networks` list replaces the networks: those it names by `id` are changed and started or stopped as `enabled` says, those it does not name are removed; fields that are not given keep their value; a network that runs starts again when its settings changed. A `PUT` does the same and also starts the networks that run again, with the new settings.
 
 <h2>Limits</h2>
 
-* No calls between networks yet, only inside a network (phone to phone) and to the echo or music.
+* No calls between networks yet, only inside a network (phone to phone), to the console and to the echo or music.
 * Access control (which phones may register) is not implemented: every phone is taken.
-* The AMPS and TACS standards are not implemented.
+* AMPS has no short messages.
+* The TACS standard is not implemented.

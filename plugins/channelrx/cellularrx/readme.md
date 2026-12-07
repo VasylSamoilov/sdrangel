@@ -14,7 +14,7 @@ The top and bottom bars of the channel window are described [here](../../../sdrg
 
 <h3>1: Stream</h3>
 
-The center frequency and sample rate of the device; the tooltip has the number of blocks received. Any sample rate from 96 kS/s works; a rate that is a multiple of 96 kHz (960 kS/s, 1.92 MS/s, 2.4 MS/s ...) needs a little less CPU, as no fractional resampler runs. Below 96 kS/s the plugin says the rate is not usable. It also says when no network uses the device.
+The center frequency and sample rate of the device; the tooltip has the number of blocks received. Any sample rate from 96 kS/s works; a rate that is a multiple of 96 kHz (960 kS/s, 1.92 MS/s, 2.4 MS/s ...) needs a little less CPU, as no fractional resampler runs. Below 96 kS/s the plugin says the rate is not usable. It also says when the device is not running, and when it has no carriers (no network uses the device).
 
 <h3>2: Carriers</h3>
 
