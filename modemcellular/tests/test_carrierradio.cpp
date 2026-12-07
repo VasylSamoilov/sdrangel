@@ -19,12 +19,20 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <type_traits>
 #include <vector>
 
 #include "carrierradio.h"
 #include "firfilter.h"
 
 using namespace modemcellular;
+
+// the exported classes hold their carriers by unique_ptr: a copy declared (not deleted) is defined
+// by MSVC's dllexport and does not compile there
+static_assert(!std::is_copy_constructible<CarrierReceiver>::value && !std::is_copy_assignable<CarrierReceiver>::value,
+    "CarrierReceiver must not be copyable");
+static_assert(!std::is_copy_constructible<CarrierTransmitter>::value && !std::is_copy_assignable<CarrierTransmitter>::value,
+    "CarrierTransmitter must not be copyable");
 
 static int g_failures = 0;
 
