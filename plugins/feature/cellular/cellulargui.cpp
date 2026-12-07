@@ -91,6 +91,17 @@ enum MobileColumn
     MobileColCount
 };
 
+// the tabs in their order
+enum Tab
+{
+    TabMobiles,
+    TabConsole,
+    TabTest,
+    TabLog,
+    TabNetworks,
+    TabCarriers
+};
+
 enum NetworkColumn
 {
     NetOn,
@@ -292,7 +303,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     // AMPS: the system identification, the colour codes, the power of the phones
     m_sid = new QSpinBox(page);
     m_sid->setRange(0, 32767);
-    m_sid->setToolTip("The system identification SID of the network (osmocom -S sid=); the phone shows home or roaming by it");
+    m_sid->setToolTip("The system identification SID of the network; the phone shows home or roaming by it");
     form->addRow("SID", m_sid);
     m_dcc = new QSpinBox(page);
     m_dcc->setRange(0, 3);
@@ -309,7 +320,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     for (int level = 0; level <= 7; level++) {
         m_ampsPower->addItem(level == 0 ? QString("0 (highest)") : level == 7 ? QString("7 (lowest)") : QString::number(level), level);
     }
-    m_ampsPower->setToolTip("The power level the phones send with 0..7, 4 dB apart (osmocom's default 4)");
+    m_ampsPower->setToolTip("The power level the phones send with 0..7, 4 dB apart, 0 the strongest");
     form->addRow("Phone power", m_ampsPower);
     m_ampsRows = {m_sid, m_dcc, m_scc, m_ampsPower};
     m_country = new QComboBox(page);
@@ -337,7 +348,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     m_msPower->addItem("1 low (20 dB less)", 1);
     m_msPower->addItem("0 low (20 dB less)", 0);
     m_msPower->setToolTip("The highest power level the phones may send with, in the power bits of every frame "
-        "(NMT Doc 450-3 5.7.1; osmocom-analog's default is 1). A phone that receives the network strongly in a "
+        "(NMT Doc 450-3 5.7.1). A phone that receives the network strongly in a "
         "call goes lower by itself; the Test tab can order another level in a call");
     form->addRow("Phone power (max)", m_msPower);
     // the channels: the plan of the country as a grid, the same as text below it
@@ -1102,12 +1113,13 @@ void CellularGUI::buildUI()
 
     m_tabs = new QTabWidget(main);
     m_tabs->setTabPosition(QTabWidget::West);
-    m_tabs->addTab(buildPhones(), "Mobiles");
-    m_tabs->addTab(buildConsole(), "Console");
-    m_tabs->addTab(buildTest(), "Test");
-    m_tabs->addTab(buildLog(), "Log");
-    m_tabs->addTab(buildNetworks(), "Networks");
-    m_tabs->addTab(buildCarriers(), "Carriers");
+    // in the order of Tab
+    m_tabs->insertTab(TabMobiles, buildPhones(), "Mobiles");
+    m_tabs->insertTab(TabConsole, buildConsole(), "Console");
+    m_tabs->insertTab(TabTest, buildTest(), "Test");
+    m_tabs->insertTab(TabLog, buildLog(), "Log");
+    m_tabs->insertTab(TabNetworks, buildNetworks(), "Networks");
+    m_tabs->insertTab(TabCarriers, buildCarriers(), "Carriers");
     layout->addWidget(m_tabs, 1);
     m_speechLine = new CellularSpeechLine(main);
     layout->addWidget(m_speechLine);
@@ -2150,7 +2162,7 @@ void CellularGUI::phoneMenu(const QPoint& pos)
             m_testNetwork->setCurrentIndex(at);
         }
         m_testPhone->setCurrentText(number);
-        m_tabs->setCurrentIndex(1);
+        m_tabs->setCurrentIndex(TabTest);
     });
     menu.addAction("Forget", this, [this, system, number]() { forgetMobile(system, number); });
     menu.exec(m_phones->viewport()->mapToGlobal(pos));
@@ -2985,7 +2997,7 @@ bool CellularGUI::handleMessage(const Message& message)
         showSpeech();
         // a call to the console: its tab shows
         if (rings) {
-            m_tabs->setCurrentIndex(1);
+            m_tabs->setCurrentIndex(TabConsole);
         }
         return true;
     }

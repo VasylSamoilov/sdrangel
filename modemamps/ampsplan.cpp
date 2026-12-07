@@ -83,7 +83,7 @@ std::vector<AmpsPlanIssue> ampsCheckCarrier(int channel, AmpsChannelType type)
     {
         issues.push_back({false, "Channel number " + std::to_string(channel)
             + " belongs to a control channel, but the channel type VC requires it to be on a voice channel number."
-            " Some phones may reject this (osmocom: all its phones do not)"});
+            " Some phones may reject this"});
     }
     if (!ampsControlChannel(channel) && type != AmpsChannelType::Voice)
     {
