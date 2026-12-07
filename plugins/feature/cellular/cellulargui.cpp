@@ -2367,13 +2367,21 @@ void CellularGUI::editMobile(modemcellular::Standard system, const QString& numb
 void CellularGUI::addMobile()
 {
     bool ok = false;
-    const QString number = QInputDialog::getText(this, "Add a phone", "Number: the country digit and the six digits",
-        QLineEdit::Normal, QString(), &ok).trimmed();
+    const QString number = QInputDialog::getText(this, "Add a phone",
+        "Number: NMT the country digit and the six digits, AMPS ten digits", QLineEdit::Normal, QString(), &ok).trimmed();
 
-    if (!ok || number.size() != 7 || number.contains(QRegularExpression("[^0-9]"))) {
+    if (!ok) {
         return;
     }
-    const modemcellular::Standard system = systemOf(m_testNetwork->currentData().toInt());
+    if ((number.size() != 7 && number.size() != 10) || number.contains(QRegularExpression("[^0-9]")))
+    {
+        QMessageBox::warning(this, "Add a phone", QString("%1 is no phone number: NMT has 7 digits, AMPS 10").arg(number));
+        return;
+    }
+    // ten digits are AMPS; seven are NMT, of the system of the Test tab's network if it is NMT
+    const modemcellular::Standard tested = systemOf(m_testNetwork->currentData().toInt());
+    const modemcellular::Standard system = number.size() == 10 ? modemcellular::Standard::Amps
+        : tested == modemcellular::Standard::Amps ? modemcellular::Standard::Nmt450 : tested;
     // a record with no name yet: the feature makes it and sends it back
     m_cellular->getInputMessageQueue()->push(Cellular::MsgBookEdit::create(system, number.toStdString(),
         modemnmt::NmtPhoneRecord::Name, std::string()));

@@ -104,6 +104,11 @@ bool fromBytes(const QByteArray& bytes, modemnmt::NmtPhoneBook& book)
         r.system = system == static_cast<qint32>(modemcellular::Standard::Nmt900) ? modemcellular::Standard::Nmt900
             : system == static_cast<qint32>(modemcellular::Standard::Amps) ? modemcellular::Standard::Amps
             : modemcellular::Standard::Nmt450;
+        // books of before AMPS phones had their own key filed them as NMT-450: an AMPS number has
+        // ten digits, an NMT number seven
+        if (number.size() == 10 && r.system != modemcellular::Standard::Amps) {
+            r.system = modemcellular::Standard::Amps;
+        }
         r.number = number.toStdString();
         for (qint32 f = 0; f < fields; f++)
         {

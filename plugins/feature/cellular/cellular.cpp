@@ -820,10 +820,12 @@ void Cellular::webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSD
         {
             SWGSDRangel::SWGCellularMobile *m = list[i];
             const QString number = m->getNumber() ? m->getNumber()->trimmed() : QString();
-            if (number.size() != 7 || number.contains(QRegularExpression("[^0-9]"))) {
+            // system as a network's: 0 NMT-450, 1 NMT-900 (7 digits), 2 AMPS (10 digits)
+            const modemcellular::Standard system = m->getSystem() == 2 ? modemcellular::Standard::Amps
+                : m->getSystem() == 1 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
+            if (number.size() != (system == modemcellular::Standard::Amps ? 10 : 7) || number.contains(QRegularExpression("[^0-9]"))) {
                 continue;
             }
-            const modemcellular::Standard system = m->getSystem() == 1 ? modemcellular::Standard::Nmt900 : modemcellular::Standard::Nmt450;
             const std::string n = number.toStdString();
             const auto given = [&](const char *field) {
                 return featureSettingsKeys.contains(QString("mobiles[%1].%2").arg(i).arg(field));
