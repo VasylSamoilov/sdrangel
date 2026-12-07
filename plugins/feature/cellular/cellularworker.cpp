@@ -1767,7 +1767,7 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
         m_networks.push_back(std::move(network));
         n.rx = radioFor(add.m_rxChannel, add.m_rxPipe, false);
         n.tx = radioFor(add.m_txChannel, add.m_txPipe, true);
-        log(ampsId, QString("%1 started (AMPS, SID %2)").arg(n.name).arg(n.ampsConfig.sid), Cellular::MsgReportLog::Network);
+        log(ampsId, QString("started (AMPS, SID %1)").arg(n.ampsConfig.sid), Cellular::MsgReportLog::Network);
         tryBind(n);
         if (!running(n)) {
             reportStatus(n);
@@ -1804,7 +1804,7 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
     m_networks.push_back(std::move(network));
     n.rx = radioFor(add.m_rxChannel, add.m_rxPipe, false);
     n.tx = radioFor(add.m_txChannel, add.m_txPipe, true);
-    log(id, QString("%1 started").arg(n.name), Cellular::MsgReportLog::Network);
+    log(id, "started", Cellular::MsgReportLog::Network);
     tryBind(n);
     if (!running(n)) {
         reportStatus(n);
@@ -1835,7 +1835,7 @@ void CellularWorker::remove(int id, bool retryOthers)
         n.cellular.reset();
         n.station.reset();
         n.ampsStation.reset();
-        log(id, QString("%1 stopped").arg(n.name), Cellular::MsgReportLog::Network);
+        log(id, "stopped", Cellular::MsgReportLog::Network);
         m_networks.erase(it);
         if (rx) {
             updateTuning(*rx);
