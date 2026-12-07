@@ -507,7 +507,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
 
     m_name->setText(settings.m_name);
     m_enabled->setChecked(settings.m_enabled);
-    m_system->setCurrentIndex(std::max(0, std::min(2, settings.m_system)));
+    m_system->setCurrentIndex(std::max(0, std::min(static_cast<int>(CellularNetworkSettings::SystemJtacs), settings.m_system)));
     fillCountries(settings.m_country);
     m_sid->setValue(settings.m_sid);
     m_dcc->setValue(settings.m_dcc);
