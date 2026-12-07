@@ -1452,31 +1452,44 @@ void CellularGUI::showTestSystem()
     m_testPhone->setToolTip(amps ? "Number of the phone: its 10 digits (MIN), or one the network heard"
         : "Number of the phone: the country digit and the six digits (Z X1..X6), or one the network heard");
 
-    // the power levels of the system, the choice kept while the system stays (AMPS starts at 4,
-    // osmocom's default; NMT at high)
-    const bool wasAmps = m_powerLevel->count() == 8;
-    const int level = (wasAmps == amps) ? m_powerLevel->currentData().toInt() : -1;
-    m_powerLevel->blockSignals(true);
-    m_powerLevel->clear();
+    powerLevels(m_powerLevel, amps);
+}
+
+// The power levels a phone can be ordered to in its call, of its system (AMPS 0..7, NMT high,
+// medium, low); the choice kept while the system stays (AMPS starts at 4, NMT at high)
+QList<QPair<QString, int>> CellularGUI::powerLevelList(bool amps)
+{
+    QList<QPair<QString, int>> levels;
     if (amps)
     {
         for (int l = 0; l <= 7; l++) {
-            m_powerLevel->addItem(l == 0 ? QString("0 (highest)") : l == 7 ? QString("7 (lowest)") : QString::number(l), l);
+            levels.append({l == 0 ? QString("0 (highest)") : l == 7 ? QString("7 (lowest)") : QString::number(l), l});
         }
-        m_powerLevel->setToolTip("Power level ordered to the phone in its call, 0..7, 4 dB apart (change power order, "
-            "TIA/EIA-553-A Table 3.7.1-1)");
     }
     else
     {
-        m_powerLevel->addItem("High", 3);
-        m_powerLevel->addItem("Medium", 2);
-        m_powerLevel->addItem("Low", 1);
-        m_powerLevel->setToolTip("Power level ordered to the phone in its call (NMT Doc 450-1 4.4.1.8): high 15 W or 7 W, "
-            "medium 10 dB less, low 20 dB less");
+        levels = {{"High", 3}, {"Medium", 2}, {"Low", 1}};
     }
-    const int at = m_powerLevel->findData(level);
-    m_powerLevel->setCurrentIndex(at >= 0 ? at : (amps ? 4 : 0));
-    m_powerLevel->blockSignals(false);
+    return levels;
+}
+
+void CellularGUI::powerLevels(QComboBox *box, bool amps)
+{
+    const bool wasAmps = box->count() == 8;
+    if (box->count() > 0 && wasAmps == amps) {
+        return;
+    }
+    box->blockSignals(true);
+    box->clear();
+    for (const QPair<QString, int>& l : powerLevelList(amps)) {
+        box->addItem(l.first, l.second);
+    }
+    box->setToolTip(amps
+        ? "Power level ordered to the phone in its call, 0..7, 4 dB apart (change power order, TIA/EIA-553-A Table 3.7.1-1)"
+        : "Power level ordered to the phone in its call (NMT Doc 450-1 4.4.1.8): high 15 W or 7 W, medium 10 dB less, "
+          "low 20 dB less");
+    box->setCurrentIndex(amps ? 4 : 0);
+    box->blockSignals(false);
 }
 
 QWidget *CellularGUI::buildLog()
@@ -1836,7 +1849,9 @@ QWidget *CellularGUI::buildConsole()
     // messages to the number
     QFormLayout *form = new QFormLayout();
     // the text over the window's width, the send key at its end
-    QHBoxLayout *smsRow = new QHBoxLayout();
+    m_consoleSmsRow = new QWidget(page);
+    QHBoxLayout *smsRow = new QHBoxLayout(m_consoleSmsRow);
+    smsRow->setContentsMargins(0, 0, 0, 0);
     m_consoleSms = new QLineEdit(page);
     m_consoleSms->setPlaceholderText("text");
     QToolButton *sms = iconButton(page, ":/sms.png", "Send the text as a short message from the console's number");
@@ -1844,15 +1859,44 @@ QWidget *CellularGUI::buildConsole()
     smsRow->addWidget(m_consoleSms, 1);
     smsRow->addWidget(codepageTableButton(page, m_consoleSms, [this]() { return networkOfPhone(consoleTarget()); }));
     smsRow->addWidget(sms);
-    layout->addLayout(smsRow);
+    layout->addWidget(m_consoleSmsRow);
     connect(m_consoleSms, &QLineEdit::returnPressed, sms, &QToolButton::click);
-    // the indicators: one message with the flags ticked, delivered when the phone can take it
-    form->addRow("Messages waiting", indicatorRow(page, [this](int flags) {
+    // messages waiting, in one place: NMT the indicators (one message with the flags ticked), AMPS
+    // the count (0 clears); delivered when the phone can take it
+    QWidget *mwi = new QWidget(page);
+    QHBoxLayout *mwiLayout = new QHBoxLayout(mwi);
+    mwiLayout->setContentsMargins(0, 0, 0, 0);
+    m_consoleMwiNmt = indicatorRow(mwi, [this](int flags) {
         const QString number = consoleTarget();
         if (!number.isEmpty()) {
             requestAction(networkOfPhone(number), number, Cellular::MsgAction::Mwi, QString(), flags);
         }
-    }));
+    });
+    m_consoleMwiCount = new QSpinBox(mwi);
+    m_consoleMwiCount->setRange(0, 31);
+    m_consoleMwiCount->setValue(1);
+    m_consoleMwiCount->setSpecialValueText("0 (clear)");
+    m_consoleMwiCount->setToolTip("How many messages wait (MSG_TYPE, TIA/EIA-553-A Table 3.7.1-1); 0 clears the indicator");
+    QToolButton *mwiSend = new QToolButton(mwi);
+    mwiSend->setText("Send");
+    mwiSend->setToolTip("The message waiting order to the phone (AMPS): on the control channel when idle, on its voice "
+        "channel in a call");
+    m_consoleMwiAmps = new QWidget(mwi);
+    QHBoxLayout *ampsLayout = new QHBoxLayout(m_consoleMwiAmps);
+    ampsLayout->setContentsMargins(0, 0, 0, 0);
+    ampsLayout->addWidget(m_consoleMwiCount);
+    ampsLayout->addWidget(mwiSend);
+    mwiLayout->addWidget(m_consoleMwiNmt);
+    mwiLayout->addWidget(m_consoleMwiAmps);
+    mwiLayout->addStretch(1);
+    m_consoleMwiAmps->hide();
+    connect(mwiSend, &QToolButton::clicked, this, [this]() {
+        const QString number = consoleTarget();
+        if (!number.isEmpty()) {
+            requestAction(networkOfPhone(number), number, Cellular::MsgAction::Mwi, QString(), m_consoleMwiCount->value());
+        }
+    });
+    form->addRow("Messages waiting", mwi);
     layout->addLayout(form);
 
     // the call with a phone: what the network can do to it (as the Test tab)
@@ -1865,10 +1909,8 @@ QWidget *CellularGUI::buildConsole()
         "Move the call to that voice channel (switching a call in progress, NMT Doc 450-1 4.4.1.4)");
     inCall->addRow("Voice channel", flowRow(m_consoleInCall, {m_consoleChannel, move}));
     m_consolePower = new QComboBox(m_consoleInCall);
-    m_consolePower->addItem("High", 3);
-    m_consolePower->addItem("Medium", 2);
-    m_consolePower->addItem("Low", 1);
-    m_consolePower->setToolTip("MS output power change in the call (NMT Doc 450-1 4.4.1.8)");
+    m_consolePower->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    powerLevels(m_consolePower, false);
     QToolButton *power = iconButton(m_consoleInCall, ":/antenna.png", "Order the power level");
     inCall->addRow("Power", flowRow(m_consoleInCall, {m_consolePower, power}));
     layout->addWidget(m_consoleInCall);
@@ -1884,6 +1926,8 @@ QWidget *CellularGUI::buildConsole()
     layout->addStretch(1);
 
     connect(back, &QToolButton::clicked, this, [this]() { m_consoleNumber->backspace(); });
+    // the rows of the number's system as it is typed
+    connect(m_consoleNumber, &QLineEdit::textChanged, this, [this]() { showConsole(); });
     connect(m_consoleNumber, &QLineEdit::returnPressed, this, [this]() {
         if (!m_consoleNumber->text().isEmpty()) {
             requestAction(m_consoleNetwork->currentData().toInt(), m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
@@ -2054,10 +2098,21 @@ void CellularGUI::showConsole()
         : "QToolButton { background:rgb(79,79,79); }");
     // with a phone in the call: its orders (only a phone number has a call on a channel)
     // always there (rows never move), usable only in a call with a phone
-    m_consoleInCall->setEnabled(r.m_state == R::Connected && r.m_peer.size() == 7);
+    // a phone of NMT (7 digits) or AMPS (10 digits); the console's own number and other numbers have no channel
+    const bool peerIsPhone = (r.m_peer.size() == 7 || r.m_peer.size() == 10) && r.m_peer != c.m_number;
+    m_consoleInCall->setEnabled(r.m_state == R::Connected && peerIsPhone);
     if (r.m_network) {
         voiceChannels(m_consoleChannel, r.m_network);
     }
+    // the rows of the phone the console is on (in a call) or dials, of its system
+    const QString target = consoleTarget();
+    const bool amps = target.size() == 10 || (target.size() != 7 && !target.isEmpty() && isAmpsNetwork(networkOfPhone(target)));
+    powerLevels(m_consolePower, amps);
+    m_consoleMwiNmt->setVisible(!amps);
+    m_consoleMwiAmps->setVisible(amps);
+    m_consoleSmsRow->setEnabled(!amps);
+    m_consoleSmsRow->setToolTip(amps ? "AMPS has no short messages: the Test tab's call waiting info shows a text on "
+        "the phone in its call" : QString());
 }
 
 // "Table": the codepage of the SMS of a network as a table to click characters into a text field (as the
@@ -2139,21 +2194,37 @@ void CellularGUI::phoneMenu(const QPoint& pos)
             }
         });
     }
-    QMenu *indicator = menu.addMenu("Messages waiting");
-    indicator->setToolTipsVisible(true);
-    for (const Indicator& i : kIndicators)
+    const bool amps = system == modemcellular::Standard::Amps;
+    if (amps)
     {
-        const int flags = i.flag;
-        QAction *a = indicator->addAction(i.name, this, [=]() {
-            requestAction(network, number, Cellular::MsgAction::Mwi, QString(), flags);
+        // AMPS: the message waiting order with a count, 0 clears
+        menu.addAction("Messages waiting...", this, [=]() {
+            bool ok = false;
+            const int count = QInputDialog::getInt(this, "Messages waiting",
+                QString("How many messages wait for %1 (0 clears the indicator)").arg(number), 1, 0, 31, 1, &ok);
+            if (ok) {
+                requestAction(network, number, Cellular::MsgAction::Mwi, QString(), count);
+            }
         });
-        a->setToolTip(kIndicatorTip);
+    }
+    else
+    {
+        QMenu *indicator = menu.addMenu("Messages waiting");
+        indicator->setToolTipsVisible(true);
+        for (const Indicator& i : kIndicators)
+        {
+            const int flags = i.flag;
+            QAction *a = indicator->addAction(i.name, this, [=]() {
+                requestAction(network, number, Cellular::MsgAction::Mwi, QString(), flags);
+            });
+            a->setToolTip(kIndicatorTip);
+        }
     }
     QMenu *power = menu.addMenu("Power in call");
-    for (int i = 0; i < m_powerLevel->count(); i++)
+    for (const QPair<QString, int>& l : powerLevelList(amps))
     {
-        const int level = m_powerLevel->itemData(i).toInt();
-        power->addAction(m_powerLevel->itemText(i), this, [=]() {
+        const int level = l.second;
+        power->addAction(l.first, this, [=]() {
             requestAction(network, number, Cellular::MsgAction::Power, QString(), level);
         });
     }

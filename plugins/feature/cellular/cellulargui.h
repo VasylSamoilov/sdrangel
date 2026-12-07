@@ -255,6 +255,10 @@ private:
     QWidget *m_consoleInCall;
     QComboBox *m_consoleChannel;
     QComboBox *m_consolePower;
+    QWidget *m_consoleSmsRow;               // SMS: NMT only (greyed for an AMPS phone)
+    QWidget *m_consoleMwiNmt;               // messages waiting: the NMT indicators, or
+    QWidget *m_consoleMwiAmps;              // the AMPS count, in the same place
+    QSpinBox *m_consoleMwiCount;
     QLineEdit *m_consoleOwn;
     QSpinBox *m_consoleVolume;
     QSpinBox *m_consoleGain;
@@ -278,6 +282,9 @@ private:
     QList<QWidget*> m_testAmpsRows;
     QSpinBox *m_ampsMwiCount = nullptr;
     bool isAmpsNetwork(int network) const;
+    // the power levels of a system in a call (AMPS 0..7, NMT high/medium/low), and a box filled with them
+    static QList<QPair<QString, int>> powerLevelList(bool amps);
+    static void powerLevels(QComboBox *box, bool amps);
     void showTestSystem();
     // the voice channels of a network in a list: "any free" (0), then each by its number
     void voiceChannels(QComboBox *box, int network) const;
