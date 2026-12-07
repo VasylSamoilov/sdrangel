@@ -58,6 +58,13 @@ static void testRates()
     CHECK(CarrierRadio::stageFactor(5000000.0) == 52);
     CHECK(CarrierRadio::stageFactor(48000.0) == 0 && !CarrierRadio::rateSupported(48000.0));
     CHECK(CarrierRadio::rateSupported(1000000.0) && CarrierRadio::rateSupported(96000.0));
+    // the centre for carriers: their middle, half a carrier aside when one is there (DC)
+    CHECK(CarrierRadio::centreFor({880.59e6, 880.68e6, 880.77e6, 880.86e6}, 15e3, 1.92e6) == 880.725e6);
+    CHECK(CarrierRadio::centreFor({880.59e6, 880.68e6, 880.77e6}, 15e3, 1.92e6) == 880.695e6);
+    CHECK(CarrierRadio::centreFor({463.0e6, 463.1e6}, 12.5e3, 0.0) == 463.05e6);
+    // no room to move aside: the middle all the same
+    CHECK(CarrierRadio::centreFor({100.0e6, 100.03e6, 100.06e6}, 15e3, 120e3) == 100.03e6);
+    CHECK(CarrierRadio::centreFor({}, 15e3, 1e6) == 0.0);
     CHECK(!CarrierReceiver(50000.0).valid());
     CHECK(CarrierReceiver(1e6).valid());
     CHECK(CarrierTransmitter(2e6).valid());

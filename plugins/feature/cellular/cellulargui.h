@@ -46,6 +46,7 @@ class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
+class QPushButton;
 class QSpinBox;
 class QTabWidget;
 class QTableWidget;
@@ -79,6 +80,9 @@ private:
     // AMPS shows its own fields, NMT its own (the rows of the other system are hidden)
     void showSystem();
     void showAmpsBandwidth();
+    QString describeDevice(const char *name, int index, bool tx, const std::vector<double>& frequencies, double half,
+        double& suggested) const;
+    void centreDevice(bool tx);
 
     CellularChannelGrid *m_grid;
     QFormLayout *m_form;
@@ -89,6 +93,10 @@ private:
     QComboBox *m_scc;
     QComboBox *m_ampsPower;
     QLabel *m_bandwidth;
+    QPushButton *m_centreRx;
+    QPushButton *m_centreTx;
+    double m_rxCentre = 0.0;                // the centre the check found for each device, 0: none needed
+    double m_txCentre = 0.0;
     QLabel *m_carriersError;
 
     CellularNetworkSettings m_settings;
@@ -175,6 +183,7 @@ private:
     modemnmt::System systemOf(int network) const;
     void showCarriers();
     void showSummary();
+    void showNetworkStates();
     void showTestPhone();
     void showSpeech();
     const CellularSpeechSeen *speechOf(const QString& number) const;

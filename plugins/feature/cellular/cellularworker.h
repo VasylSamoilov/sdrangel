@@ -168,6 +168,7 @@ private:
         std::unique_ptr<modemamps::AmpsCellularBridge> ampsBridge;
         modemcellular::WireSpan boundRx;
         modemcellular::WireSpan boundTx;
+        QString offReason;                      // why it is not on the air, in plain words; empty when it is
         modemcellular::CarrierBatch txBatch;
         std::vector<float> levels;              // per carrier on air
         // the trace of a channel: each direction folds its own runs of the same frame

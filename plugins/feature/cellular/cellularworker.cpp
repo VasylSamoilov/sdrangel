@@ -119,6 +119,66 @@ QString spanText(const modemcellular::WireSpan& span)
     return QString("%1 MHz, %2 kS/s").arg(span.centre / 1e6, 0, 'f', 4).arg(span.sampleRate / 1e3, 0, 'f', 1);
 }
 
+// Why a device does not take the carriers of a network, in plain words with the fix: the carriers
+// it leaves out (their frequencies) and the centre that takes all the carriers of the network.
+// Empty if it takes them all.
+struct Uncovered
+{
+    double low = 0.0;
+    double high = 0.0;
+    std::vector<double> all;
+    double half = 0.0;
+    bool any = false;
+
+    void add(double frequency, bool covered)
+    {
+        all.push_back(frequency);
+        if (!covered)
+        {
+            low = any ? std::min(low, frequency) : frequency;
+            high = any ? std::max(high, frequency) : frequency;
+            any = true;
+        }
+    }
+    QString text(const char *device, const char *link, const modemcellular::WireSpan& span) const
+    {
+        if (!any) {
+            return QString();
+        }
+        // the fix first: a narrow cell shows that much
+        return QString("centre the %1 on %2 MHz (at %3 MHz, %4 kS/s it misses the %5 %6 MHz)")
+            .arg(device).arg(modemcellular::CarrierRadio::centreFor(all, half, span.sampleRate) / 1e6, 0, 'f', 4)
+            .arg(span.centre / 1e6, 0, 'f', 4).arg(span.sampleRate / 1e3, 0, 'f', 0).arg(link)
+            .arg(low == high ? QString::number(low / 1e6, 'f', 4) : QString("%1 - %2").arg(low / 1e6, 0, 'f', 4).arg(high / 1e6, 0, 'f', 4));
+    }
+};
+
+template <typename Carriers>
+QString coverReason(const Carriers& carriers, double half, const modemcellular::WireSpan& rxSpan, const modemcellular::WireSpan& txSpan)
+{
+    Uncovered down, up;
+    down.half = half;
+    up.half = half;
+    for (const auto& c : carriers)
+    {
+        if (!c.planned) {
+            continue;
+        }
+        down.add(c.frequency.downlink, c.txStream >= 0);
+        up.add(c.frequency.uplink, c.rxStream >= 0);
+    }
+    QStringList parts;
+    const QString tx = down.text("transmitter", "downlink", txSpan);
+    const QString rx = up.text("receiver", "uplink", rxSpan);
+    if (!tx.isEmpty()) {
+        parts.append(tx);
+    }
+    if (!rx.isEmpty()) {
+        parts.append(rx);
+    }
+    return parts.join("; ");
+}
+
 bool sameSpan(const modemcellular::WireSpan& a, const modemcellular::WireSpan& b)
 {
     return a.centre == b.centre && a.sampleRate == b.sampleRate;
@@ -1970,6 +2030,7 @@ void CellularWorker::tryBind(Network& n)
 
     if (rxSpan.sampleRate <= 0.0 || txSpan.sampleRate <= 0.0)
     {
+        n.offReason = QString("the %1 is not running").arg(rxSpan.sampleRate <= 0.0 ? "receiver" : "transmitter");
         log(n.id, "waiting for both devices to run");
         reportStatus(n);
         return;
@@ -1979,9 +2040,11 @@ void CellularWorker::tryBind(Network& n)
         // each device that is not usable
         for (const auto& [name, rate] : {std::make_pair("receiver", rxSpan.sampleRate), std::make_pair("transmitter", txSpan.sampleRate)})
         {
-            if (!modemcellular::CarrierRadio::rateSupported(rate)) {
-                log(n.id, QString("error: the %1 runs at %2 kS/s: the rate has to be at least %3 kS/s").arg(name).arg(rate / 1e3)
-                    .arg(modemcellular::CarrierRadio::kMinRate / 1e3, 0, 'f', 0));
+            if (!modemcellular::CarrierRadio::rateSupported(rate))
+            {
+                n.offReason = QString("the %1 runs at %2 kS/s: the rate has to be at least %3 kS/s").arg(name).arg(rate / 1e3)
+                    .arg(modemcellular::CarrierRadio::kMinRate / 1e3, 0, 'f', 0);
+                log(n.id, "error: " + n.offReason);
             }
         }
         reportStatus(n);
@@ -1990,6 +2053,7 @@ void CellularWorker::tryBind(Network& n)
     const QString clash = conflict(n);
     if (!clash.isEmpty())
     {
+        n.offReason = clash;
         log(n.id, "error: " + clash + ": the network is off");
         reportStatus(n);
         return;
@@ -2020,12 +2084,17 @@ void CellularWorker::tryBind(Network& n)
     }
     if (!ok)
     {
+        n.offReason = coverReason(n.station->carriers(), 12.5e3, rxSpan, txSpan);     // NMT: 25 kHz channels
+        if (n.offReason.isEmpty() && !n.station->streamIssues().empty()) {
+            n.offReason = issueText(n.station->streamIssues().front());
+        }
         log(n.id, QString("the network is off (receiver %1, transmitter %2)").arg(spanText(rxSpan)).arg(spanText(txSpan)),
             Cellular::MsgReportLog::Warning);
         reportStatus(n);
         return;
     }
 
+    n.offReason.clear();
     n.bridge = std::make_unique<modemnmt::NmtCellularBridge>(*n.station->system(), *n.cellular);
     n.caller = std::make_unique<modemcellular::TestCaller>(*n.cellular);
     makeConsole(n);
@@ -2094,12 +2163,17 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
     }
     if (!ok)
     {
+        n.offReason = coverReason(n.ampsStation->carriers(), modemamps::AmpsBaseStation::kCarrierBandwidth / 2.0, rxSpan, txSpan);
+        if (n.offReason.isEmpty() && !n.ampsStation->streamIssues().empty()) {
+            n.offReason = QString::fromStdString(n.ampsStation->streamIssues().front().text);
+        }
         log(n.id, QString("the network is off (receiver %1, transmitter %2)").arg(spanText(rxSpan)).arg(spanText(txSpan)),
             Cellular::MsgReportLog::Warning);
         reportStatus(n);
         return;
     }
 
+    n.offReason.clear();
     modemamps::AmpsSystem& system = *n.ampsStation->system();
     n.ampsBridge = std::make_unique<modemamps::AmpsCellularBridge>(system, *n.cellular);
     n.caller = std::make_unique<modemcellular::TestCaller>(*n.cellular);
@@ -2477,7 +2551,7 @@ void CellularWorker::reportStatus(const Network& n)
     else if (!n.rx->haveSpan || !n.tx->haveSpan) {
         msg->m_summary = QString("Waiting for the %1").arg(!n.rx->haveSpan ? "receiver" : "transmitter");
     } else {
-        msg->m_summary = "Off (see the log)";
+        msg->m_summary = n.offReason.isEmpty() ? QString("Off (see the log)") : "Off: " + n.offReason;
     }
 
     size_t onAir = 0;
@@ -2609,7 +2683,7 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
     else if (!n.rx->haveSpan || !n.tx->haveSpan) {
         msg->m_summary = QString("Waiting for the %1").arg(!n.rx->haveSpan ? "receiver" : "transmitter");
     } else {
-        msg->m_summary = "Off (see the log)";
+        msg->m_summary = n.offReason.isEmpty() ? QString("Off (see the log)") : "Off: " + n.offReason;
     }
 
     const std::vector<modemamps::AmpsSystem::TransactionInfo> transactions =
