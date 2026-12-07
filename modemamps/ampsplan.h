@@ -21,12 +21,18 @@
 #include <string>
 #include <vector>
 
+#include "ampsvariant.h"
 #include "export.h"
 
-// The channels of AMPS (TIA/EIA-553-A 2.1.1, 3.1.1; TIA/EIA-136-110 for 991..1023): the base station
-// transmits on 870.030 MHz + (N - 1) x 30 kHz, the phone 45 MHz lower. Channels 313 to 354 are the
-// dedicated control channels (system A 313..333, system B 334..354). As osmocom-analog's amps
-// (amps.c amps_channel2freq, amps_channel2type, amps_channel2band, the checks of amps_create).
+// The channels of the systems, as osmocom-analog's amps (amps.c amps_channel2freq, amps_channel2type,
+// amps_channel2band, the checks of amps_create):
+// - AMPS (TIA/EIA-553-A 2.1.1, 3.1.1; TIA/EIA-136-110 for 991..1023): the base station transmits on
+//   870.030 MHz + (N - 1) x 30 kHz, the phone 45 MHz lower. Channels 313 to 354 are the dedicated
+//   control channels (system A 313..333, system B 334..354).
+// - TACS: 1..600, the base station on 935.0125 MHz + (N - 1) x 25 kHz, the phone 45 MHz lower; the
+//   control channels 23..43 (system A) and 323..343 (system B).
+// - JTACS: four ranges on a 12.5 kHz raster, the phone 55 MHz above the base station; the control
+//   channels 418..456, even numbers only (osmocom: odd ones did not work); one system (A).
 namespace modemamps
 {
 
@@ -46,14 +52,15 @@ struct AmpsChannelFrequency
 };
 
 constexpr double kAmpsChannelSpacing = 30000.0;
-constexpr double kAmpsDuplex = 45.0e6;
 
-// false for a number AMPS has not (0, 800..990, above 1023)
-MODEMAMPS_API bool ampsChannelFrequency(int channel, AmpsChannelFrequency& out);
-// one of the dedicated control channels 313..354
-MODEMAMPS_API bool ampsControlChannel(int channel);
+// false for a number the system has not (AMPS: 0, 800..990, above 1023)
+MODEMAMPS_API bool ampsChannelFrequency(AmpsVariant variant, int channel, AmpsChannelFrequency& out);
+// one of the dedicated control channels (AMPS 313..354)
+MODEMAMPS_API bool ampsControlChannel(AmpsVariant variant, int channel);
+// the control channel numbers as text, for the messages ("313 to 354")
+MODEMAMPS_API std::string ampsControlChannels(AmpsVariant variant);
 // the band of the channel: A, B, A', B', A'' (empty for no channel)
-MODEMAMPS_API std::string ampsBand(int channel);
+MODEMAMPS_API std::string ampsBand(AmpsVariant variant, int channel);
 
 struct AmpsPlanIssue
 {
@@ -62,7 +69,7 @@ struct AmpsPlanIssue
 };
 
 // The checks of a carrier as osmocom makes them when a channel is created.
-MODEMAMPS_API std::vector<AmpsPlanIssue> ampsCheckCarrier(int channel, AmpsChannelType type);
+MODEMAMPS_API std::vector<AmpsPlanIssue> ampsCheckCarrier(AmpsVariant variant, int channel, AmpsChannelType type);
 
 } // namespace modemamps
 

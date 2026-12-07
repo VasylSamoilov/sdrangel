@@ -917,7 +917,7 @@ void CellularNetworkDialog::showAmpsBandwidth()
     for (const modemamps::AmpsCarrierConfig& c : carriers)
     {
         modemamps::AmpsChannelFrequency f;
-        if (modemamps::ampsChannelFrequency(c.channel, f))
+        if (modemamps::ampsChannelFrequency(modemamps::AmpsVariant::Amps, c.channel, f))
         {
             downMin = std::min(downMin, f.downlink);
             downMax = std::max(downMax, f.downlink);
@@ -942,7 +942,7 @@ void CellularNetworkDialog::showAmpsBandwidth()
     for (const modemamps::AmpsCarrierConfig& c : carriers)
     {
         modemamps::AmpsChannelFrequency f;
-        if (modemamps::ampsChannelFrequency(c.channel, f))
+        if (modemamps::ampsChannelFrequency(modemamps::AmpsVariant::Amps, c.channel, f))
         {
             downs.push_back(f.downlink);
             ups.push_back(f.uplink);

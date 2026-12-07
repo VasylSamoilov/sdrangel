@@ -68,8 +68,8 @@ AmpsBaseStation::AmpsBaseStation(const AmpsNetworkConfig& config) :
     {
         AmpsCarrierStatus s;
         s.config = c;
-        s.issues = ampsCheckCarrier(c.channel, c.type);
-        s.planned = ampsChannelFrequency(c.channel, s.frequency);
+        s.issues = ampsCheckCarrier(config.variant, c.channel, c.type);
+        s.planned = ampsChannelFrequency(config.variant, c.channel, s.frequency);
         for (const AmpsPlanIssue& i : s.issues) {
             s.planned = s.planned && !i.error;
         }
