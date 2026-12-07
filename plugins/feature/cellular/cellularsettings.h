@@ -75,7 +75,8 @@ struct CellularNetworkSettings
     int m_area;                 // NMT: traffic area Y2 within the country
     int m_y1;                   // NMT: country digit Y1 in place of the country's (test network), -1: the country's
     int m_areaNo;               // NMT: area number 1..4, 0 for none
-    int m_msPower;              // power level of the phones, NMT 0..3, AMPS 0..7
+    int m_msPower;              // NMT: the highest power level of the phones 0..3
+    int m_ampsPower;            // AMPS: the power level of the phones 0..7, 0 the strongest
     QString m_carriers;         // NMT "1:cctc:1, 5:tc:2" (see parseCarriers), AMPS "353:cc, 356:vc" (parseAmpsCarriers)
     int m_sid;                  // AMPS: the system identification 0..32767
     int m_dcc;                  // AMPS: the digital colour code 0..3

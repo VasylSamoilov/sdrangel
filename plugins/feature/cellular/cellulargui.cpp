@@ -509,7 +509,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     m_sid->setValue(settings.m_sid);
     m_dcc->setValue(settings.m_dcc);
     m_scc->setCurrentIndex(std::max(0, std::min(2, settings.m_scc)));
-    m_ampsPower->setCurrentIndex(settings.isAmps() ? std::max(0, std::min(7, settings.m_msPower)) : 4);
+    m_ampsPower->setCurrentIndex(std::max(0, std::min(7, settings.m_ampsPower)));
     m_y1->setValue(settings.m_y1);
     m_area->setValue(settings.m_area);
     m_areaNo->setValue(settings.m_areaNo);
@@ -989,7 +989,8 @@ void CellularNetworkDialog::read(CellularNetworkSettings& s) const
     s.m_y1 = m_y1->value();
     s.m_area = m_area->value();
     s.m_areaNo = m_areaNo->value();
-    s.m_msPower = amps() ? m_ampsPower->currentData().toInt() : m_msPower->currentData().toInt();
+    s.m_msPower = m_msPower->currentData().toInt();
+    s.m_ampsPower = m_ampsPower->currentData().toInt();
     s.m_sid = m_sid->value();
     s.m_dcc = m_dcc->value();
     s.m_scc = m_scc->currentData().toInt();

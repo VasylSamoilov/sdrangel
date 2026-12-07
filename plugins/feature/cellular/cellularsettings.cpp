@@ -88,6 +88,7 @@ void CellularNetworkSettings::resetToDefaults()
     m_y1 = -1;
     m_areaNo = 0;
     m_msPower = 1;
+    m_ampsPower = 4;
     m_carriers = "1:cctc, 5:tc";
     m_compandor = true;
     m_sendCallerId = false;
@@ -134,6 +135,7 @@ QByteArray CellularNetworkSettings::serialize() const
     s.writeS32(50, m_sid);
     s.writeS32(51, m_dcc);
     s.writeS32(52, m_scc);
+    s.writeS32(53, m_ampsPower);
     return s.final();
 }
 
@@ -163,6 +165,7 @@ bool CellularNetworkSettings::deserialize(const QByteArray& data)
     d.readS32(50, &m_sid, 0);
     d.readS32(51, &m_dcc, 0);
     d.readS32(52, &m_scc, 0);
+    d.readS32(53, &m_ampsPower, 4);
     return m_id >= 1 && m_id <= kMaxNetworkId;
 }
 
@@ -172,7 +175,7 @@ bool CellularNetworkSettings::sameNetwork(const CellularNetworkSettings& o) cons
         && m_y1 == o.m_y1 && m_areaNo == o.m_areaNo && m_msPower == o.m_msPower && m_carriers == o.m_carriers
         && m_compandor == o.m_compandor && m_sendCallerId == o.m_sendCallerId && m_sendClock == o.m_sendClock
         && m_smscNumber == o.m_smscNumber && m_smsCodepage == o.m_smsCodepage && m_fallback == o.m_fallback && m_farEnd == o.m_farEnd
-        && m_sid == o.m_sid && m_dcc == o.m_dcc && m_scc == o.m_scc
+        && m_sid == o.m_sid && m_dcc == o.m_dcc && m_scc == o.m_scc && m_ampsPower == o.m_ampsPower
         && m_rxDeviceSetIndex == o.m_rxDeviceSetIndex && m_txDeviceSetIndex == o.m_txDeviceSetIndex;
 }
 
@@ -357,7 +360,7 @@ bool CellularNetworkSettings::ampsNetworkConfig(modemamps::AmpsNetworkConfig& co
     config.id = m_id;
     config.sid = static_cast<uint16_t>(std::max(0, std::min(m_sid, 32767)));
     config.dcc = std::max(0, std::min(m_dcc, 3));
-    config.msPower = std::max(0, std::min(m_msPower, 7));
+    config.msPower = std::max(0, std::min(m_ampsPower, 7));
     config.sendCallerId = m_sendCallerId;
     if (m_scc < 0 || m_scc > 2)
     {
