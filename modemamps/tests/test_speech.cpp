@@ -52,11 +52,12 @@ static double amplitude(const std::vector<float>& x, double hz, double rate)
     return 2.0 * std::sqrt(re * re + im * im) / static_cast<double>(x.size() - from);
 }
 
-// one second of a 1 kHz tone of level (1.0 = 2.9 kHz deviation) with the SAT, through the receiver
-static std::vector<float> receive(double level)
+// one second of a 1 kHz tone of level (1.0 = the speech deviation, AMPS 2.9 kHz) with the SAT, through
+// the receiver
+static std::vector<float> receive(double level, const AmpsAir& air = kAmps)
 {
-    AmpsRxSpeech rx(kAmps, kRate);
-    SatTone sat(kAmps, kRate, 1);
+    AmpsRxSpeech rx(air, kRate);
+    SatTone sat(air, kRate, 1);
     std::vector<float> out;
     std::vector<float> block(480);
     int n = 0;
@@ -65,7 +66,7 @@ static std::vector<float> receive(double level)
     for (int b = 0; b < 100; b++)
     {
         for (auto& v : block) {
-            v = static_cast<float>(level * kAmps.speechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
+            v = static_cast<float>(level * air.speechDeviation * std::sin(2.0 * kPi * 1000.0 * n++ / kRate));
         }
         sat.add(block.data(), 480);
         rx.process(block.data(), 480);
@@ -156,11 +157,41 @@ static void testTransmit()
     CHECK(loud.limited() > 0);
 }
 
+// TACS (osmocom): the speech level 2.3 kHz both ways; towards the radio no gain and a plain
+// compressor (neutral at 1.0), the shelf's 1.066 at 1 kHz; the voice held at 9.5 kHz less the SAT
+static void testTacs()
+{
+    const AmpsAir& tacs = ampsAir(AmpsVariant::Tacs);
+
+    CHECK(tacs.speechDeviation == 2300.0 && tacs.voiceMaxDeviation == 7800.0 && tacs.txGainDb == 0.0 && !tacs.txCompressorShaping);
+
+    const std::vector<float> in = receive(1.0, tacs);
+    const double r = amplitude(in, 1000.0, 8000.0);
+    CHECK(r > 0.85 && r < 1.15);
+    CHECK(amplitude(in, 2000.0, 8000.0) < 0.02);
+
+    AmpsTxSpeech tx(tacs, kRate);
+    const std::vector<float> out = transmit(1.0, 1000.0, tx);
+    const double a = amplitude(out, 1000.0, kRate) / tacs.speechDeviation;
+    CHECK(std::fabs(a / 1.066 - 1.0) < 0.03);
+    CHECK(tx.limited() == 0);
+
+    AmpsTxSpeech loud(tacs, kRate);
+    const std::vector<float> l = transmit(20.0, 3000.0, loud);
+    double peak = 0.0;
+    for (float v : l) {
+        peak = std::max(peak, static_cast<double>(std::fabs(v)));
+    }
+    CHECK(peak <= 7800.0 + 1.0 && peak > 0.9 * 7800.0);
+    CHECK(loud.limited() > 0);
+}
+
 int main()
 {
     testReceive();
     testMeterQuiet();
     testTransmit();
+    testTacs();
 
     if (g_failures == 0) {
         std::printf("all speech tests passed\n");

@@ -64,7 +64,7 @@ public:
     void setTraceTap(TraceTap tap) { m_traceTap = std::move(tap); }
 
     // the speech of the channel's call, at the levels on the air (as NMT's NmtChannel::Speech):
-    // 1.0 the speech level of 2.9 kHz, the limit the 12 kHz of the voice
+    // 1.0 the speech level of the system, the limit its voice limit (AMPS 2.9 and 12 kHz, TACS 2.3 and 7.8)
     struct Speech
     {
         uint64_t call = 0;                      // counts the calls of the channel; 0: none yet
