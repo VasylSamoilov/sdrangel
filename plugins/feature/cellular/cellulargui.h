@@ -144,6 +144,7 @@ private:
     struct LogLine
     {
         QString time;
+        QDateTime when;         // the date and time of the table (as the decoders' tables)
         int network;            // 0: the controller
         QString text;
         int kind;               // Cellular::MsgReportLog::Kind

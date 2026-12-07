@@ -121,6 +121,7 @@ enum NetworkColumn
 // the columns of the log
 enum LogColumn
 {
+    LogDate,
     LogTime,
     LogNetwork,
     LogKind,
@@ -1496,22 +1497,67 @@ QWidget *CellularGUI::buildLog()
     m_logEnable->setToolTip("Start/stop logging into the .csv file: every line of all networks, also the frames");
     m_logFilename = iconButton(nullptr, ":/save.png", QString());
     layout->addWidget(flowRow(page, {m_logNetwork, m_logKinds, m_logText, clear, m_logEnable, m_logFilename}));
-    m_log = makeTable(page, {"Time", "Network", "Kind", "Phone", "What happened"});
+    m_log = makeTable(page, {"Date", "Time", "Network", "Kind", "Phone", "What happened"});
     // fixed widths: sizing 5000 rows to their contents on every line would be slow
     m_log->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_log->horizontalHeader()->setStretchLastSection(true);
     const QFontMetrics fm(m_log->font());
+    m_log->setColumnWidth(LogDate, fm.horizontalAdvance("Wed Sep 30 2026") + 12);
     m_log->setColumnWidth(LogTime, fm.horizontalAdvance("00:00:00") + 12);
     m_log->setColumnWidth(LogNetwork, fm.horizontalAdvance("Network 10") + 12);
     m_log->setColumnWidth(LogKind, fm.horizontalAdvance("PHONE") + 16);
     m_log->setColumnWidth(LogPhone, fm.horizontalAdvance("2162177526") + 12);
     m_log->verticalHeader()->setDefaultSectionSize(fm.height() + 4);
     m_log->setWordWrap(false);
-    m_log->setToolTip("The events of the networks, one per row: the time, the network, the kind, the phone the line is "
+    m_log->setToolTip("The events of the networks, one per row: the date and time, the network, the kind, the phone the line is "
         "about and what happened (the tooltip of a row has the whole text). Rows stay where they are; the table "
-        "follows the newest line only while it is scrolled to the end. Right click: copy");
-    copyMenu(m_log);
+        "follows the newest line only while it is scrolled to the end. Click a phone: its row in Mobiles. Right "
+        "click: copy the cell, the line or all lines shown");
     layout->addWidget(m_log);
+    connect(m_log, &QTableWidget::cellClicked, this, [this](int row, int col) {
+        const QTableWidgetItem *phone = m_log->item(row, LogPhone);
+        const QTableWidgetItem *network = m_log->item(row, LogNetwork);
+        if (col != LogPhone || !phone || phone->text().isEmpty() || !network) {
+            return;
+        }
+        const int mobile = mobileRow(systemOf(network->data(Qt::UserRole).toInt()), phone->text());
+        if (mobile >= 0)
+        {
+            m_tabs->setCurrentIndex(TabMobiles);
+            m_phones->selectRow(mobile);
+            m_phones->scrollToItem(m_phones->item(mobile, MobileName));
+        }
+    });
+    m_log->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_log, &QTableWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
+        const QTableWidgetItem *item = m_log->itemAt(pos);
+        if (!item) {
+            return;
+        }
+        const auto lineOf = [this](int row) {
+            QStringList cells;
+            for (int col = 0; col < LogColumns; col++) {
+                cells.append(m_log->item(row, col) ? m_log->item(row, col)->text() : QString());
+            }
+            return cells.join('\t');
+        };
+        QMenu *menu = new QMenu(m_log);
+        connect(menu, &QMenu::aboutToHide, menu, &QMenu::deleteLater);
+        const QString cell = item->text();
+        const QString line = lineOf(item->row());
+        if (!cell.isEmpty()) {
+            menu->addAction("Copy", menu, [cell]() { QGuiApplication::clipboard()->setText(cell); });
+        }
+        menu->addAction("Copy the line", menu, [line]() { QGuiApplication::clipboard()->setText(line); });
+        menu->addAction(QString("Copy all %1 lines shown").arg(m_log->rowCount()), menu, [this, lineOf]() {
+            QStringList all;
+            for (int row = 0; row < m_log->rowCount(); row++) {
+                all.append(lineOf(row));
+            }
+            QGuiApplication::clipboard()->setText(all.join('\n'));
+        });
+        menu->popup(m_log->viewport()->mapToGlobal(pos));
+    });
 
     connect(m_logNetwork, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { renderLog(); });
     connect(m_logText, &QLineEdit::textChanged, this, [this]() { renderLog(); });
@@ -3224,7 +3270,8 @@ void CellularGUI::appendLogRow(const LogLine& line)
     const int row = m_log->rowCount();
 
     m_log->insertRow(row);
-    const QString texts[] = {line.time, line.network ? networkName(line.network) : QString("tester"),
+    const QString texts[] = {line.when.date().toString(), line.when.time().toString(),
+        line.network ? networkName(line.network) : QString("tester"),
         K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text), line.text};
     for (int col = 0; col < LogColumns; col++)
     {
@@ -3238,13 +3285,26 @@ void CellularGUI::appendLogRow(const LogLine& line)
         if (col == LogText) {
             item->setToolTip(line.text);
         }
+        if (col == LogNetwork) {
+            item->setData(Qt::UserRole, line.network);
+        }
+        if (col == LogPhone && !texts[col].isEmpty() && texts[col] != m_settings.m_console.m_number)
+        {
+            // a link to its row in Mobiles
+            QFont font = item->font();
+            font.setUnderline(true);
+            item->setFont(font);
+            item->setForeground(QColor(0x6a, 0xa5, 0xe6));
+            item->setToolTip("Click: this phone in Mobiles");
+        }
         m_log->setItem(row, col, item);
     }
 }
 
 void CellularGUI::addLog(int network, const QString& text, int kind)
 {
-    LogLine line{QDateTime::currentDateTime().toString("HH:mm:ss"), network, text, kind};
+    const QDateTime now = QDateTime::currentDateTime();
+    LogLine line{now.toString("HH:mm:ss"), now, network, text, kind};
 
     m_logLines.push_back(line);
     if (m_logLines.size() > static_cast<size_t>(m_maxLogLines)) {
