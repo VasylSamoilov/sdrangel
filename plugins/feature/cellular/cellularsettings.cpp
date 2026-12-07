@@ -210,9 +210,10 @@ QByteArray CellularNetworkSettings::serialize() const
     s.writeBool(3, m_enabled);
     s.writeS32(4, m_y1);
     writeNetwork(s, *this, 10);
-    // the dialplan (keys 40..; its rules at 100..)
-    s.writeS32(40, m_callLimitS);
-    s.writeS32(41, std::min(static_cast<int>(m_dialplan.size()), kMaxRules));
+    // the longest call (key 48 as before), the dialplan (its count at 60, its rules at 100..); the
+    // keys 40..47 of the far ends of before stay unused
+    s.writeS32(48, m_callLimitS);
+    s.writeS32(60, std::min(static_cast<int>(m_dialplan.size()), kMaxRules));
     for (int i = 0; i < m_dialplan.size() && i < kMaxRules; i++) {
         s.writeBlob(100 + i, m_dialplan[i].serialize());
     }
@@ -237,9 +238,9 @@ bool CellularNetworkSettings::deserialize(const QByteArray& data)
     d.readBool(3, &m_enabled, true);
     d.readS32(4, &m_y1, -1);
     readNetwork(d, *this, 10);
-    d.readS32(40, &m_callLimitS, 0);
+    d.readS32(48, &m_callLimitS, 0);
     int rules;
-    d.readS32(41, &rules, -1);
+    d.readS32(60, &rules, -1);
     if (rules < 0)
     {
         m_dialplan = CellularDialRule::defaults(!isAmpsFamily());     // no rules stored: the defaults
