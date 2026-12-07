@@ -2336,10 +2336,11 @@ void CellularGUI::displaySettings()
         on->setCheckState(n.m_enabled ? Qt::Checked : Qt::Unchecked);
         setCell(m_networks, row, NetName, n.m_name);
         m_networks->item(row, NetName)->setData(Qt::UserRole, n.m_id);
-        setCell(m_networks, row, NetSystem, n.m_system == 1 ? "NMT-900" : "NMT-450");
-        setCell(m_networks, row, NetCountry, n.m_country);
-        setCell(m_networks, row, NetY1, n.m_y1 < 0 ? "country" : QString::number(n.m_y1));
-        setCell(m_networks, row, NetArea, QString::number(n.m_area));
+        setCell(m_networks, row, NetSystem, n.isAmps() ? "AMPS" : n.m_system == CellularNetworkSettings::SystemNmt900 ? "NMT-900" : "NMT-450");
+        // country, Y1 and traffic area are NMT's: an AMPS network has none of them
+        setCell(m_networks, row, NetCountry, n.isAmps() ? QString() : n.m_country);
+        setCell(m_networks, row, NetY1, n.isAmps() ? QString() : n.m_y1 < 0 ? "country" : QString::number(n.m_y1));
+        setCell(m_networks, row, NetArea, n.isAmps() ? QString() : QString::number(n.m_area));
         setCell(m_networks, row, NetCarriers, n.m_carriers);
         if (n.m_id == selected) {
             m_networks->selectionModel()->select(m_networks->model()->index(row, 0),
