@@ -1859,7 +1859,9 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
         m_networks.push_back(std::move(network));
         n.rx = radioFor(add.m_rxChannel, add.m_rxPipe, false);
         n.tx = radioFor(add.m_txChannel, add.m_txPipe, true);
-        log(ampsId, QString("started (AMPS, SID %1)").arg(n.ampsConfig.sid), Cellular::MsgReportLog::Network);
+        const bool amps = n.ampsConfig.variant == modemamps::AmpsVariant::Amps;
+        log(ampsId, QString("started (%1, %2 %3)").arg(amps ? "AMPS" : n.ampsConfig.variant == modemamps::AmpsVariant::Tacs ? "TACS" : "JTACS")
+            .arg(amps ? "SID" : "AID").arg(modemamps::AmpsBaseStation::sidOf(n.ampsConfig)), Cellular::MsgReportLog::Network);
         tryBind(n);
         if (!running(n)) {
             reportStatus(n);

@@ -306,7 +306,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     m_sid = new QSpinBox(page);
     m_sid->setRange(0, 32767);
     m_sid->setToolTip("The system identification SID (TACS, JTACS: area identification AID) of the network; the phone "
-        "shows home or roaming by it. TACS and JTACS 0: osmocom's default (TACS band A 2051, band B 3600, JTACS 1)");
+        "shows home or roaming by it. TACS and JTACS 0: the default (TACS band A 2051, band B 3600 by the control channel, JTACS 1)");
     form->addRow("SID", m_sid);
     m_dcc = new QSpinBox(page);
     m_dcc->setRange(0, 3);
@@ -640,6 +640,12 @@ void CellularNetworkDialog::showSystem()
     if (QLabel *label = qobject_cast<QLabel*>(m_form->labelForField(m_sid))) {
         label->setText(variant == modemamps::AmpsVariant::Amps ? "SID" : "AID");
     }
+    // AMPS sends SID 0 as it is; TACS and JTACS take a default for 0
+    m_sid->setSpecialValueText(variant == modemamps::AmpsVariant::Tacs ? "default (band A 2051, band B 3600)"
+        : variant == modemamps::AmpsVariant::Jtacs ? "default (1)" : "");
+    m_ampsPower->setToolTip(variant == modemamps::AmpsVariant::Amps
+        ? "The power level the phones send with 0..7, 4 dB apart, 0 the strongest"
+        : "The power level the phones send with 0..7, 0 the strongest (the steps of TACS not checked against its standard)");
 
     for (QWidget *w : m_nmtRows)
     {
