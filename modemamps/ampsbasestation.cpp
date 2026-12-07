@@ -41,6 +41,28 @@ int coveringStream(const AmpsAir& air, const std::vector<AmpsStreamSpan>& stream
     return -1;
 }
 
+} // namespace
+
+uint16_t AmpsBaseStation::sidOf(const AmpsNetworkConfig& config)
+{
+    if (config.sid != 0 || config.variant == AmpsVariant::Amps) {
+        return config.sid;
+    }
+    if (config.variant == AmpsVariant::Jtacs) {
+        return 1;           // JTACS has band A only: odd AIDs
+    }
+    // TACS as osmocom: by the band of the first control channel
+    for (const AmpsCarrierConfig& c : config.carriers)
+    {
+        if (c.type != AmpsChannelType::Voice) {
+            return ampsBand(config.variant, c.channel) == "B" ? 3600 : 2051;
+        }
+    }
+    return 2051;
+}
+
+namespace {
+
 modemcellular::CarrierTuning tuning(const AmpsAir& air, int id, double frequency, double centre)
 {
     modemcellular::CarrierTuning t;
@@ -193,7 +215,7 @@ bool AmpsBaseStation::bind(const std::vector<AmpsStreamSpan>& rxStreams, const s
     }
 
     AmpsSystemConfig sc;
-    sc.si.sid = m_config.sid;
+    sc.si.sid = sidOf(m_config);
     sc.si.dcc = static_cast<uint8_t>(m_config.dcc);
     sc.si.cmac = static_cast<uint8_t>(m_config.msPower);
     sc.si.vmac = static_cast<uint8_t>(m_config.msPower);

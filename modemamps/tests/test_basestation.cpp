@@ -98,6 +98,12 @@ static void testBindTacs()
     CHECK(j.bind({{1, 920.24e6, 200000.0}}, {{2, 865.24e6, 200000.0}}));
     const auto jtx = j.txTuning();
     CHECK(jtx.size() == 1 && jtx[0].passband == 12500.0 && std::fabs(jtx[0].offset + 15000.0) < 1.0);
+    // AID 0 takes osmocom's default: TACS band B (323) 3600, band A 2051; JTACS 1; AMPS keeps 0, a given one stays
+    CHECK(AmpsBaseStation::sidOf(tacs) == 3600 && AmpsBaseStation::sidOf(jtacs) == 1);
+    tacs.carriers = {{23, AmpsChannelType::ControlPaging, 0}};
+    CHECK(AmpsBaseStation::sidOf(tacs) == 2051);
+    tacs.sid = 54;
+    CHECK(AmpsBaseStation::sidOf(tacs) == 54 && AmpsBaseStation::sidOf(AmpsNetworkConfig()) == 0);
     // the plan refuses an odd control channel
     jtacs.carriers = {{419, AmpsChannelType::ControlPaging, 0}};
     AmpsBaseStation odd(jtacs);

@@ -87,6 +87,9 @@ public:
     static constexpr int kIdStride = 10000;
     // the band of a carrier of the system, both sides (AmpsAir: AMPS 30 kHz, TACS 25 kHz)
     static double carrierBandwidth(AmpsVariant variant) { return 2.0 * ampsAir(variant).passband; }
+    // the SID (AID) sent: the configured one; TACS and JTACS with 0 take osmocom's default (TACS
+    // band A 2051, band B 3600 by the first control channel; JTACS 1)
+    static uint16_t sidOf(const AmpsNetworkConfig& config);
 
     explicit AmpsBaseStation(const AmpsNetworkConfig& config);
     ~AmpsBaseStation();
