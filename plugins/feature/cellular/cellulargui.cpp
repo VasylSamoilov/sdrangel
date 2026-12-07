@@ -1256,9 +1256,10 @@ QWidget *CellularGUI::buildPhones()
     });
     m_phones->setItemDelegateForColumn(MobileSpeech, speech);
     m_phones->horizontalHeaderItem(MobileSpeech)->setToolTip(QString("The speech of the phone's call: %1 from the phone "
-        "(demodulated), %2 to the phone. Each: the pauses (grey), where the speech landed from -40 to +4 dB of the "
-        "reference (red line: 4.7 kHz, the largest deviation), six bands from 300 Hz to 3.4 kHz, the share at the "
-        "limit. The last 2 s during the call; after it, the whole call dimmed").arg(CellularSpeechPaint::up())
+        "(demodulated, before the noise gate), %2 to the phone. Each: where the samples landed from -40 to +4 dB of the "
+        "reference, a mark under it at the rms level, a red line at the limit (NMT 4.7 kHz, the largest deviation; "
+        "the AMPS limit of 12 kHz is above the scale), six bands from 300 Hz to 3.4 kHz, the share at the limit. "
+        "The last 2 s during the call; after it, the whole call dimmed").arg(CellularSpeechPaint::up())
         .arg(CellularSpeechPaint::down()));
     m_phones->setWordWrap(true);
     m_phones->setToolTip("The phones the tester knows (its book) and the ones the networks hear. "
