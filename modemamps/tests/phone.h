@@ -58,10 +58,16 @@ public:
     FoccReader() :
         m_demod(kRate, kFskBitRate, kFskDeviation)
     {
-        m_demod.setBitSink([this](int bit, double, double) { this->bit(bit); });
+        m_demod.setBitSink([this](int bit, double quality, double) {
+            if (m_inFrame) {
+                qualities.push_back(quality);
+            }
+            this->bit(bit);
+        });
     }
     void process(const float* s, int n) { m_demod.process(s, n); }
     std::vector<uint64_t> words;
+    std::vector<double> qualities;      // of the bits in frames
 
 private:
     void bit(int b)
