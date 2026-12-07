@@ -50,9 +50,9 @@ static bool isFiller(uint64_t word)
     return t1t2(word) == kT1T2Overhead && ohd(word) == kOhdControlFiller;
 }
 
-static FoccTransmitter transmitter()
+static FoccTransmitter transmitter(AmpsVariant variant = AmpsVariant::Amps)
 {
-    FoccTransmitter tx(ampsAir(AmpsVariant::Amps));
+    FoccTransmitter tx(ampsAir(variant));
     SystemInfo si;
 
     si.sid = 54;
@@ -75,6 +75,32 @@ static void testIdle()
         }
         for (int i = 6; i < 17; i++) {
             CHECK(isFiller(tx.nextWord()));
+        }
+    }
+}
+
+// TACS and JTACS (osmocom sysinfo.c): the train every 14 frames; the words the same as AMPS's (the
+// SID1 field is TACS's AID1, the same bits)
+static void testTacs()
+{
+    for (AmpsVariant v : {AmpsVariant::Tacs, AmpsVariant::Jtacs})
+    {
+        FoccTransmitter tx = transmitter(v);
+        FoccTransmitter amps = transmitter();
+
+        for (int train = 0; train < 3; train++)
+        {
+            CHECK(ohd(tx.nextWord()) == kOhdSystemParameter1);
+            for (int i = 1; i < 6; i++) {
+                CHECK(!isFiller(tx.nextWord()));
+            }
+            for (int i = 6; i < 14; i++) {
+                CHECK(isFiller(tx.nextWord()));
+            }
+        }
+        FoccTransmitter first = transmitter(v);
+        for (int i = 0; i < 6; i++) {
+            CHECK(first.nextWord() == amps.nextWord());
         }
     }
 }
@@ -181,6 +207,7 @@ static void testBits()
 int main()
 {
     testIdle();
+    testTacs();
     testMessage();
     testMessageOverTrain();
     testSource();
