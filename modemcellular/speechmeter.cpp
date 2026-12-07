@@ -44,8 +44,7 @@ void SpeechStats::add(const SpeechStats& other)
     for (int i = 0; i < kBins; i++) {
         bins[i] += other.bins[i];
     }
-    speech += other.speech;
-    pause += other.pause;
+    samples += other.samples;
     atLimit += other.atLimit;
     energy += other.energy;
     for (int i = 0; i < kBands; i++) {
@@ -59,19 +58,12 @@ void SpeechStats::add(const SpeechStats& other)
     }
 }
 
-double SpeechStats::pauseShare() const
-{
-    const uint64_t all = speech + pause;
-
-    return all ? static_cast<double>(pause) / static_cast<double>(all) : 0.0;
-}
-
 double SpeechStats::p99Db() const
 {
-    if (speech == 0) {
+    if (empty()) {
         return kLowDb;
     }
-    const double wanted = 0.99 * static_cast<double>(speech);
+    const double wanted = 0.99 * static_cast<double>(samples);
     double counted = 0.0;
 
     for (int i = 0; i < kBins; i++)
@@ -86,12 +78,12 @@ double SpeechStats::p99Db() const
 
 double SpeechStats::limitShare() const
 {
-    return speech ? static_cast<double>(atLimit) / static_cast<double>(speech) : 0.0;
+    return empty() ? 0.0 : static_cast<double>(atLimit) / static_cast<double>(samples);
 }
 
 double SpeechStats::levelDb() const
 {
-    return speech ? toDb(energy / static_cast<double>(speech)) : kLowDb;
+    return empty() ? kLowDb : toDb(energy / static_cast<double>(samples));
 }
 
 std::array<double, SpeechStats::kBands> SpeechStats::bandsDb() const
@@ -106,8 +98,7 @@ std::array<double, SpeechStats::kBands> SpeechStats::bandsDb() const
 
 // Each band is two identical band pass sections (RBJ, 0 dB at the centre) whose cascade is 3 dB
 // down at the band edges: the bands meet at -3 dB.
-SpeechMeter::SpeechMeter(double gate, double limit, double referenceHz) :
-    m_gate(gate),
+SpeechMeter::SpeechMeter(double limit, double referenceHz) :
     m_limit(limit),
     m_referenceHz(referenceHz),
     m_blockFill(0),
@@ -183,31 +174,23 @@ void SpeechMeter::endBlock()
     for (int i = 0; i < kBlock; i++) {
         sum += static_cast<double>(m_block[i]) * m_block[i];
     }
-    if (std::sqrt(sum / kBlock) < m_gate)
+    block.samples = kBlock;
+    const double limitDb = 20.0 * std::log10(m_limit);
+    block.energy = sum;
+    for (int i = 0; i < kBlock; i++)
     {
-        block.pause = kBlock;
+        const double a = std::fabs(static_cast<double>(m_block[i]));
+        const double db = a > 0.0 ? 20.0 * std::log10(a) : -200.0;
+        const int bin = std::max(0, std::min(SpeechStats::kBins - 1, static_cast<int>(std::floor((db - SpeechStats::kLowDb) / kBinDb))));
+
+        block.bins[bin]++;
+        if (db >= limitDb) {
+            block.atLimit++;
+        }
+        block.peak = std::max(block.peak, a);
     }
-    else
-    {
-        const double limitDb = 20.0 * std::log10(m_limit);
-
-        block.speech = kBlock;
-        block.energy = sum;
-        for (int i = 0; i < kBlock; i++)
-        {
-            const double a = std::fabs(static_cast<double>(m_block[i]));
-            const double db = a > 0.0 ? 20.0 * std::log10(a) : -200.0;
-            const int bin = std::max(0, std::min(SpeechStats::kBins - 1, static_cast<int>(std::floor((db - SpeechStats::kLowDb) / kBinDb))));
-
-            block.bins[bin]++;
-            if (db >= limitDb) {
-                block.atLimit++;
-            }
-            block.peak = std::max(block.peak, a);
-        }
-        for (int band = 0; band < SpeechStats::kBands; band++) {
-            block.bandEnergy[band] = m_bandBlock[band];
-        }
+    for (int band = 0; band < SpeechStats::kBands; band++) {
+        block.bandEnergy[band] = m_bandBlock[band];
     }
     std::fill(std::begin(m_bandBlock), std::end(m_bandBlock), 0.0);
     m_blockFill = 0;

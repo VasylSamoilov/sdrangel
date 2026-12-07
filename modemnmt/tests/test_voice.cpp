@@ -965,13 +965,13 @@ static void testSpeechMeters()
     const double rxDb = 20.0 * std::log10(gatedAmplitude(0.4) / std::sqrt(2.0));
     CHECK(std::fabs(s.rxCall.levelDb() - rxDb) < 0.5);
     CHECK(s.rxCall.bandsDb()[2] > -1.5);
-    CHECK(s.rxRecent.speech > 0 && s.rxRecent.speech <= s.rxCall.speech);
+    CHECK(s.rxRecent.samples > 0 && s.rxRecent.samples <= s.rxCall.samples);
     // to the phone: the 1.5 kHz tone of 0.5 from the call (-9.0 dB rms), in the 1.2-2 kHz band
     CHECK(std::fabs(s.txCall.levelDb() - 20.0 * std::log10(0.5 / std::sqrt(2.0))) < 0.3);
     CHECK(s.txCall.bandsDb()[3] > -1.5);
     CHECK(s.rxCall.atLimit == 0 && s.txCall.atLimit == 0 && s.limited == 0);
-    std::printf("call meters: from the phone %.1f dB (expected %.1f), to the phone %.1f dB, pauses %.0f %% / %.0f %%\n",
-        s.rxCall.levelDb(), rxDb, s.txCall.levelDb(), 100.0 * s.rxCall.pauseShare(), 100.0 * s.txCall.pauseShare());
+    std::printf("call meters: from the phone %.1f dB (expected %.1f), to the phone %.1f dB\n",
+        s.rxCall.levelDb(), rxDb, s.txCall.levelDb());
 
     // with the compandor the receive side is measured before the expander (unchanged), the
     // transmit side after the compressor (changed)
@@ -987,18 +987,18 @@ static void testSpeechMeters()
         CHECK(c.txCall.levelDb() > -18.0);
     }
 
-    // silence from the phone: pause in the recent window, the call keeps its speech
+    // silence from the phone: measured in the recent window (low), the call keeps its tone
     call.air(2.5, nullptr);
     s = call.tc->speech();
-    CHECK(s.rxRecent.speech == 0 && s.rxRecent.pause > 0);
-    CHECK(s.rxCall.speech > 0);
+    CHECK(s.rxRecent.samples > 0 && s.rxRecent.levelDb() < rxDb - 20.0);
+    CHECK(s.rxCall.levelDb() > rxDb - 6.0);
 
     // the call ends: the stats stay, not live
     phoneSends(*call.tc, lineSignalFrame(*call.tc, call.phone, 0x11111), 1);
     pullClearing(*call.tc);
     CHECK(call.tc->state() == State::Idle);
     s = call.tc->speech();
-    CHECK(s.call == 1 && !s.live && s.rxCall.speech > 0);
+    CHECK(s.call == 1 && !s.live && s.rxCall.samples > 0);
 }
 
 // The tap of the speech to the phone gets what the handler filled, for the phone of the call.

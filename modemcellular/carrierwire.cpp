@@ -339,8 +339,7 @@ namespace
 void putStats(Writer& w, const SpeechStats& s)
 {
     w.putArray(s.bins.data(), s.bins.size());
-    w.put(s.speech);
-    w.put(s.pause);
+    w.put(s.samples);
     w.put(s.atLimit);
     w.put(s.energy);
     w.putArray(s.bandEnergy.data(), s.bandEnergy.size());
@@ -352,8 +351,7 @@ void putStats(Writer& w, const SpeechStats& s)
 void getStats(Reader& r, SpeechStats& s)
 {
     r.getArray(s.bins.data(), s.bins.size());
-    s.speech = r.get<uint64_t>();
-    s.pause = r.get<uint64_t>();
+    s.samples = r.get<uint64_t>();
     s.atLimit = r.get<uint64_t>();
     s.energy = r.get<double>();
     r.getArray(s.bandEnergy.data(), s.bandEnergy.size());
@@ -362,7 +360,7 @@ void getStats(Reader& r, SpeechStats& s)
     s.referenceHz = r.get<double>();
 }
 
-const size_t kStatsBytes = SpeechStats::kBins * 8 + 3 * 8 + 8 + SpeechStats::kBands * 8 + 8 + 2 * 8;
+const size_t kStatsBytes = SpeechStats::kBins * 8 + 2 * 8 + 8 + SpeechStats::kBands * 8 + 8 + 2 * 8;
 
 } // namespace
 

@@ -25,7 +25,7 @@ One chip per carrier of the networks on the device, in the order of the networks
 * The channel number: on red when the carrier is transmitted, in grey when it is configured but not transmitted now (an idle AMPS voice channel sends no power).
 * The type of the channel (CC/PC, VC, CC/TC, TC ...).
 * An orange "!" when its queue ran empty.
-* The level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. The pause share is the grey bar at the left, then where the speech samples are from -40 to +4 dB of the reference, with the limit as a dotted red line.
+* The level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 
 The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the milliseconds of audio in its queue and how many times the queue ran empty, and the numbers of the call's speech. The fill should stay near the lead. A queue that runs empty over and over means that the device takes audio faster than the receiver delivers it (or the lead is too small): the carrier then has gaps and phones lose frames. The chips go into more rows when the window is narrow.
 

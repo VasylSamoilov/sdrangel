@@ -212,14 +212,14 @@ static void testCall()
     CHECK(b.vc1kHz > 0.9 * kSpeechDeviation && b.vc1kHz < 1.6 * kSpeechDeviation);
 
     // the meters of the call: the network's tone to the phone, from the phone only its SAT (notched
-    // out: pause)
+    // out: measured, low)
     AmpsChannel::Speech s = b.vc.speech();
     AmpsSubscriber phone;
     phone.min1 = kMin1;
     phone.min2 = kMin2;
     CHECK(s.call == 1 && s.live && s.number == phone.number());
-    CHECK(s.txRecent.speech > 0 && s.txRecent.levelDb() > -3.0 && s.txRecent.levelDb() < 3.0);
-    CHECK(s.rxRecent.speech == 0 && s.rxRecent.pause > 0);
+    CHECK(s.txRecent.samples > 0 && s.txRecent.levelDb() > -3.0 && s.txRecent.levelDb() < 3.0);
+    CHECK(s.rxRecent.samples > 0 && s.rxRecent.levelDb() < -30.0);
 
     // a flash (its tone of 0.4 s): the network is told, a second later it asks for the called
     // address (Send Called-Address on the FVC); the phone sends the digits dialled on the RVC
@@ -289,7 +289,7 @@ static void testCall()
     CHECK(b.clears == 1 && b.system.mode(1) == AmpsMode::Off);
     // the call ended; its meters stay readable; the tone and the noise at its end are no speech
     s = b.vc.speech();
-    CHECK(s.call == 1 && !s.live && s.txCall.speech > 0);
+    CHECK(s.call == 1 && !s.live && s.txCall.samples > 0);
     CHECK(s.rxCall.atLimit == before.atLimit && s.rxCall.peak == before.peak);
     b.onVoice = false;
     b.run(0.1);
@@ -309,16 +309,17 @@ static void testReleaseNoMeter()
         b.onVoice = true;
         b.run(1.0 + 0.0137 * k);        // steps that are no multiple of a block
         CHECK(b.system.mode(1) == AmpsMode::Audio);
-        const modemcellular::SpeechStats before = b.vc.speech().rxCall;
         b.tone = true;
         b.run(1.7);
+        // the meter paused with the tone
+        const modemcellular::SpeechStats before = b.vc.speech().rxCall;
         b.tone = false;
         b.carrierLost = true;
         b.run(0.6);
         b.carrierLost = false;
         CHECK(b.clears == 1 && b.system.mode(1) == AmpsMode::Off);
         const modemcellular::SpeechStats after = b.vc.speech().rxCall;
-        CHECK(after.speech == before.speech && after.atLimit == before.atLimit && after.peak == before.peak);
+        CHECK(after.samples == before.samples && after.atLimit == before.atLimit && after.peak == before.peak);
     }
 }
 

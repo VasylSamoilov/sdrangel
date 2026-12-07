@@ -2387,11 +2387,11 @@ void CellularWorker::sendAudio(ChannelAPI *channel, const std::vector<uint8_t>& 
 }
 
 // One direction of a call's speech for the log: level, where 99 % of it stays below, the share at
-// the limit, the pauses, and the six bands relative to the speech.
+// the limit, and the six bands relative to the whole.
 static QString speechText(const modemcellular::SpeechStats& s)
 {
-    if (s.speech == 0) {
-        return QString("no speech (pauses %1 %)").arg(100.0 * s.pauseShare(), 0, 'f', 0);
+    if (s.empty()) {
+        return QString("no signal");
     }
     const std::array<double, modemcellular::SpeechStats::kBands> b = s.bandsDb();
     QString bands;
@@ -2402,9 +2402,9 @@ static QString speechText(const modemcellular::SpeechStats& s)
     // the peak as deviation (1.0 = the meter's reference: NMT 3 kHz, AMPS 2.9 kHz); piled at the
     // limit (NMT 4.7 kHz, AMPS 12 kHz) the phone limits, beyond it over-deviates
     const double referenceHz = s.referenceHz > 0.0 ? s.referenceHz : 3000.0;
-    return QString("%1 dB rms, 99 % below %2 dB, %3 % at the limit, peak %4 kHz, pauses %5 %, bands%6 dB")
+    return QString("%1 dB rms, 99 % below %2 dB, %3 % at the limit, peak %4 kHz, bands%5 dB")
         .arg(s.levelDb(), 0, 'f', 1).arg(s.p99Db(), 0, 'f', 1).arg(100.0 * s.limitShare(), 0, 'f', 1)
-        .arg(s.peak * referenceHz / 1000.0, 0, 'f', 1).arg(100.0 * s.pauseShare(), 0, 'f', 0).arg(bands);
+        .arg(s.peak * referenceHz / 1000.0, 0, 'f', 1).arg(bands);
 }
 
 // One channel's call for the speech report: the meters on screen, the log line every 2 s and of the
@@ -2446,27 +2446,6 @@ void CellularWorker::reportCallSpeech(Network& n, size_t index, CellularCallSpee
         log(n.id, QString("ch %1 speech of %2 (2 s) from the phone: %3; to the phone: %4")
             .arg(call.channel).arg(call.phone).arg(speechText(call.rxRecent)).arg(speechText(call.txRecent)),
             Cellular::MsgReportLog::Call);
-    }
-    // a pause shows the last 2 s that had speech (held, dimmed), not an empty meter
-    if (call.live)
-    {
-        if (seen.call != call.call)
-        {
-            seen.rxLast = modemcellular::SpeechStats();
-            seen.txLast = modemcellular::SpeechStats();
-        }
-        if (call.rxRecent.speech > 0) {
-            seen.rxLast = call.rxRecent;
-        } else if (seen.rxLast.speech > 0) {
-            call.rxRecent = seen.rxLast;
-            call.rxHeld = true;
-        }
-        if (call.txRecent.speech > 0) {
-            seen.txLast = call.txRecent;
-        } else if (seen.txLast.speech > 0) {
-            call.txRecent = seen.txLast;
-            call.txHeld = true;
-        }
     }
     seen.call = call.call;
     seen.live = call.live;

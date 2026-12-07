@@ -22,7 +22,7 @@ One chip per carrier of the networks on the device, in the order of the networks
 
 * The channel number: on green when a call is on the carrier.
 * The type of the channel (CC/PC, VC, CC/TC, TC ...).
-* The level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. The pause share is the grey bar at the left, then where the speech samples are from -40 to +4 dB of the reference, with the limit as a dotted red line.
+* The level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 * The received level as a thin bar from -100 to 0 dB of full scale. Near -100 dB is noise: no phone is transmitting.
 
 The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The chips go into more rows when the window is narrow.

@@ -272,16 +272,15 @@ inline QString cellularSpeechText(const modemcellular::WireSpeech::Carrier& spee
 {
     const modemcellular::SpeechStats& s = speech.live ? speech.recent : speech.call;
 
-    if (s.speech == 0) {
-        return QString("%1: no speech%2").arg(direction).arg(speech.live ? "" : " (the last call)");
+    if (s.empty()) {
+        return QString("%1: no signal%2").arg(direction).arg(speech.live ? "" : " (the last call)");
     }
-    return QString("%1%2: %3 dB rms, 99 % below %4 dB, %5 at the limit, pauses %6 %")
+    return QString("%1%2: %3 dB rms, 99 % below %4 dB, %5 at the limit")
         .arg(direction)
         .arg(speech.live ? " (2 s)" : " (the last call)")
         .arg(s.levelDb(), 0, 'f', 1)
         .arg(s.p99Db(), 0, 'f', 1)
-        .arg(CellularSpeechPaint::detail::limitText(s))
-        .arg(100.0 * s.pauseShare(), 0, 'f', 0);
+        .arg(CellularSpeechPaint::detail::limitText(s));
 }
 
 #endif // MODEMCELLULAR_CARRIERCHIPS_H_

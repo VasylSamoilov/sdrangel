@@ -34,7 +34,6 @@ static int g_failures = 0;
         } \
     } while (0)
 
-static const double kGate = 0.10;       // the noise gate of the NMT receiver, -20 dB
 static const double kLimit = 1.567;     // 4.7 kHz of 3 kHz, +3.9 dB
 
 static std::vector<float> tone(double hz, double amplitude, double seconds, double clip = 1e9)
@@ -57,15 +56,15 @@ static int loudestBand(const SpeechStats& s)
 }
 
 // A tone at the reference: its samples spread below 0 dB (a sine spends most time near its peak),
-// nothing beyond, nothing at the limit, no pause, its energy in the 800-1200 Hz band.
+// nothing beyond, nothing at the limit, its energy in the 800-1200 Hz band.
 static void testReferenceTone()
 {
-    SpeechMeter m(kGate, kLimit);
+    SpeechMeter m(kLimit);
     const std::vector<float> t = tone(1000.0, 1.0, 1.0);
 
     m.process(t.data(), static_cast<int>(t.size()));
     const SpeechStats& s = m.call();
-    CHECK(s.speech == 8000 && s.pause == 0);
+    CHECK(s.samples == 8000);
     CHECK(s.atLimit == 0);
     CHECK(std::fabs(s.peak - 1.0) < 0.01);
     CHECK(s.p99Db() > -2.0 && s.p99Db() <= 1.26);           // the upper edge of the bin of 0 dB
@@ -87,7 +86,7 @@ static void testBands()
 {
     for (int band = 0; band < SpeechStats::kBands; band++)
     {
-        SpeechMeter m(kGate, kLimit);
+        SpeechMeter m(kLimit);
         const double f = std::sqrt(SpeechStats::kBandEdges[band] * SpeechStats::kBandEdges[band + 1]);
         const std::vector<float> t = tone(f, 0.5, 1.0);
 
@@ -100,7 +99,7 @@ static void testBands()
 // A tone clipped at the limit: a large share of its samples at the limit and in the top bin.
 static void testClipped()
 {
-    SpeechMeter m(kGate, kLimit);
+    SpeechMeter m(kLimit);
     const std::vector<float> t = tone(700.0, 3.0, 1.0, kLimit);
 
     m.process(t.data(), static_cast<int>(t.size()));
@@ -111,40 +110,38 @@ static void testClipped()
     std::printf("tone clipped at the limit: %.0f %% of the samples at the limit\n", 100.0 * s.limitShare());
 }
 
-// Below the gate is pause, it adds no level and no spectrum; a quiet tone above the gate is speech.
-static void testGate()
+// A quiet signal is measured like any other (no gate): its level and its band show.
+static void testQuiet()
 {
-    SpeechMeter m(kGate, kLimit);
-    const std::vector<float> quiet = tone(1000.0, 0.1, 1.0);       // rms 0.07 < 0.1
-    const std::vector<float> soft = tone(1000.0, 0.2, 1.0);        // rms 0.14
+    SpeechMeter m(kLimit);
+    const std::vector<float> quiet = tone(1000.0, 0.01, 1.0);      // -43 dB rms
 
     m.process(quiet.data(), static_cast<int>(quiet.size()));
-    CHECK(m.call().pause == 8000 && m.call().speech == 0 && m.call().energy == 0.0);
-    m.process(soft.data(), static_cast<int>(soft.size()));
-    CHECK(m.call().speech == 8000);
-    CHECK(std::fabs(m.call().pauseShare() - 0.5) < 1e-9);
+    CHECK(m.call().samples == 8000);
+    CHECK(std::fabs(m.call().levelDb() - (20.0 * std::log10(0.01) - 3.01)) < 0.1);
+    CHECK(m.call().bandsDb()[2] > -3.0);                          // the 800-1200 Hz band holds the tone
 }
 
 // The recent stats are the last 2 s; the call keeps everything until reset.
 static void testWindow()
 {
-    SpeechMeter m(kGate, kLimit);
+    SpeechMeter m(kLimit);
     const std::vector<float> t = tone(1000.0, 1.0, 3.0);
     const std::vector<float> silence(static_cast<size_t>(3 * SpeechMeter::kSampleRate), 0.0f);
 
     m.process(t.data(), static_cast<int>(t.size()));
-    CHECK(m.recent().speech >= 14400 && m.recent().speech <= 16000);
-    CHECK(m.recent().pause == 0);
+    CHECK(m.recent().samples >= 14400 && m.recent().samples <= 16000);
+    CHECK(m.recent().levelDb() > -4.0);
     m.process(silence.data(), static_cast<int>(silence.size()));
-    CHECK(m.recent().speech == 0);
-    CHECK(m.recent().pauseShare() == 1.0);
-    CHECK(m.call().speech == 24000 && m.call().pause == 24000);
+    CHECK(m.recent().samples >= 14400 && m.recent().samples <= 16000);
+    CHECK(m.recent().levelDb() == SpeechStats::kLowDb || m.recent().energy == 0.0);
+    CHECK(m.call().samples == 48000);
     // input in odd pieces gives the same
-    SpeechMeter pieces(kGate, kLimit);
+    SpeechMeter pieces(kLimit);
     for (size_t i = 0; i < t.size(); i += 37) {
         pieces.process(t.data() + i, static_cast<int>(std::min<size_t>(37, t.size() - i)));
     }
-    CHECK(pieces.call().speech == 24000);
+    CHECK(pieces.call().samples == 24000);
     m.reset();
     CHECK(m.call().empty() && m.recent().empty());
 }
@@ -154,7 +151,7 @@ int main()
     testReferenceTone();
     testBands();
     testClipped();
-    testGate();
+    testQuiet();
     testWindow();
 
     if (g_failures == 0) {

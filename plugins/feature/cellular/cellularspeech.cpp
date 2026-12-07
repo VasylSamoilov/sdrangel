@@ -35,28 +35,28 @@ namespace
 
 QString directionText(const SpeechStats& s)
 {
-    if (s.speech == 0) {
-        return QString("no speech, pauses %1 %").arg(100.0 * s.pauseShare(), 0, 'f', 0);
+    if (s.empty()) {
+        return QString("no signal");
     }
     const std::array<double, SpeechStats::kBands> b = s.bandsDb();
     QStringList bands;
     for (double d : b) {
         bands << QString::number(std::max(d, -40.0), 'f', 0);
     }
-    return QString("%1 dB rms, 99 % below %2 dB, %3 % at the limit, peak %4 kHz, pauses %5 %, bands %6 dB")
+    return QString("%1 dB rms, 99 % below %2 dB, %3 % at the limit, peak %4 kHz, bands %5 dB")
         .arg(s.levelDb(), 0, 'f', 1).arg(s.p99Db(), 0, 'f', 1).arg(100.0 * s.limitShare(), 0, 'f', 1)
-        .arg(CellularSpeechPaint::detail::peakKHz(s), 0, 'f', 1).arg(100.0 * s.pauseShare(), 0, 'f', 0).arg(bands.join(" "));
+        .arg(CellularSpeechPaint::detail::peakKHz(s), 0, 'f', 1).arg(bands.join(" "));
 }
 
 // the numbers of a direction for the panel, short
 QString panelText(const SpeechStats& s)
 {
-    if (s.speech == 0) {
-        return QString("no speech, pauses %1 %").arg(100.0 * s.pauseShare(), 0, 'f', 0);
+    if (s.empty()) {
+        return QString("no signal");
     }
-    return QString("%1 dB rms, peak %2 kHz, %3 at the limit, pauses %4 %")
+    return QString("%1 dB rms, peak %2 kHz, %3 at the limit")
         .arg(s.levelDb(), 0, 'f', 1).arg(CellularSpeechPaint::detail::peakKHz(s), 0, 'f', 1)
-        .arg(CellularSpeechPaint::detail::limitText(s)).arg(100.0 * s.pauseShare(), 0, 'f', 0);
+        .arg(CellularSpeechPaint::detail::limitText(s));
 }
 
 const int kPanelScale = 2;          // the drawings at twice their size in the line
@@ -123,11 +123,11 @@ void CellularCallPanel::paintEvent(QPaintEvent *)
     const int levelW = D::levelWidth() * kPanelScale;
     const int spectrumW = D::spectrumWidth() * kPanelScale;
     const int h = 14 * kPanelScale;
-    struct Row { QString arrow; QString name; const SpeechStats *stats; bool held; };
+    struct Row { QString arrow; QString name; const SpeechStats *stats; };
     const SpeechStats& rx = m_live ? m_call.rxRecent : m_call.rxCall;
     const SpeechStats& tx = m_live ? m_call.txRecent : m_call.txCall;
-    const Row rows[2] = {{CellularSpeechPaint::up(), "from the phone", &rx, m_live && m_call.rxHeld},
-        {CellularSpeechPaint::down(), "to the phone", &tx, m_live && m_call.txHeld}};
+    const Row rows[2] = {{CellularSpeechPaint::up(), "from the phone", &rx},
+        {CellularSpeechPaint::down(), "to the phone", &tx}};
 
     for (const Row& r : rows)
     {
@@ -146,7 +146,7 @@ void CellularCallPanel::paintEvent(QPaintEvent *)
             p.restore();
             x += levelW + D::kGap * kPanelScale + spectrumW + 10;
             p.setPen(m_live ? palette().color(QPalette::WindowText) : muted);
-            const QString text = r.held ? "pause, last speech: " + panelText(*r.stats) : panelText(*r.stats);
+            const QString text = panelText(*r.stats);
             p.drawText(QRect(x, y, width() - x - 4, rh), Qt::AlignVCenter | Qt::AlignLeft,
                 fm.elidedText(text, Qt::ElideRight, width() - x - 4));
         }
@@ -171,8 +171,8 @@ QString CellularSpeechPaint::text(const CellularCallSpeech& call, bool whole)
 
     return QString("%1\n%2 from the phone (demodulated): %3\n%4 to the phone (to the modulator): %5\n"
         "Limit %6 kHz deviation. Transmitter's limiter in the call: %7 blocks")
-        .arg(head).arg(up()).arg((!whole && call.rxHeld ? "pause, last speech: " : "") + directionText(rx))
-        .arg(down()).arg((!whole && call.txHeld ? "pause, last speech: " : "") + directionText(tx))
+        .arg(head).arg(up()).arg(directionText(rx))
+        .arg(down()).arg(directionText(tx))
         .arg(CellularSpeechPaint::detail::limitKHz(tx), 0, 'f', 1).arg(call.limited);
 }
 

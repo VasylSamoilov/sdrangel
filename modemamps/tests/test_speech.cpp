@@ -87,14 +87,16 @@ static void testReceive()
     CHECK(amplitude(quiet, 1000.0, 8000.0) < 0.01);
 }
 
-// The meter of the phone's speech counts quiet speech: a 1 kHz at 0.22 (0.080 rms past the noise
-// gate, below the noise gate's own 0.10) is speech, at 0.18 (0.051 rms) pause
-static void testMeterGate()
+// The meter of the phone's audio shows a quiet signal: a 1 kHz at 0.22 and at 0.18 (past the
+// noise gate 0.080 and 0.051 rms) are both measured, the quieter one lower
+static void testMeterQuiet()
 {
+    double previousDb = 100.0;
+
     for (double level : {0.22, 0.18})
     {
         AmpsRxSpeech rx(kRate);
-        modemcellular::SpeechMeter meter(kMeterGate, kVoiceMaxDeviation / kSpeechDeviation);
+        modemcellular::SpeechMeter meter(kVoiceMaxDeviation / kSpeechDeviation);
         std::vector<float> block(480);
         int n = 0;
 
@@ -107,11 +109,9 @@ static void testMeterGate()
             rx.process(block.data(), 480);
         }
         const modemcellular::SpeechStats s = meter.call();
-        if (level > 0.2) {
-            CHECK(s.speech > 0 && s.pauseShare() < 0.1);
-        } else {
-            CHECK(s.speech == 0 && s.pause > 0);
-        }
+        CHECK(s.samples > 0 && s.levelDb() > -30.0 && s.levelDb() < previousDb);
+        CHECK(s.bandsDb()[2] > -3.0);                       // the 800-1200 Hz band holds it
+        previousDb = s.levelDb();
     }
 }
 
@@ -158,7 +158,7 @@ static void testTransmit()
 int main()
 {
     testReceive();
-    testMeterGate();
+    testMeterQuiet();
     testTransmit();
 
     if (g_failures == 0) {

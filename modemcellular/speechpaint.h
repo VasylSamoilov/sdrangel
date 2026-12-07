@@ -32,8 +32,7 @@
 
 #include "speechmeter.h"
 
-// One direction of a call's speech: the level drawing (a grey bar for the share of pauses, then
-// where the speech samples landed from -40 to +4 dB of the reference, the red line at the limit)
+// One direction of a call's speech: the level drawing (where the samples landed from -40 to +4 dB of the reference, the red line at the limit)
 // and the spectrum drawing (six bands of the telephone band, -40..0 dB of the speech level), then
 // the share at the limit.
 namespace CellularSpeechPaint
@@ -42,7 +41,6 @@ namespace CellularSpeechPaint
 namespace detail
 {
     const int kBinWidth = 4;            // px per level bin, with its gap
-    const int kPauseWidth = 4;
     const int kBandWidth = 6;           // px per band, with its gap
     const int kGap = 5;
     const double kBandFloorDb = -40.0;
@@ -82,18 +80,15 @@ namespace detail
         return QColor(0x3f, 0x9f, 0x6a);
     }
 
-    inline int levelWidth() { return kPauseWidth + 3 + modemcellular::SpeechStats::kBins * kBinWidth; }
+    inline int levelWidth() { return modemcellular::SpeechStats::kBins * kBinWidth; }
     inline int spectrumWidth() { return modemcellular::SpeechStats::kBands * kBandWidth; }
 
     inline void paintLevel(QPainter& p, const QRect& r, const modemcellular::SpeechStats& s)
     {
         using modemcellular::SpeechStats;
         const int h = r.height();
-        const int pause = std::max(1, static_cast<int>(std::lround(s.pauseShare() * h)));
-        p.fillRect(QRect(r.left(), r.bottom() - pause + 1, kPauseWidth, pause), QColor(0x55, 0x5c, 0x66));
-
         const uint64_t most = *std::max_element(s.bins.begin(), s.bins.end());
-        const int x0 = r.left() + kPauseWidth + 3;
+        const int x0 = r.left();
         for (int i = 0; i < SpeechStats::kBins; i++)
         {
             int bh = most ? static_cast<int>(std::ceil(static_cast<double>(s.bins[i]) / static_cast<double>(most) * h)) : 0;
@@ -125,7 +120,7 @@ namespace detail
         const int h = r.height();
         const std::array<double, SpeechStats::kBands> db = s.bandsDb();
 
-        for (int i = 0; i < SpeechStats::kBands && s.speech > 0; i++)
+        for (int i = 0; i < SpeechStats::kBands && !s.empty(); i++)
         {
             const double v = std::max(0.0, std::min(1.0, (db[i] - kBandFloorDb) / -kBandFloorDb));
             const int bh = std::max(1, static_cast<int>(std::lround(v * h)));
@@ -137,7 +132,7 @@ namespace detail
 
     inline QString limitText(const modemcellular::SpeechStats& s)
     {
-        if (!s.speech) {
+        if (s.empty()) {
             return QString("-");
         }
         // a few samples at the limit are not 0.0 %

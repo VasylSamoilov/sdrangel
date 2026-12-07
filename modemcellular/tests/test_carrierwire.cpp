@@ -209,11 +209,10 @@ static void testSpeech()
             c.recent.bins[i] = static_cast<uint64_t>(i * 7 + k);
             c.call.bins[i] = static_cast<uint64_t>(i * 1000 + 3);
         }
-        c.recent.speech = 1600;
-        c.recent.pause = 14400;
+        c.recent.samples = 16000;
         c.recent.atLimit = 5;
         c.recent.energy = 12.5;
-        c.call.speech = 800000;
+        c.call.samples = 800000;
         c.call.energy = 1.0e5;
         for (int b = 0; b < SpeechStats::kBands; b++) {
             c.recent.bandEnergy[b] = 0.5 * (b + 1);
@@ -235,10 +234,10 @@ static void testSpeech()
         const WireSpeech::Carrier& b = out.carriers[k];
         CHECK(a.carrier == b.carrier && a.live == b.live);
         CHECK(a.recent.bins == b.recent.bins && a.call.bins == b.call.bins);
-        CHECK(a.recent.speech == b.recent.speech && a.recent.pause == b.recent.pause && a.recent.atLimit == b.recent.atLimit);
+        CHECK(a.recent.samples == b.recent.samples && a.recent.atLimit == b.recent.atLimit);
         CHECK(a.recent.energy == b.recent.energy && a.call.energy == b.call.energy);
         CHECK(a.recent.bandEnergy == b.recent.bandEnergy && a.call.bandEnergy == b.call.bandEnergy);
-        CHECK(a.recent.peak == b.recent.peak && a.call.speech == b.call.speech);
+        CHECK(a.recent.peak == b.recent.peak && a.call.samples == b.call.samples);
         CHECK(a.recent.limit == b.recent.limit && a.call.referenceHz == b.call.referenceHz);
     }
     for (size_t cut = 1; cut < wire.size(); cut += 7) {
