@@ -28,6 +28,8 @@
 #include "plugin/plugininterface.h"
 #include "export.h"
 
+struct DeviceUSRPParams;
+
 class DEVICES_API DeviceUSRP
 {
 public:
@@ -66,15 +68,39 @@ public:
     static void restoreManualRxGains(uhd::usrp::multi_usrp::sptr usrp);
 
     /**
+     * Highest sample rate when both Rx or both Tx chains of an AD936x device (B2xx) are in use: half the highest
+     * master clock rate (See prepareStream). 0 for devices where UHD doesn't choose the master clock rate automatically.
+     */
+    static double twoChainRateLimit(uhd::usrp::multi_usrp::sptr usrp);
+
+    /**
+     * Call before creating the stream of a single channel, with the device mutex held. When the stream will put both
+     * Rx or both Tx chains in use, checks that this and the other streams' sample rates are within the two chain limit
+     * and holds a master clock rate within it. Returns false with the reason in error when the stream can't be created.
+     */
+    static bool prepareStream(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
+
+    /** Call when the stream of a single channel has been created or destroyed, with the device mutex held */
+    static void streamCreated(DeviceUSRPParams *params, bool rx, int channel);
+    static void streamDestroyed(DeviceUSRPParams *params, bool rx, int channel);
+
+    /**
      * Set sample rate of a single channel. If it can't be achieved with a master clock rate UHD chooses automatically
      * to also suit other channels' rates (E.g. a buddy's), the master clock rate is set for the requested rate,
-     * and other channels' rates are coerced, so need to be read back.
+     * and other channels' rates are coerced, so need to be read back. With both chains in use, the master clock rate
+     * is kept within the two chain limit, and a rate above it throws, leaving the rate unchanged.
      */
-    static void setSampleRate(uhd::usrp::multi_usrp::sptr usrp, bool rx, int channel, double sampleRate);
+    static void setSampleRate(DeviceUSRPParams *params, bool rx, int channel, double sampleRate);
 
     /** Get actual sample rate of a channel, which may have been changed by the master clock rate being changed for another channel */
     static double getSampleRate(uhd::usrp::multi_usrp::sptr usrp, bool rx, int channel);
 
+private:
+    static bool bothChainsInUse(const DeviceUSRPParams *params, bool rx, int channel);
+    static bool holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
+    static double clockRateFor(double sampleRate, double minClockRate, double maxClockRate);
+
+public:
     /** Timeout for recv() and send(), in seconds */
     static constexpr double m_streamTimeout = 0.5;
 };

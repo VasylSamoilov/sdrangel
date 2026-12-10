@@ -437,6 +437,16 @@ bool USRPOutput::acquireChannel(const USRPOutputSettings& settings)
         {
             uhd::usrp::multi_usrp::sptr usrp = m_deviceShared.m_deviceParams->getDevice();
 
+            // If a buddy uses the other channel, both chains will be in use, which limits the sample rates
+            // (See DeviceUSRP::twoChainRateLimit). Refuse to start, with the reason shown, rather than corrupt samples
+            QString error;
+
+            if (!DeviceUSRP::prepareStream(m_deviceShared.m_deviceParams, false, m_deviceShared.m_channel, settings.m_devSampleRate, error))
+            {
+                m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPGenerationError(error));
+                throw std::runtime_error(error.toStdString());
+            }
+
             // Apply settings before creating stream
             // However, don't set LPF to <10MHz at this stage, otherwise there is massive TX LO leakage
             // Actual settings are reported back to handleMessage, which forwards them to buddies and GUI
@@ -458,6 +468,7 @@ bool USRPOutput::acquireChannel(const USRPOutputSettings& settings)
             stream_args.channels = channel_nums;
 
             m_streamId = usrp->get_tx_stream(stream_args);
+            DeviceUSRP::streamCreated(m_deviceShared.m_deviceParams, false, m_deviceShared.m_channel);
 
             // Match our transmit buffer size to what UHD uses
             m_bufSamples = m_streamId->get_max_num_samps();
@@ -497,7 +508,12 @@ void USRPOutput::releaseChannel()
     suspendTxBuddies();
 
     // destroy the stream
+    const bool hadStream = m_streamId != nullptr;
     m_streamId = nullptr;
+
+    if (hadStream) {
+        DeviceUSRP::streamDestroyed(m_deviceShared.m_deviceParams, false, m_deviceShared.m_channel);
+    }
 
     resumeTxBuddies();
     resumeRxBuddies();

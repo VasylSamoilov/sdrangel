@@ -24,6 +24,8 @@
 #include <QMutex>
 #include <QWaitCondition>
 
+#include <atomic>
+
 #include <uhd/usrp/multi_usrp.hpp>
 #include <uhd/exception.hpp>
 #include <uhd/types/tune_request.hpp>
@@ -111,6 +113,11 @@ struct DEVICES_API DeviceUSRPParams
     QStringList  m_clockSources;                //!< List of clock sources E.g. "internal", "external", "gpsdo"
     QRecursiveMutex m_mutex;                    //!< Serialises configuration of the device from the device engine threads of different buddies
     DeviceUSRPRecvLock m_recvLock;              //!< Serialises rx_streamer::recv() calls for streams of different buddies, where required
+    // Streams of buddies that exist, per channel. With both Rx or both Tx streams, UHD runs both chains of an
+    // AD936x (B2xx), which limits the master clock rate (See DeviceUSRP::prepareStream). Changed under m_mutex
+    std::atomic<bool> m_rxStreamInUse[2];
+    std::atomic<bool> m_txStreamInUse[2];
+    bool m_twoChainClock;                       //!< Master clock rate held at or below the two chain limit, with automatic selection off. Under m_mutex
 
     DeviceUSRPParams() :
         m_dev(),
@@ -127,8 +134,14 @@ struct DEVICES_API DeviceUSRPParams
         m_txAntennas(),
         m_rxAntennas(),
         m_rxGainNames(),
-        m_clockSources()
+        m_clockSources(),
+        m_twoChainClock(false)
     {
+        for (int channel = 0; channel < 2; channel++)
+        {
+            m_rxStreamInUse[channel] = false;
+            m_txStreamInUse[channel] = false;
+        }
     }
 
     /**

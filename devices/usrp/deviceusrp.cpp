@@ -23,7 +23,12 @@
 #include <cmath>
 #include <regex>
 #include <algorithm>
+#include <numeric>
 #include <thread>
+#include <utility>
+#include <vector>
+
+#include <QMutexLocker>
 
 #include <uhd/types/device_addr.hpp>
 #include <uhd/utils/thread.hpp>
@@ -253,12 +258,7 @@ bool DeviceUSRP::setMasterClockRateForSampleRate(uhd::usrp::multi_usrp::sptr usr
         return false; // Let UHD report the error when the sample rate is set
     }
 
-    // Highest power of 2 multiple of the sample rate that doesn't exceed the max clock rate (See ad936x_manager::get_auto_tick_rate)
-    int multiplier = 1 << (int) std::log2(maxClockRate / sampleRate);
-    if ((multiplier == 2) && (sampleRate >= minClockRate)) {
-        multiplier = 1;
-    }
-    const double clockRate = sampleRate * multiplier;
+    const double clockRate = clockRateFor(sampleRate, minClockRate, maxClockRate);
 
     // Disable automatic selection while sample rates are set, even if the clock rate is already correct,
     // as otherwise it could be changed when the first channel is set
@@ -281,6 +281,166 @@ bool DeviceUSRP::setMasterClockRateForSampleRate(uhd::usrp::multi_usrp::sptr usr
     }
 
     return true;
+}
+
+// Highest power of 2 multiple of the sample rate that doesn't exceed the max clock rate (See ad936x_manager::get_auto_tick_rate)
+double DeviceUSRP::clockRateFor(double sampleRate, double minClockRate, double maxClockRate)
+{
+    int multiplier = 1 << (int) std::log2(maxClockRate / sampleRate);
+    if ((multiplier == 2) && (sampleRate >= minClockRate)) {
+        multiplier = 1;
+    }
+    return sampleRate * multiplier;
+}
+
+// Two chain limit of AD936x devices (B2xx).
+// With both Rx or both Tx chains in use, the AD936x sends the samples of the two channels in turn on its one data bus
+// to the FPGA, so the bus runs at twice the master clock rate: "In MIMO mode, we output a clock thats 1/2 the frequency
+// of the Catalina source-synchronous bus clock to be used as the radio_clk" (UHD fpga/usrp3/top/b200/b200_io.v).
+// UHD therefore limits the master clock rate to its highest value divided by the number of channels
+// (b200_impl::enforce_tick_rate_limits, ad936x_manager::get_auto_tick_rate): 30.72 MHz for two channels.
+// UHD applies this limit to a stream of two channels only. Two streams of one channel each, as two buddies use,
+// also put both chains in use (b200_impl::update_enables), but UHD checks each as one channel and so lets
+// the master clock rate go up to 61.44 MHz, and chooses it automatically up to that when rates are set or streams created.
+// Measured on a B210: with two Rx streams of 15.36 MS/s and a 61.44 MHz master clock, one stream had about 1400 samples
+// in 2 s that jumped by more than 10 times the rms sample to sample step, none with 15.36 or 30.72 MHz, nor with one
+// stream at 61.44 MHz. So the two chain limit is applied here to two streams as well:
+// automatic master clock rate selection is turned off while both chains are in use, and the rate is held at a
+// multiple of the rates of all streams in use that is within the limit.
+double DeviceUSRP::twoChainRateLimit(uhd::usrp::multi_usrp::sptr usrp)
+{
+    if (!usrp->get_device()->get_tree()->exists("/mboards/0/auto_tick_rate")) {
+        return 0.0;
+    }
+
+    return usrp->get_master_clock_rate_range().stop() / 2.0;
+}
+
+// Whether both Rx or both Tx chains are in use, counting the stream of the given channel as existing
+bool DeviceUSRP::bothChainsInUse(const DeviceUSRPParams *params, bool rx, int channel)
+{
+    if ((channel < 0) || (channel > 1)) {
+        return false;
+    }
+
+    const std::atomic<bool> *same = rx ? params->m_rxStreamInUse : params->m_txStreamInUse;
+    const std::atomic<bool> *other = rx ? params->m_txStreamInUse : params->m_rxStreamInUse;
+
+    return same[1 - channel] || (other[0] && other[1]);
+}
+
+// Set a master clock rate within the two chain limit that is a multiple of the sample rates of the streams in use
+// and of sampleRate for the given channel, and turn automatic selection off. m_mutex must be held
+bool DeviceUSRP::holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error)
+{
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+    const double limit = twoChainRateLimit(usrp);
+    std::vector<std::pair<QString, double>> rates;
+
+    for (int ch = 0; ch < 2; ch++)
+    {
+        if (params->m_rxStreamInUse[ch] && !(rx && (ch == channel))) {
+            rates.push_back({QString("Rx channel %1").arg(ch), getSampleRate(usrp, true, ch)});
+        }
+        if (params->m_txStreamInUse[ch] && !(!rx && (ch == channel))) {
+            rates.push_back({QString("Tx channel %1").arg(ch), getSampleRate(usrp, false, ch)});
+        }
+    }
+
+    rates.push_back({QString("%1 channel %2").arg(rx ? "Rx" : "Tx").arg(channel), sampleRate});
+    uint64_t lcm = 1;
+
+    for (const auto& rate : rates)
+    {
+        if (rate.second - limit >= 1.0)
+        {
+            error = QString("%1 at %2 MS/s: with both channels in use the sample rate can be %3 MS/s at most")
+                .arg(rate.first).arg(rate.second / 1e6).arg(limit / 1e6);
+            return false;
+        }
+
+        lcm = std::lcm(lcm, (uint64_t) std::llround(rate.second));
+    }
+
+    if ((double) lcm - limit >= 1.0)
+    {
+        error = QString("No master clock rate of %1 MHz or less suits the sample rates of both channels").arg(limit / 1e6);
+        return false;
+    }
+
+    const double clockRate = clockRateFor((double) lcm, usrp->get_master_clock_rate_range().start(), limit);
+    usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").set(false);
+    params->m_twoChainClock = true;
+
+    if (std::abs(usrp->get_master_clock_rate() - clockRate) >= 1.0)
+    {
+        qDebug("DeviceUSRP::holdTwoChainClock: both chains in use: master clock rate %f", clockRate);
+        usrp->set_master_clock_rate(clockRate);
+    }
+
+    return true;
+}
+
+bool DeviceUSRP::prepareStream(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error)
+{
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+    const double limit = twoChainRateLimit(usrp);
+
+    if ((limit == 0.0) || !bothChainsInUse(params, rx, channel)) {
+        return true;
+    }
+
+    try
+    {
+        // Master clock rate set by the user (device arguments): keep it, if it is within the limit
+        if (!params->m_twoChainClock && !usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").get())
+        {
+            if (usrp->get_master_clock_rate() - limit >= 1.0)
+            {
+                error = QString("Master clock rate %1 MHz: with both channels in use it can be %2 MHz at most")
+                    .arg(usrp->get_master_clock_rate() / 1e6).arg(limit / 1e6);
+                return false;
+            }
+
+            return true;
+        }
+
+        return holdTwoChainClock(params, rx, channel, sampleRate, error);
+    }
+    catch (const std::exception& e)
+    {
+        error = QString("Could not set the master clock rate for both channels: %1").arg(e.what());
+        return false;
+    }
+}
+
+void DeviceUSRP::streamCreated(DeviceUSRPParams *params, bool rx, int channel)
+{
+    if ((channel >= 0) && (channel < 2)) {
+        (rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[channel] = true;
+    }
+}
+
+void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
+{
+    if ((channel >= 0) && (channel < 2)) {
+        (rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[channel] = false;
+    }
+
+    // Back to one chain: UHD may choose the master clock rate again
+    const bool bothRx = params->m_rxStreamInUse[0] && params->m_rxStreamInUse[1];
+    const bool bothTx = params->m_txStreamInUse[0] && params->m_txStreamInUse[1];
+
+    if (params->m_twoChainClock && !bothRx && !bothTx)
+    {
+        params->m_twoChainClock = false;
+
+        try {
+            enableAutoMasterClockRate(params->getDevice());
+        } catch (const std::exception& e) {
+            qWarning() << "DeviceUSRP::streamDestroyed: could not enable automatic master clock rate:" << e.what();
+        }
+    }
 }
 
 void DeviceUSRP::enableAutoMasterClockRate(const uhd::usrp::multi_usrp::sptr& usrp)
@@ -313,8 +473,10 @@ void DeviceUSRP::restoreManualRxGains(uhd::usrp::multi_usrp::sptr usrp)
     }
 }
 
-void DeviceUSRP::setSampleRate(uhd::usrp::multi_usrp::sptr usrp, bool rx, int channel, double sampleRate)
+void DeviceUSRP::setSampleRate(DeviceUSRPParams *params, bool rx, int channel, double sampleRate)
 {
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+
     auto set = [&]() {
         if (rx) {
             usrp->set_rx_rate(sampleRate, channel);
@@ -322,6 +484,23 @@ void DeviceUSRP::setSampleRate(uhd::usrp::multi_usrp::sptr usrp, bool rx, int ch
             usrp->set_tx_rate(sampleRate, channel);
         }
     };
+
+    // Both chains in use, master clock rate held by holdTwoChainClock (See twoChainRateLimit): keep it within the limit
+    {
+        QMutexLocker deviceLocker(&params->m_mutex);
+
+        if (params->m_twoChainClock && bothChainsInUse(params, rx, channel))
+        {
+            QString error;
+
+            if (!holdTwoChainClock(params, rx, channel, sampleRate, error)) {
+                throw uhd::value_error(error.toStdString());
+            }
+
+            set();
+            return;
+        }
+    }
 
     // Let UHD try first, as it may find a master clock rate that suits both this and other channels' rates
     set();

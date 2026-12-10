@@ -668,6 +668,16 @@ void USRPMIMO::getSRRange(float& minF, float& maxF) const
         minF = txMin;
         maxF = txMax;
     }
+
+    // Both chains in use: the rates UHD reports are for one channel (See DeviceUSRP::twoChainRateLimit)
+    if ((std::max(m_nbRx, m_nbTx) > 1) && m_deviceParams->getDevice())
+    {
+        const double limit = DeviceUSRP::twoChainRateLimit(m_deviceParams->getDevice());
+
+        if (limit > 0.0) {
+            maxF = std::min(maxF, (float) limit);
+        }
+    }
 }
 
 void USRPMIMO::getRxLPRange(float& minF, float& maxF) const

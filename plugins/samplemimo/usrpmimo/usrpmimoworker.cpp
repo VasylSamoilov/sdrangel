@@ -204,7 +204,25 @@ void USRPMIMOWorker::applyDeviceSettings(
     // otherwise UHD may not be able to change it automatically (See DeviceUSRP::setMasterClockRateForSampleRate)
     bool reenableAutoMasterClockRate = false;
 
-    if ((settingsKeys.contains("devSampleRate") || force) && ((applyRx && (nbRx > 0)) || (applyTx && (nbTx > 0))))
+    // With both chains in use the sample rate is limited to half the highest master clock rate (See DeviceUSRP::twoChainRateLimit).
+    // Refuse a higher rate, as UHD does for a stream of two channels, and keep the previous one (reported back below):
+    // set before the stream exists, UHD would count one channel and coerce it to a rate it chooses
+    bool rateAllowed = true;
+
+    if ((settingsKeys.contains("devSampleRate") || force) && (std::max(nbRx, nbTx) > 1))
+    {
+        const double limit = DeviceUSRP::twoChainRateLimit(device);
+
+        if ((limit > 0.0) && (settings.m_devSampleRate - limit >= 1.0))
+        {
+            qWarning("USRPMIMOWorker::applyDeviceSettings: sample rate %d S/s refused: with both channels in use it can be %.0f S/s at most",
+                settings.m_devSampleRate, limit);
+            rateAllowed = false;
+            checkRates = true;
+        }
+    }
+
+    if ((settingsKeys.contains("devSampleRate") || force) && rateAllowed && ((applyRx && (nbRx > 0)) || (applyTx && (nbTx > 0))))
     {
         apply("master clock rate", [&]() {
             reenableAutoMasterClockRate = DeviceUSRP::setMasterClockRateForSampleRate(device, settings.m_devSampleRate, std::max(nbRx, nbTx));
@@ -215,7 +233,7 @@ void USRPMIMOWorker::applyDeviceSettings(
 
     if (applyRx && (nbRx > 0))
     {
-        if (settingsKeys.contains("devSampleRate") || force)
+        if ((settingsKeys.contains("devSampleRate") || force) && rateAllowed)
         {
             apply("Rx sample rate", [&]() {
                 for (int channel = 0; channel < nbRx; channel++) {
@@ -294,7 +312,7 @@ void USRPMIMOWorker::applyDeviceSettings(
 
     if (applyTx && (nbTx > 0))
     {
-        if (settingsKeys.contains("devSampleRate") || force)
+        if ((settingsKeys.contains("devSampleRate") || force) && rateAllowed)
         {
             apply("Tx sample rate", [&]() {
                 for (int channel = 0; channel < nbTx; channel++) {

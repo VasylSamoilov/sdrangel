@@ -556,7 +556,7 @@ void USRPInputThread::applyDeviceSettings(
         if (settingsKeys.contains("devSampleRate") || force)
         {
             apply("sample rate", [&]() {
-                DeviceUSRP::setSampleRate(device, true, channel, settings.m_devSampleRate);
+                DeviceUSRP::setSampleRate(deviceParams, true, channel, settings.m_devSampleRate);
                 qDebug("USRPInputThread::applyDeviceSettings: sample rate set to %d", settings.m_devSampleRate);
             });
             checkRates = true;
