@@ -52,6 +52,8 @@ SWGLimeSdrInputReport::SWGLimeSdrInputReport() {
     m_gpio_dir_isSet = false;
     gpio_pins = 0;
     m_gpio_pins_isSet = false;
+    replay_buffer_bytes = 0L;
+    m_replay_buffer_bytes_isSet = false;
 }
 
 SWGLimeSdrInputReport::~SWGLimeSdrInputReport() {
@@ -84,10 +86,13 @@ SWGLimeSdrInputReport::init() {
     m_gpio_dir_isSet = false;
     gpio_pins = 0;
     m_gpio_pins_isSet = false;
+    replay_buffer_bytes = 0L;
+    m_replay_buffer_bytes_isSet = false;
 }
 
 void
 SWGLimeSdrInputReport::cleanup() {
+
 
 
 
@@ -136,6 +141,8 @@ SWGLimeSdrInputReport::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&gpio_dir, pJson["gpioDir"], "qint32", "");
     
     ::SWGSDRangel::setValue(&gpio_pins, pJson["gpioPins"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&replay_buffer_bytes, pJson["replayBufferBytes"], "qint64", "");
     
 }
 
@@ -188,6 +195,9 @@ SWGLimeSdrInputReport::asJsonObject() {
     }
     if(m_gpio_pins_isSet){
         obj->insert("gpioPins", QJsonValue(gpio_pins));
+    }
+    if(m_replay_buffer_bytes_isSet){
+        obj->insert("replayBufferBytes", QJsonValue(replay_buffer_bytes));
     }
 
     return obj;
@@ -313,6 +323,16 @@ SWGLimeSdrInputReport::setGpioPins(qint32 gpio_pins) {
     this->m_gpio_pins_isSet = true;
 }
 
+qint64
+SWGLimeSdrInputReport::getReplayBufferBytes() {
+    return replay_buffer_bytes;
+}
+void
+SWGLimeSdrInputReport::setReplayBufferBytes(qint64 replay_buffer_bytes) {
+    this->replay_buffer_bytes = replay_buffer_bytes;
+    this->m_replay_buffer_bytes_isSet = true;
+}
+
 
 bool
 SWGLimeSdrInputReport::isSet(){
@@ -352,6 +372,9 @@ SWGLimeSdrInputReport::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_gpio_pins_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_replay_buffer_bytes_isSet){
             isObjectUpdated = true; break;
         }
     }while(false);

@@ -3318,6 +3318,11 @@ margin-bottom: 20px;
       "items" : {
         "$ref" : "#/definitions/SampleRate"
       }
+    },
+    "replayBufferBytes" : {
+      "type" : "integer",
+      "format" : "int64",
+      "description" : "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."
     }
   },
   "description" : "AirspyHF"
@@ -16024,6 +16029,11 @@ margin-bottom: 20px;
       "type" : "integer",
       "format" : "int8",
       "description" : "GPIO pin-state bit mask, with one bit per pin."
+    },
+    "replayBufferBytes" : {
+      "type" : "integer",
+      "format" : "int64",
+      "description" : "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."
     }
   },
   "description" : "LimeSDR"
@@ -24454,6 +24464,11 @@ margin-bottom: 20px;
       "type" : "number",
       "format" : "float",
       "description" : "Altitude above mean sea level."
+    },
+    "replayBufferBytes" : {
+      "type" : "integer",
+      "format" : "int64",
+      "description" : "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."
     }
   },
   "description" : "RemoteTCPInput"
@@ -24814,6 +24829,11 @@ margin-bottom: 20px;
     "tunerType" : {
       "type" : "string",
       "description" : "Reported tuner type."
+    },
+    "replayBufferBytes" : {
+      "type" : "integer",
+      "format" : "int64",
+      "description" : "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."
     }
   },
   "description" : "RTLSDR"
@@ -25150,6 +25170,11 @@ margin-bottom: 20px;
       "items" : {
         "$ref" : "#/definitions/Frequency"
       }
+    },
+    "replayBufferBytes" : {
+      "type" : "integer",
+      "format" : "int64",
+      "description" : "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."
     }
   },
   "description" : "SDRplayV3"
@@ -28950,6 +28975,11 @@ margin-bottom: 20px;
     "timeoutCount" : {
       "type" : "integer",
       "description" : "Number of timeout events or items."
+    },
+    "replayBufferBytes" : {
+      "type" : "integer",
+      "format" : "int64",
+      "description" : "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."
     }
   },
   "description" : "USRP"

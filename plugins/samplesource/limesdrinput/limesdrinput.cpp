@@ -1674,6 +1674,7 @@ void LimeSDRInput::webapiFormatDeviceReport(SWGSDRangel::SWGDeviceReport& respon
     response.getLimeSdrInputReport()->setTemperature(temp);
     response.getLimeSdrInputReport()->setGpioDir(gpioDir);
     response.getLimeSdrInputReport()->setGpioPins(gpioPins);
+    response.getLimeSdrInputReport()->setReplayBufferBytes(m_replayBuffer.getMemoryBytes());
 }
 
 void LimeSDRInput::webapiReverseSendSettings(const QList<QString>& deviceSettingsKeys, const LimeSDRInputSettings& settings, bool force)

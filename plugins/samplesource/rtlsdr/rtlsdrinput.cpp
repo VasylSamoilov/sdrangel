@@ -945,6 +945,7 @@ int RTLSDRInput::webapiReportGet(
 
 void RTLSDRInput::webapiFormatDeviceReport(SWGSDRangel::SWGDeviceReport& response) const
 {
+    response.getRtlSdrReport()->setReplayBufferBytes(m_replayBuffer.getMemoryBytes());
     response.getRtlSdrReport()->setGains(new QList<SWGSDRangel::SWGGain*>);
 
     for (auto it = getGains().begin(); it != getGains().end(); ++it)

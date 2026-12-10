@@ -143,3 +143,7 @@ SDRPlayV3Report:
       description: "List of intermediate frequencies."
       items:
         $ref: "/doc/swagger/include/Structs.yaml#/Frequency"
+    replayBufferBytes:
+      type: integer
+      format: int64
+      description: "Memory held by the replay buffer in bytes (0 when replay is off or its memory could not be allocated)."

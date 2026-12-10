@@ -584,6 +584,7 @@ void RemoteTCPInput::webapiFormatDeviceReport(SWGSDRangel::SWGDeviceReport& resp
     response.getRemoteTcpInputReport()->setLatitude(m_latitude);
     response.getRemoteTcpInputReport()->setLongitude(m_longitude);
     response.getRemoteTcpInputReport()->setAltitude(m_altitude);
+    response.getRemoteTcpInputReport()->setReplayBufferBytes(m_replayBuffer.getMemoryBytes());
 }
 
 void RemoteTCPInput::webapiReverseSendSettings(const QList<QString>& deviceSettingsKeys, const RemoteTCPInputSettings& settings, bool force)

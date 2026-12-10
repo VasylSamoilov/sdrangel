@@ -1097,6 +1097,7 @@ int SDRPlayV3Input::webapiReportGet(
 
 void SDRPlayV3Input::webapiFormatDeviceReport(SWGSDRangel::SWGDeviceReport& response)
 {
+    response.getSdrPlayV3Report()->setReplayBufferBytes(m_replayBuffer.getMemoryBytes());
     response.getSdrPlayV3Report()->setIntermediateFrequencies(new QList<SWGSDRangel::SWGFrequency*>);
 
     for (unsigned int i = 0; i < SDRPlayV3IF::getNbIFs(); i++)

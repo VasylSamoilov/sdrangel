@@ -1548,6 +1548,7 @@ void USRPInput::webapiFormatDeviceReport(SWGSDRangel::SWGDeviceReport& response)
     response.getUsrpInputReport()->setStreamActive(active ? 1 : 0);
     response.getUsrpInputReport()->setOverrunCount(overflows);
     response.getUsrpInputReport()->setTimeoutCount(timeouts);
+    response.getUsrpInputReport()->setReplayBufferBytes(m_replayBuffer.getMemoryBytes());
 }
 
 void USRPInput::webapiReverseSendSettings(const QList<QString>& deviceSettingsKeys, const USRPInputSettings& settings, bool force)

@@ -80,12 +80,30 @@ void BasicDeviceSettingsDialog::setReplayLength(float replayLength)
 void BasicDeviceSettingsDialog::on_replayLength_valueChanged(double value)
 {
     m_replayLength = (float)value;
-    float size = m_replayLength * m_replayBytesPerSecond;
+    ui->replayLengthSize->setText(QString("(%1)").arg(replaySizeText(m_replayLength, m_replayBytesPerSecond)));
+}
+
+QString BasicDeviceSettingsDialog::replaySizeText(float replayLength, qint64 bytesPerSecond)
+{
+    double size = (double) replayLength * bytesPerSecond;
+
     if (size < 1e6) {
-        ui->replayLengthSize->setText("(<1MB)");
+        return "<1MB";
     } else {
-        ui->replayLengthSize->setText(QString("(%1MB)").arg(std::ceil(size/1e6)));
+        return QString("%1MB").arg(std::ceil(size/1e6));
     }
+}
+
+QString BasicDeviceSettingsDialog::replayToolTip(const QString& use, float replayLength, qint64 bytesPerSecond)
+{
+    if (replayLength <= 0.0f) {
+        return QString("%1\nReplay buffer off (set its length in the device settings)").arg(use);
+    }
+
+    return QString("%1\nReplay buffer %2 s, %3 of memory at the current sample rate")
+        .arg(use)
+        .arg(replayLength)
+        .arg(replaySizeText(replayLength, bytesPerSecond));
 }
 
 void BasicDeviceSettingsDialog::setReplayStep(float replayStep)

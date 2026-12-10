@@ -626,6 +626,10 @@ void RTLSDRGui::displayReplayLength()
     ui->replayOffset->setEnabled(replayEnabled);
     ui->replayOffsetText->setEnabled(replayEnabled);
     ui->replaySave->setEnabled(replayEnabled);
+    const QString toolTip = BasicDeviceSettingsDialog::replayToolTip("Replay time delay in seconds",
+        m_settings.m_replayLength, (qint64) m_settings.m_devSampleRate * 2);
+    ui->replayLabel->setToolTip(toolTip);
+    ui->replayOffset->setToolTip(toolTip);
 }
 
 void RTLSDRGui::displayReplayOffset()

@@ -93,6 +93,13 @@ public:
         return m_size;
     }
 
+    // Memory held by the buffer now, in bytes
+    qint64 getMemoryBytes() const
+    {
+        QMutexLocker locker(&m_mutex);
+        return (qint64) (m_size * sizeof(T));
+    }
+
     void setLoop(bool loop) {
         m_loop = loop;
     }
@@ -455,7 +462,7 @@ private:
     std::size_t m_count;        // Count of number of valid samples in the buffer, ending at m_recEnd
     quint64 m_total;            // Samples recorded since construction: absolute index of the next one
     bool m_loop;
-    QMutex m_mutex;             // Data and indexes, shared with the thread writing samples
+    mutable QMutex m_mutex;     // Data and indexes, shared with the thread writing samples
     std::mutex m_ownerMutex;    // setSize() and clear()
     std::atomic<std::size_t> m_targetSize; // Size of the last setSize() call
     std::thread m_worker;
