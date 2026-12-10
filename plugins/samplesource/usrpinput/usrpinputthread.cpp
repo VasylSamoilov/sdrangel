@@ -18,8 +18,10 @@
 
 #include <errno.h>
 #include <algorithm>
+#include <chrono>
 #include <functional>
 #include <mutex>
+#include <thread>
 
 #include <QDebug>
 
@@ -37,9 +39,9 @@ USRPInputThread::USRPInputThread(DeviceUSRPParams *deviceParams, int channel, Sa
     m_started(false),
     m_runStarted(false),
     m_packets(0),
-    m_receiving(false),
     m_overflows(0),
     m_timeouts(0),
+    m_receiving(false),
     m_buf(nullptr),
     m_buf8(nullptr),
     m_bufSamples(0),
@@ -187,41 +189,66 @@ void USRPInputThread::stopWork()
 // may need to be serialised (See DeviceUSRPRecvLock)
 size_t USRPInputThread::recv(uhd::rx_metadata_t& md, double timeout)
 {
-    if (!m_deviceParams) {
-        return m_stream->recv(m_buf8 ? (void *) m_buf8 : (void *) m_buf, m_bufSamples, md, timeout);
+    char *buf = m_buf8 ? reinterpret_cast<char *>(m_buf8) : reinterpret_cast<char *>(m_buf);
+
+    if (!m_deviceParams || !m_deviceParams->m_recvLock.isEnabled()) {
+        return m_stream->recv(buf, m_bufSamples, md, timeout);
     }
 
-    // Only wait for a short time while holding the lock, so if our stream isn't receiving data
-    // (E.g. it's being restarted after a timeout), streams of buddies aren't blocked for long, which would cause them to overflow.
-    // The buffer is at most a few packets, so should be filled well within this time, at the sample rates where locking is used
-    const double maxLockedTimeout = 0.05;
-    double remaining = timeout;
+    // Streams of buddies share one transport, so recv() calls are serialised. Holding the lock while waiting for our
+    // samples kept a buddy's samples, which may already be there, from being read: with a slower buddy, whose buffer
+    // takes longer to fill, our stream overflowed (measured on a B210: 30.72 MS/s with a 0.96 MS/s buddy overflowed
+    // about 3 times a second, with a 30.72 MS/s buddy not). So only take what has arrived while holding the lock,
+    // and wait without it, until the buffer is full: decimators need whole buffers
+    const size_t bytesPerSample = m_buf8 ? 2 * sizeof(qint8) : 2 * sizeof(qint16);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(timeout);
+    size_t received = 0;
+    uhd::rx_metadata_t packetMd;
 
     while (true)
     {
-        const double lockedTimeout = std::min(remaining, maxLockedTimeout);
-        size_t samplesReceived;
+        size_t samples;
 
         {
             std::lock_guard<DeviceUSRPRecvLock> recvLock(m_deviceParams->m_recvLock);
-            samplesReceived = m_stream->recv(m_buf8 ? (void *) m_buf8 : (void *) m_buf, m_bufSamples, md, lockedTimeout);
+            samples = m_stream->recv(buf + received * bytesPerSample, m_bufSamples - received, packetMd, 0.0);
         }
 
-        if (md.error_code != uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) {
-            return samplesReceived;
+        if ((received == 0) && (samples > 0)) {
+            md = packetMd; // Metadata (time) of the first samples
         }
 
-        if (samplesReceived > 0)
+        received += samples;
+
+        if ((packetMd.error_code != uhd::rx_metadata_t::ERROR_CODE_NONE) && (packetMd.error_code != uhd::rx_metadata_t::ERROR_CODE_TIMEOUT))
+        {
+            // Overflow or other error: return what we have with it
+            const uhd::time_spec_t timeSpec = md.time_spec;
+            md = packetMd;
+            if (received > samples) {
+                md.time_spec = timeSpec;
+            }
+            return received;
+        }
+
+        if ((received >= m_bufSamples) || packetMd.end_of_burst)
+        {
+            md.error_code = uhd::rx_metadata_t::ERROR_CODE_NONE;
+            md.end_of_burst = packetMd.end_of_burst; // Stream stopped (See stopWork)
+            return received;
+        }
+
+        if (std::chrono::steady_clock::now() >= deadline)
         {
             // Partially filled buffer: return what we have, rather than reporting a timeout, which would restart the stream
-            md.error_code = uhd::rx_metadata_t::ERROR_CODE_NONE;
-            return samplesReceived;
+            md.error_code = received > 0 ? uhd::rx_metadata_t::ERROR_CODE_NONE : uhd::rx_metadata_t::ERROR_CODE_TIMEOUT;
+            return received;
         }
 
-        remaining -= lockedTimeout;
-
-        if (remaining <= 0.0) {
-            return samplesReceived; // Timed out
+        // Nothing more there yet. UHD queues 256 packets (at least 34 ms at the highest rate), so a pause well
+        // below a packet's duration at low rates (about 4 ms at 1 MS/s) costs no samples and little CPU
+        if (samples == 0) {
+            std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
     }
 }

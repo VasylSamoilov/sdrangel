@@ -55,6 +55,7 @@ public:
     }
 
     void setEnabled(bool enabled) { m_enabled = enabled; }
+    bool isEnabled() const { return m_enabled; }
 
     void lock()
     {
