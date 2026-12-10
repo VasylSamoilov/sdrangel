@@ -39,6 +39,7 @@ USRPOutputGUI::USRPOutputGUI(DeviceUISet *deviceUISet, QWidget* parent) :
     m_sampleRate(0),
     m_lastEngineState(DeviceAPI::StNotStarted),
     m_doApplySettings(true),
+    m_timerActiveBeforeBlock(false),
     m_forceSettings(true),
     m_statusCounter(0),
     m_deviceStatusCounter(10) // Get device info on first status update
@@ -507,8 +508,25 @@ void USRPOutputGUI::updateStatus()
     }
 }
 
+// Widgets set to display settings (E.g. from REST or the device) call their change handlers, which add keys and start
+// the update timer. Undo that when unblocking, so displayed settings aren't sent back: they would be applied twice,
+// and the copy sent later would overwrite a newer change. Edits not yet sent are kept
 void USRPOutputGUI::blockApplySettings(bool block)
 {
+    if (block && m_doApplySettings)
+    {
+        m_keysBeforeBlock = m_settingsKeys;
+        m_timerActiveBeforeBlock = m_updateTimer.isActive();
+    }
+    else if (!block && !m_doApplySettings)
+    {
+        m_settingsKeys = m_keysBeforeBlock;
+
+        if (!m_timerActiveBeforeBlock) {
+            m_updateTimer.stop();
+        }
+    }
+
     m_doApplySettings = !block;
 }
 
