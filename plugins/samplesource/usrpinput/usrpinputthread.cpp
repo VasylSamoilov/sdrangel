@@ -522,6 +522,7 @@ void USRPInputThread::applyDeviceSettings(
         {
             try {
                 device->set_rx_agc(false, channel);
+                DeviceUSRP::restoreManualRxGains(device);
             } catch (uhd::not_implemented_error &e) {
                 // Ignore
             }

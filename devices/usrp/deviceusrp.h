@@ -59,6 +59,13 @@ public:
     static void enableAutoMasterClockRate(const uhd::usrp::multi_usrp::sptr& usrp);
 
     /**
+     * Call after disabling AGC on an Rx channel. On AD936x devices (B2xx, E3xx), UHD reloads the manual gain
+     * configuration when the last channel leaves AGC, which sets the gain of every channel to the same value,
+     * while it keeps reporting the gains set before. This sets the reported gain again on every channel not in AGC.
+     */
+    static void restoreManualRxGains(uhd::usrp::multi_usrp::sptr usrp);
+
+    /**
      * Set sample rate of a single channel. If it can't be achieved with a master clock rate UHD chooses automatically
      * to also suit other channels' rates (E.g. a buddy's), the master clock rate is set for the requested rate,
      * and other channels' rates are coerced, so need to be read back.

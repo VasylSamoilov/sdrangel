@@ -288,6 +288,31 @@ void DeviceUSRP::enableAutoMasterClockRate(const uhd::usrp::multi_usrp::sptr& us
     usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").set(true);
 }
 
+void DeviceUSRP::restoreManualRxGains(uhd::usrp::multi_usrp::sptr usrp)
+{
+    try
+    {
+        uhd::property_tree::sptr tree = usrp->get_device()->get_tree();
+        const uhd::usrp::subdev_spec_t spec = usrp->get_rx_subdev_spec(0);
+        const size_t nbChannels = std::min(usrp->get_rx_num_channels(), spec.size());
+
+        for (size_t channel = 0; channel < nbChannels; channel++)
+        {
+            const std::string agcPath = "/mboards/0/dboards/" + spec[channel].db_name
+                + "/rx_frontends/" + spec[channel].sd_name + "/gain/agc/enable";
+
+            // Devices without AGC aren't affected; channels in AGC have no manual gain to restore
+            if (tree->exists(agcPath) && !tree->access<bool>(agcPath).get()) {
+                usrp->set_rx_gain(usrp->get_rx_gain(channel), channel);
+            }
+        }
+    }
+    catch (const std::exception& e)
+    {
+        qWarning() << "DeviceUSRP::restoreManualRxGains: exception:" << e.what();
+    }
+}
+
 void DeviceUSRP::setSampleRate(uhd::usrp::multi_usrp::sptr usrp, bool rx, int channel, double sampleRate)
 {
     auto set = [&]() {
