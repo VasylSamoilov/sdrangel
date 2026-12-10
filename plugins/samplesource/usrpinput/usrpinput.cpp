@@ -942,13 +942,12 @@ bool USRPInput::handleMessage(const Message& message)
         QMutexLocker settingsLocker(&m_settingsMutex);
         uhd::usrp::multi_usrp::sptr device = m_deviceShared.m_deviceParams ? m_deviceShared.m_deviceParams->getDevice() : nullptr;
 
-        // Rx buddy changed settings. Only copy them if the buddy's channel shares our LO (E.g. B210),
-        // not if it has an independent front-end (E.g. X310 with two daughterboards)
-        if (report.getRxElseTx() && DeviceUSRP::channelsShareLO(device, true, report.getChannel(), m_deviceShared.m_channel))
-        {
-            m_settings.m_devSampleRate   = report.getDevSampleRate();
-            m_settings.m_centerFrequency = report.getCenterFrequency();
-            m_settings.m_loOffset        = report.getLOOffset();
+        // Rx buddy changed settings. If the buddy's channel shares our LO (E.g. B210), not if it has an independent
+        // front-end (E.g. X310 with two daughterboards), the LO moved: our centre frequency is the new LO frequency
+        // less our own LO offset. The sample rate and LO offset are our own: each channel has its own DDC,
+        // which sets them (a master clock rate change that coerces our rate is read back below)
+        if (report.getRxElseTx() && DeviceUSRP::channelsShareLO(device, true, report.getChannel(), m_deviceShared.m_channel)) {
+            m_settings.m_centerFrequency = (qint64) report.getCenterFrequency() + report.getLOOffset() - m_settings.m_loOffset;
         }
         // Master clock rate is common between all buddies
         int masterClockRate = report.getMasterClockRate();
