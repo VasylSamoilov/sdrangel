@@ -118,6 +118,9 @@ struct DEVICES_API DeviceUSRPParams
     std::atomic<bool> m_rxStreamInUse[2];
     std::atomic<bool> m_txStreamInUse[2];
     bool m_twoChainClock;                       //!< Master clock rate held at or below the two chain limit, with automatic selection off. Under m_mutex
+    // A stream stopped on an error (E.g. the device was unplugged): don't poll the device (sensors) until a stream starts again,
+    // as UHD can abort the process on calls to a device that is gone
+    std::atomic<bool> m_streamFailed;
 
     DeviceUSRPParams() :
         m_dev(),
@@ -135,7 +138,8 @@ struct DEVICES_API DeviceUSRPParams
         m_rxAntennas(),
         m_rxGainNames(),
         m_clockSources(),
-        m_twoChainClock(false)
+        m_twoChainClock(false),
+        m_streamFailed(false)
     {
         for (int channel = 0; channel < 2; channel++)
         {

@@ -25,6 +25,7 @@
 
 #include <uhd/types/stream_cmd.hpp>
 
+#include "dsp/dspcommands.h"
 #include "usrp/deviceusrpparam.h"
 #include "usrpinputthread.h"
 #include "usrpinput.h"
@@ -36,6 +37,7 @@ USRPInputThread::USRPInputThread(DeviceUSRPParams *deviceParams, int channel, Sa
     m_started(false),
     m_runStarted(false),
     m_packets(0),
+    m_receiving(false),
     m_overflows(0),
     m_timeouts(0),
     m_buf(nullptr),
@@ -118,6 +120,7 @@ void USRPInputThread::startWork()
         m_packets = 0;
         m_overflows = 0;
         m_timeouts = 0;
+        m_receiving = false;
 
         qDebug("USRPInputThread::startWork: stream started");
     }
@@ -258,6 +261,7 @@ void USRPInputThread::run()
             {
                 qDebug("USRPInputThread::run - timeout - ending thread");
                 m_timeouts++;
+                m_receiving = false;
                 // Restart streaming
                 issueStreamCmd(false);
                 issueStreamCmd(true);
@@ -279,6 +283,8 @@ void USRPInputThread::run()
 
             if (samples_received > 0)
             {
+                m_receiving = true;
+
                 // 8 bit samples widened to 16, full scale as 16 bit samples' (outside the device's receive lock)
                 if (m_buf8)
                 {
@@ -293,9 +299,22 @@ void USRPInputThread::run()
     }
     catch (std::exception& e)
     {
-        qDebug() << "USRPInputThread::run: exception: " << e.what();
+        // The stream can't continue (E.g. the device was unplugged). Show it: without this the device
+        // stayed "running" and its stream "active", while no samples came any more
+        qWarning() << "USRPInputThread::run: receive stopped:" << e.what();
+
+        if (m_deviceParams) {
+            m_deviceParams->m_streamFailed = true;
+        }
+
+        QMutexLocker mutexLocker(&m_configMutex);
+
+        if (!m_detached && m_reportQueue) {
+            m_reportQueue->push(new DSPAcquisitionError(QString("Receive stopped: %1").arg(e.what())));
+        }
     }
 
+    m_receiving = false;
     m_running = false;
 }
 
@@ -360,7 +379,7 @@ void USRPInputThread::callbackIQ(const qint16* inBuf, qint32 len)
 void USRPInputThread::getStreamStatus(bool& active, quint32& overflows, quint32& timeouts)
 {
     //qDebug() << "USRPInputThread::getStreamStatus " << m_packets << " " << m_overflows << " " << m_timeouts;
-    active = m_packets > 0;
+    active = m_running && m_receiving;
     overflows = m_overflows;
     timeouts = m_timeouts;
 }

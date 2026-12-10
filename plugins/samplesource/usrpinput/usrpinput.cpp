@@ -598,6 +598,7 @@ bool USRPInput::start()
         thread->setStream(m_streamId, m_bufSamples, settings.m_wireFormat == 1);
     }
     thread->setLog2Decimation(settings.m_log2SoftDecim);
+    m_deviceShared.m_deviceParams->m_streamFailed = false; // A stream works again
 
     {
         // Start streaming and make the thread visible to buddies atomically, so a buddy that is acquiring
@@ -986,13 +987,20 @@ bool USRPInput::handleMessage(const Message& message)
 
         return true;
     }
+    else if (DSPAcquisitionError::match(message))
+    {
+        // From our thread, whose stream stopped on an error: put the device in error, showing why
+        const auto& error = static_cast<const DSPAcquisitionError&>(message);
+        m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPAcquisitionError(error.getErrorMessage()));
+        return true;
+    }
     else if (MsgGetDeviceInfo::match(message))
     {
         // Reading a sensor is quick, so do it here, but don't block the GUI thread
         // if the device is being configured in a device engine thread
         DeviceUSRPParams *deviceParams = m_deviceShared.m_deviceParams;
 
-        if (deviceParams && deviceParams->getDevice() && deviceParams->m_mutex.tryLock())
+        if (deviceParams && deviceParams->getDevice() && !deviceParams->m_streamFailed && deviceParams->m_mutex.tryLock())
         {
             double temperature = 0.0;
             bool temperatureValid = DeviceUSRP::getTemperature(deviceParams->getDevice(), true, m_deviceShared.m_channel, temperature);

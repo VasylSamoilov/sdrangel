@@ -90,6 +90,7 @@ private:
     std::atomic<quint64> m_packets;
     std::atomic<quint32> m_overflows;
     std::atomic<quint32> m_timeouts;
+    std::atomic<bool> m_receiving;  //!< Last recv() returned samples, and run() still runs: the stream is active
 
     uhd::rx_streamer::sptr m_stream;
     qint16 *m_buf;
