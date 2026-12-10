@@ -1416,6 +1416,18 @@ void USRPInput::webapiUpdateDeviceSettings(
     if (deviceSettingsKeys.contains("gpioPins")) {
         settings.m_gpioPins = response.getUsrpInputSettings()->getGpioPins();
     }
+    if (deviceSettingsKeys.contains("replayOffset")) {
+        settings.m_replayOffset = response.getUsrpInputSettings()->getReplayOffset();
+    }
+    if (deviceSettingsKeys.contains("replayLength")) {
+        settings.m_replayLength = response.getUsrpInputSettings()->getReplayLength();
+    }
+    if (deviceSettingsKeys.contains("replayStep")) {
+        settings.m_replayStep = response.getUsrpInputSettings()->getReplayStep();
+    }
+    if (deviceSettingsKeys.contains("replayLoop")) {
+        settings.m_replayLoop = response.getUsrpInputSettings()->getReplayLoop() != 0;
+    }
     if (deviceSettingsKeys.contains("useReverseAPI")) {
         settings.m_useReverseAPI = response.getUsrpInputSettings()->getUseReverseApi() != 0;
     }
@@ -1462,6 +1474,10 @@ void USRPInput::webapiFormatDeviceSettings(SWGSDRangel::SWGDeviceSettings& respo
     response.getUsrpInputSettings()->setTransverterMode(settings.m_transverterMode ? 1 : 0);
     response.getUsrpInputSettings()->setGpioDir(settings.m_gpioDir);
     response.getUsrpInputSettings()->setGpioPins(settings.m_gpioPins);
+    response.getUsrpInputSettings()->setReplayOffset(settings.m_replayOffset);
+    response.getUsrpInputSettings()->setReplayLength(settings.m_replayLength);
+    response.getUsrpInputSettings()->setReplayStep(settings.m_replayStep);
+    response.getUsrpInputSettings()->setReplayLoop(settings.m_replayLoop ? 1 : 0);
     response.getUsrpInputSettings()->setUseReverseApi(settings.m_useReverseAPI ? 1 : 0);
 
     if (response.getUsrpInputSettings()->getReverseApiAddress()) {
@@ -1595,6 +1611,18 @@ void USRPInput::webapiReverseSendSettings(const QList<QString>& deviceSettingsKe
     }
     if (deviceSettingsKeys.contains("gpioPins") || force) {
         swgUsrpInputSettings->setGpioPins(settings.m_gpioPins);
+    }
+    if (deviceSettingsKeys.contains("replayOffset") || force) {
+        swgUsrpInputSettings->setReplayOffset(settings.m_replayOffset);
+    }
+    if (deviceSettingsKeys.contains("replayLength") || force) {
+        swgUsrpInputSettings->setReplayLength(settings.m_replayLength);
+    }
+    if (deviceSettingsKeys.contains("replayStep") || force) {
+        swgUsrpInputSettings->setReplayStep(settings.m_replayStep);
+    }
+    if (deviceSettingsKeys.contains("replayLoop") || force) {
+        swgUsrpInputSettings->setReplayLoop(settings.m_replayLoop ? 1 : 0);
     }
 
     QString deviceSettingsURL = QString("http://%1:%2/sdrangel/deviceset/%3/device/settings")

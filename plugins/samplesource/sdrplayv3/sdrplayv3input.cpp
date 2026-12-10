@@ -1010,6 +1010,18 @@ void SDRPlayV3Input::webapiUpdateDeviceSettings(
     if (deviceSettingsKeys.contains("biasTee")) {
         settings.m_biasTee = response.getSdrPlayV3Settings()->getBiasTee() != 0;
     }
+    if (deviceSettingsKeys.contains("replayOffset")) {
+        settings.m_replayOffset = response.getSdrPlayV3Settings()->getReplayOffset();
+    }
+    if (deviceSettingsKeys.contains("replayLength")) {
+        settings.m_replayLength = response.getSdrPlayV3Settings()->getReplayLength();
+    }
+    if (deviceSettingsKeys.contains("replayStep")) {
+        settings.m_replayStep = response.getSdrPlayV3Settings()->getReplayStep();
+    }
+    if (deviceSettingsKeys.contains("replayLoop")) {
+        settings.m_replayLoop = response.getSdrPlayV3Settings()->getReplayLoop() != 0;
+    }
     if (deviceSettingsKeys.contains("useReverseAPI")) {
         settings.m_useReverseAPI = response.getSdrPlayV3Settings()->getUseReverseApi() != 0;
     }
@@ -1055,6 +1067,10 @@ void SDRPlayV3Input::webapiFormatDeviceSettings(SWGSDRangel::SWGDeviceSettings& 
     response.getSdrPlayV3Settings()->setTransverterMode(settings.m_transverterMode ? 1 : 0);
     response.getSdrPlayV3Settings()->setIqOrder(settings.m_iqOrder ? 1 : 0);
     response.getSdrPlayV3Settings()->setBiasTee(settings.m_biasTee ? 1 : 0);
+    response.getSdrPlayV3Settings()->setReplayOffset(settings.m_replayOffset);
+    response.getSdrPlayV3Settings()->setReplayLength(settings.m_replayLength);
+    response.getSdrPlayV3Settings()->setReplayStep(settings.m_replayStep);
+    response.getSdrPlayV3Settings()->setReplayLoop(settings.m_replayLoop ? 1 : 0);
 
     response.getSdrPlayV3Settings()->setUseReverseApi(settings.m_useReverseAPI ? 1 : 0);
 
@@ -1240,6 +1256,18 @@ void SDRPlayV3Input::webapiReverseSendSettings(const QList<QString>& deviceSetti
     }
     if (deviceSettingsKeys.contains("biasTee") || force) {
         swgSDRPlayV3Settings->setBiasTee(settings.m_biasTee ? 1 : 0);
+    }
+    if (deviceSettingsKeys.contains("replayOffset") || force) {
+        swgSDRPlayV3Settings->setReplayOffset(settings.m_replayOffset);
+    }
+    if (deviceSettingsKeys.contains("replayLength") || force) {
+        swgSDRPlayV3Settings->setReplayLength(settings.m_replayLength);
+    }
+    if (deviceSettingsKeys.contains("replayStep") || force) {
+        swgSDRPlayV3Settings->setReplayStep(settings.m_replayStep);
+    }
+    if (deviceSettingsKeys.contains("replayLoop") || force) {
+        swgSDRPlayV3Settings->setReplayLoop(settings.m_replayLoop ? 1 : 0);
     }
 
     QString deviceSettingsURL = QString("http://%1:%2/sdrangel/deviceset/%3/device/settings")

@@ -487,6 +487,18 @@ void RemoteTCPInput::webapiUpdateDeviceSettings(
     if (deviceSettingsKeys.contains("protocol")) {
         settings.m_protocol = *response.getRemoteTcpInputSettings()->getProtocol();
     }
+    if (deviceSettingsKeys.contains("replayOffset")) {
+        settings.m_replayOffset = response.getRemoteTcpInputSettings()->getReplayOffset();
+    }
+    if (deviceSettingsKeys.contains("replayLength")) {
+        settings.m_replayLength = response.getRemoteTcpInputSettings()->getReplayLength();
+    }
+    if (deviceSettingsKeys.contains("replayStep")) {
+        settings.m_replayStep = response.getRemoteTcpInputSettings()->getReplayStep();
+    }
+    if (deviceSettingsKeys.contains("replayLoop")) {
+        settings.m_replayLoop = response.getRemoteTcpInputSettings()->getReplayLoop() != 0;
+    }
     if (deviceSettingsKeys.contains("useReverseAPI")) {
         settings.m_useReverseAPI = response.getRemoteTcpInputSettings()->getUseReverseApi() != 0;
     }
@@ -538,6 +550,10 @@ void RemoteTCPInput::webapiFormatDeviceSettings(SWGSDRangel::SWGDeviceSettings& 
     } else {
         response.getRemoteTcpInputSettings()->setProtocol(new QString(settings.m_protocol));
     }
+    response.getRemoteTcpInputSettings()->setReplayOffset(settings.m_replayOffset);
+    response.getRemoteTcpInputSettings()->setReplayLength(settings.m_replayLength);
+    response.getRemoteTcpInputSettings()->setReplayStep(settings.m_replayStep);
+    response.getRemoteTcpInputSettings()->setReplayLoop(settings.m_replayLoop ? 1 : 0);
 
     response.getRemoteTcpInputSettings()->setUseReverseApi(settings.m_useReverseAPI ? 1 : 0);
 
@@ -595,6 +611,18 @@ void RemoteTCPInput::webapiReverseSendSettings(const QList<QString>& deviceSetti
     }
     if (deviceSettingsKeys.contains("dataPort") || force) {
         swgRemoteTCPInputSettings->setDataPort(settings.m_dataPort);
+    }
+    if (deviceSettingsKeys.contains("replayOffset") || force) {
+        swgRemoteTCPInputSettings->setReplayOffset(settings.m_replayOffset);
+    }
+    if (deviceSettingsKeys.contains("replayLength") || force) {
+        swgRemoteTCPInputSettings->setReplayLength(settings.m_replayLength);
+    }
+    if (deviceSettingsKeys.contains("replayStep") || force) {
+        swgRemoteTCPInputSettings->setReplayStep(settings.m_replayStep);
+    }
+    if (deviceSettingsKeys.contains("replayLoop") || force) {
+        swgRemoteTCPInputSettings->setReplayLoop(settings.m_replayLoop ? 1 : 0);
     }
 
     QString deviceSettingsURL = QString("http://%1:%2/sdrangel/deviceset/%3/device/settings")

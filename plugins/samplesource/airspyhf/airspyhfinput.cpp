@@ -709,6 +709,18 @@ void AirspyHFInput::webapiUpdateDeviceSettings(
     if (deviceSettingsKeys.contains("bandIndex")) {
         settings.m_bandIndex = response.getAirspyHfSettings()->getBandIndex();
     }
+    if (deviceSettingsKeys.contains("replayOffset")) {
+        settings.m_replayOffset = response.getAirspyHfSettings()->getReplayOffset();
+    }
+    if (deviceSettingsKeys.contains("replayLength")) {
+        settings.m_replayLength = response.getAirspyHfSettings()->getReplayLength();
+    }
+    if (deviceSettingsKeys.contains("replayStep")) {
+        settings.m_replayStep = response.getAirspyHfSettings()->getReplayStep();
+    }
+    if (deviceSettingsKeys.contains("replayLoop")) {
+        settings.m_replayLoop = response.getAirspyHfSettings()->getReplayLoop() != 0;
+    }
     if (deviceSettingsKeys.contains("useReverseAPI")) {
         settings.m_useReverseAPI = response.getAirspyHfSettings()->getUseReverseApi() != 0;
     }
@@ -760,6 +772,10 @@ void AirspyHFInput::webapiFormatDeviceSettings(SWGSDRangel::SWGDeviceSettings& r
     response.getAirspyHfSettings()->setTransverterDeltaFrequency(settings.m_transverterDeltaFrequency);
     response.getAirspyHfSettings()->setTransverterMode(settings.m_transverterMode ? 1 : 0);
     response.getAirspyHfSettings()->setBandIndex(settings.m_bandIndex ? 1 : 0);
+    response.getAirspyHfSettings()->setReplayOffset(settings.m_replayOffset);
+    response.getAirspyHfSettings()->setReplayLength(settings.m_replayLength);
+    response.getAirspyHfSettings()->setReplayStep(settings.m_replayStep);
+    response.getAirspyHfSettings()->setReplayLoop(settings.m_replayLoop ? 1 : 0);
 
     response.getAirspyHfSettings()->setUseReverseApi(settings.m_useReverseAPI ? 1 : 0);
 
@@ -888,6 +904,18 @@ void AirspyHFInput::webapiReverseSendSettings(const QList<QString>& deviceSettin
     }
     if (deviceSettingsKeys.contains("iqCorrection") || force) {
         swgAirspyHFSettings->setIqCorrection(settings.m_iqCorrection ? 1 : 0);
+    }
+    if (deviceSettingsKeys.contains("replayOffset") || force) {
+        swgAirspyHFSettings->setReplayOffset(settings.m_replayOffset);
+    }
+    if (deviceSettingsKeys.contains("replayLength") || force) {
+        swgAirspyHFSettings->setReplayLength(settings.m_replayLength);
+    }
+    if (deviceSettingsKeys.contains("replayStep") || force) {
+        swgAirspyHFSettings->setReplayStep(settings.m_replayStep);
+    }
+    if (deviceSettingsKeys.contains("replayLoop") || force) {
+        swgAirspyHFSettings->setReplayLoop(settings.m_replayLoop ? 1 : 0);
     }
 
     QString deviceSettingsURL = QString("http://%1:%2/sdrangel/deviceset/%3/device/settings")
