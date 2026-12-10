@@ -33,6 +33,7 @@ USRPOutputThread::USRPOutputThread(DeviceUSRPParams *deviceParams, int channel, 
     MessageQueue *reportQueue, QObject* parent) :
     QThread(parent),
     m_running(false),
+    m_runStarted(false),
     m_packets(0),
     m_underflows(0),
     m_droppedPackets(0),
@@ -87,9 +88,12 @@ void USRPOutputThread::startWork()
 
     // Counts aren't reset here: a thread is created for each start, and buddies stop and start it again while
     // setting up their streams, which reset them (measured: 3415 underflows -> 0 when a buddy stopped)
+    // Wait for run() to have started, not for m_running: if send() fails at once, run() ends and clears
+    // m_running before this wakes up, and waiting for it would never end
+    m_runStarted = false;
     m_startWaitMutex.lock();
     start();
-    while (!m_running) {
+    while (!m_runStarted) {
         m_startWaiter.wait(&m_startWaitMutex, 100);
     }
     m_startWaitMutex.unlock();
@@ -126,9 +130,10 @@ void USRPOutputThread::run()
     md.start_of_burst = true;
     md.end_of_burst   = false;
 
-    // Hold mutex, so wake can't occur between startWork() checking m_running and waiting
+    // Hold mutex, so wake can't occur between startWork() checking m_runStarted and waiting
     m_startWaitMutex.lock();
     m_running = true;
+    m_runStarted = true;
     m_startWaiter.wakeAll();
     m_startWaitMutex.unlock();
 
@@ -165,7 +170,10 @@ void USRPOutputThread::run()
                 m_deviceParams->m_streamFailed = true;
             }
 
-            QMutexLocker mutexLocker(&m_configMutex);
+            // Not m_configMutex: it can be held by handleInputMessages while it waits in stopWork()
+            // (FIFO resize) for this thread to end, or while it waits for the device mutex held by a buddy
+            // that waits in stopWork()
+            QMutexLocker reportLocker(&m_reportMutex);
 
             if (!m_detached && m_reportQueue) {
                 m_reportQueue->push(new DSPGenerationError(QString("Transmit stopped: %1").arg(e.what())));
@@ -305,7 +313,8 @@ void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint3
 // Used when stopping from a thread other than the device engine thread (E.g. when USRPOutput is being destroyed)
 void USRPOutputThread::detach()
 {
-    QMutexLocker mutexLocker(&m_configMutex);
+    QMutexLocker mutexLocker(&m_configMutex); // Wait for settings being applied
+    QMutexLocker reportLocker(&m_reportMutex);
     m_detached = true;
 }
 

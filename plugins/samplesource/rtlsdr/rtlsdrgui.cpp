@@ -529,6 +529,7 @@ void RTLSDRGui::on_sampleRate_changed(quint64 value)
     }
 
     displayFcTooltip();
+    displayReplayLength(); // The memory in the tooltip depends on the rate
     m_settingsKeys.append("devSampleRate");
     sendSettings();
 }

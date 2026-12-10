@@ -528,6 +528,7 @@ void SDRPlayV3Gui::on_bandwidth_currentIndexChanged(int index)
 void SDRPlayV3Gui::on_samplerate_changed(quint64 value)
 {
     m_settings.m_devSampleRate = (uint32_t) value;
+    displayReplayLength(); // The memory in the tooltip depends on the rate
     m_settingsKeys.append("devSampleRate");
     sendSettings();
 }

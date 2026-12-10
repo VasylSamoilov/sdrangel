@@ -503,6 +503,10 @@ bool USRPInput::acquireChannel(const USRPInputSettings& settings)
 
         // Can't run without a stream
         success = m_streamId != nullptr;
+
+        if (!success) {
+            DeviceUSRP::streamNotCreated(m_deviceShared.m_deviceParams);
+        }
     }
 
     resumeTxBuddies();
@@ -916,7 +920,7 @@ bool USRPInput::handleMessage(const Message& message)
                 {
                     m_replayBuffer.clear();
                     m_replayBuffer.setSize(m_settings.m_replayLength, devSampleRate);
-                    m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * devSampleRate)) * 2);
+                    m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, devSampleRate);
                 }
 
                 m_settings.m_devSampleRate = devSampleRate;
@@ -999,9 +1003,18 @@ bool USRPInput::handleMessage(const Message& message)
     }
     else if (DSPAcquisitionError::match(message))
     {
-        // From our thread, whose stream stopped on an error: put the device in error, showing why
+        // From our thread, whose stream stopped on an error: release the stream and its channel first, as from the
+        // error state the engine doesn't call stop() (Stop goes straight to idle and Start would find us still
+        // running, without a stream), then put the device in error, showing why.
+        // Ignored if started again since (the new start clears m_streamFailed)
         const auto& error = static_cast<const DSPAcquisitionError&>(message);
-        m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPAcquisitionError(error.getErrorMessage()));
+
+        if (m_deviceShared.m_deviceParams && m_deviceShared.m_deviceParams->m_streamFailed)
+        {
+            stop();
+            m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPAcquisitionError(error.getErrorMessage()));
+        }
+
         return true;
     }
     else if (MsgGetDeviceInfo::match(message))
@@ -1181,8 +1194,22 @@ bool USRPInput::applySettings(const USRPInputSettings& settings, const QList<QSt
         m_replayBuffer.setSize(m_settings.m_replayLength, m_settings.m_devSampleRate);
     }
 
-    if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
-        m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * m_settings.m_devSampleRate)) * 2);
+    // Replay off: no offset either, or a later replay length would replay with the old one while the GUI shows 0
+    // (the GUI's own reset of the offset is not sent back, as settings it displays are not sent)
+    bool offsetReset = false;
+
+    if ((settingsKeys.contains("replayLength") || force) && (m_settings.m_replayLength <= 0.0f) && (m_settings.m_replayOffset != 0.0f))
+    {
+        m_settings.m_replayOffset = 0.0f;
+        offsetReset = true;
+
+        if (getMessageQueueToGUI()) {
+            getMessageQueueToGUI()->push(MsgConfigureUSRP::create(m_settings, QList<QString>{"replayOffset"}, false));
+        }
+    }
+
+    if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate") || offsetReset || force) {
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, m_settings.m_devSampleRate);
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -1451,7 +1478,7 @@ void USRPInput::webapiUpdateDeviceSettings(
         settings.m_gpioPins = response.getUsrpInputSettings()->getGpioPins();
     }
     if (deviceSettingsKeys.contains("replayOffset")) {
-        settings.m_replayOffset = response.getUsrpInputSettings()->getReplayOffset();
+        settings.m_replayOffset = std::max(0.0f, response.getUsrpInputSettings()->getReplayOffset());
     }
     if (deviceSettingsKeys.contains("replayLength")) {
         settings.m_replayLength = response.getUsrpInputSettings()->getReplayLength();

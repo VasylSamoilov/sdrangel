@@ -33,6 +33,12 @@
 #include <vector>
 
 #include "dsp/wavfilerecord.h"
+#include "export.h"
+
+// Physical memory of the machine in bytes, 0 if unknown
+SDRBASE_API quint64 replayBufferPhysicalMemory();
+// size values of valueSize bytes, limited to half of the physical memory (whole I/Q pairs)
+SDRBASE_API std::size_t replayBufferLimitSize(std::size_t size, std::size_t valueSize);
 
 // Circular buffer for storing and replaying IQ samples
 // lock/unlock should be called manually before write/read/getSize
@@ -75,8 +81,12 @@ public:
     void setSize(float lengthInSeconds, int sampleRate)
     {
         // Whole I/Q pairs
-        const std::size_t newSize = ((lengthInSeconds > 0.0f) && (sampleRate > 0)) ?
+        std::size_t newSize = ((lengthInSeconds > 0.0f) && (sampleRate > 0)) ?
             ((std::size_t) ((double) lengthInSeconds * sampleRate)) * 2 : 0;
+
+        // At most half of the physical memory, as the length can be set from the web API too and a resize holds
+        // both buffers for a while: much more would make the machine swap before the allocation fails
+        newSize = replayBufferLimitSize(newSize, sizeof(T));
 
         std::lock_guard<std::mutex> ownerLock(m_ownerMutex);
 
@@ -84,6 +94,9 @@ public:
             return;
         }
 
+        // Join the previous worker before publishing the new target: if its allocation fails it resets the
+        // target it was started for, which must not be this one
+        stopWorker();
         m_targetSize = newSize;
         startWorker(&ReplayBuffer::resize, newSize);
     }
@@ -120,7 +133,10 @@ public:
         // Recording again after looping: the positions passed while looping count as recorded, as before
         if (!m_loop && (m_write != m_recEnd))
         {
-            m_count = std::min(m_count + (m_write + m_size - m_recEnd) % m_size, m_size);
+            // In m_total too, which a resize uses to find the samples to keep: both must count the same positions
+            const std::size_t gap = (m_write + m_size - m_recEnd) % m_size;
+            m_count = std::min(m_count + gap, m_size);
+            m_total += gap;
             m_recEnd = m_write;
         }
 
@@ -163,9 +179,10 @@ public:
 
         std::size_t len = std::min((std::size_t) count, m_size - m_read);
 
-        if (!m_loop && (m_count < m_size))
+        if (m_count < m_size)
         {
-            // Valid samples are the m_count ones before the end of the recording
+            // Valid samples are the m_count ones before the end of the recording. Also when looping, so that
+            // samples forgotten by clear() (or copied by a resize before a clear) are never played back
             const std::size_t validStart = (m_recEnd + m_size - m_count) % m_size;
             const std::size_t intoValid = (m_read + m_size - validStart) % m_size;
 
@@ -191,14 +208,23 @@ public:
         return (unsigned int) len;
     }
 
-    void setReadOffset(unsigned int offset)
+    // Offset in values (two per I/Q pair) behind the newest sample
+    void setReadOffset(std::size_t offset)
     {
         QMutexLocker locker(&m_mutex);
         m_readOffset = offset;
         updateReadPointer();
     }
 
-    unsigned int getReadOffset()
+    // Offset in seconds at the given sample rate: whole I/Q pairs, in 64 bits (32 bits wrapped above 2^31 values),
+    // negative taken as 0
+    void setReadOffsetSeconds(float seconds, double sampleRate)
+    {
+        const double pairs = (double) seconds * sampleRate;
+        setReadOffset((pairs > 0.0) ? ((std::size_t) pairs) * 2 : 0);
+    }
+
+    std::size_t getReadOffset()
     {
         return m_readOffset;
     }
@@ -270,7 +296,8 @@ private:
             return;
         }
 
-        const std::size_t offset = std::min((std::size_t) m_readOffset, m_size - 1);
+        // Whole I/Q pairs: an odd offset would start on Q and swap I and Q (m_size is even)
+        const std::size_t offset = std::min(m_readOffset, m_size) & ~((std::size_t) 1);
         m_read = (m_write + m_size - offset) % m_size;
     }
 
@@ -374,8 +401,10 @@ private:
             catch (const std::bad_alloc&)
             {
                 qWarning() << "ReplayBuffer::resize: cannot allocate" << newSize << "samples: replay disabled";
+                // So that the same size can be tried again, unless a newer size was asked for since
+                std::size_t requested = newSize;
+                m_targetSize.compare_exchange_strong(requested, 0);
                 newSize = 0;
-                m_targetSize = 0; // so that the same size can be tried again
             }
 
             // Zeros so that looping over a buffer not yet full plays silence, as before
@@ -458,7 +487,7 @@ private:
     std::size_t m_write;        // Write index (moves when looping too)
     std::size_t m_recEnd;       // Index after the last recorded sample
     std::size_t m_read;         // Read index
-    unsigned int m_readOffset;
+    std::size_t m_readOffset;
     std::size_t m_count;        // Count of number of valid samples in the buffer, ending at m_recEnd
     quint64 m_total;            // Samples recorded since construction: absolute index of the next one
     bool m_loop;

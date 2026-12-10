@@ -83,6 +83,7 @@ private:
     QMutex m_startWaitMutex;
     QWaitCondition m_startWaiter;
     std::atomic<bool> m_running;
+    std::atomic<bool> m_runStarted;     //!< Set when run() has started: m_running can already be false again if send() failed at once
 
     // Counters are reset in startWork (device engine threads) and read in getStreamStatus (GUI / web API threads)
     std::atomic<quint64> m_packets;
@@ -106,6 +107,7 @@ private:
     MessageQueue *m_reportQueue;        //!< Where to send MsgReportDeviceSettings (USRPOutput's input queue)
     MessageQueue m_inputMessageQueue;   //!< Settings to apply to the device
     QMutex m_configMutex;               //!< Held while applying settings, so detach() can wait for it to complete
+    QMutex m_reportMutex;               //!< Held by run() to report a stream error, and by detach() to set m_detached; never held while waiting
     bool m_detached;                    //!< When set, no longer access device or report queue
 
     void run();

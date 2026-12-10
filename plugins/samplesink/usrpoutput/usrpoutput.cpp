@@ -487,6 +487,10 @@ bool USRPOutput::acquireChannel(const USRPOutputSettings& settings)
 
         // Can't run without a stream
         success = m_streamId != nullptr;
+
+        if (!success) {
+            DeviceUSRP::streamNotCreated(m_deviceShared.m_deviceParams);
+        }
     }
 
     resumeTxBuddies();
@@ -1014,9 +1018,18 @@ bool USRPOutput::handleMessage(const Message& message)
     }
     else if (DSPGenerationError::match(message))
     {
-        // From our thread, whose stream stopped on an error: put the device in error, showing why
+        // From our thread, whose stream stopped on an error: release the stream and its channel first, as from the
+        // error state the engine doesn't call stop() (Stop goes straight to idle and Start would find us still
+        // running, without a stream), then put the device in error, showing why.
+        // Ignored if started again since (the new start clears m_streamFailed)
         const auto& error = static_cast<const DSPGenerationError&>(message);
-        m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPGenerationError(error.getErrorMessage()));
+
+        if (m_deviceShared.m_deviceParams && m_deviceShared.m_deviceParams->m_streamFailed)
+        {
+            stop();
+            m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPGenerationError(error.getErrorMessage()));
+        }
+
         return true;
     }
     else if (MsgGetDeviceInfo::match(message))

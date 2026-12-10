@@ -109,6 +109,7 @@ private:
     MessageQueue *m_reportQueue;        //!< Where to send MsgReportDeviceSettings (USRPInput's input queue)
     MessageQueue m_inputMessageQueue;   //!< Settings to apply to the device
     QMutex m_configMutex;               //!< Held while applying settings, so detach() can wait for it to complete
+    QMutex m_reportMutex;               //!< Held by run() to report a stream error, and by detach() to set m_detached; never held while waiting
     bool m_detached;                    //!< When set, no longer access device or report queue
 
     void run();

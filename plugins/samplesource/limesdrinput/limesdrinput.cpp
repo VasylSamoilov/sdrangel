@@ -1205,7 +1205,7 @@ bool LimeSDRInput::applySettings(const LimeSDRInputSettings& settings, const QLi
     }
 
     if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
-        m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * m_settings.m_devSampleRate)) * 2);
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, m_settings.m_devSampleRate);
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -1523,7 +1523,7 @@ void LimeSDRInput::webapiUpdateDeviceSettings(
         settings.m_gpioPins = response.getLimeSdrInputSettings()->getGpioPins() & 0xFF;
     }
     if (deviceSettingsKeys.contains("replayOffset")) {
-        settings.m_replayOffset = response.getLimeSdrInputSettings()->getReplayOffset();
+        settings.m_replayOffset = std::max(0.0f, response.getLimeSdrInputSettings()->getReplayOffset());
     }
     if (deviceSettingsKeys.contains("replayLength")) {
         settings.m_replayLength = response.getLimeSdrInputSettings()->getReplayLength();

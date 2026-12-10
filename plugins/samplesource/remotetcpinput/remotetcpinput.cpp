@@ -344,7 +344,7 @@ void RemoteTCPInput::applySettings(const RemoteTCPInputSettings& settings, const
     }
 
     if (settingsKeys.contains("replayOffset") || settingsKeys.contains("channelSampleRate")  || force) {
-        m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * m_settings.m_channelSampleRate)) * 2);
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, m_settings.m_channelSampleRate);
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -488,7 +488,7 @@ void RemoteTCPInput::webapiUpdateDeviceSettings(
         settings.m_protocol = *response.getRemoteTcpInputSettings()->getProtocol();
     }
     if (deviceSettingsKeys.contains("replayOffset")) {
-        settings.m_replayOffset = response.getRemoteTcpInputSettings()->getReplayOffset();
+        settings.m_replayOffset = std::max(0.0f, response.getRemoteTcpInputSettings()->getReplayOffset());
     }
     if (deviceSettingsKeys.contains("replayLength")) {
         settings.m_replayLength = response.getRemoteTcpInputSettings()->getReplayLength();

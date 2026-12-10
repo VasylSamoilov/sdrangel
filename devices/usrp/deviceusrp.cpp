@@ -353,6 +353,13 @@ bool DeviceUSRP::holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channe
 
     for (const auto& rate : rates)
     {
+        // A rate of 0 (E.g. from the web API) would make the LCM 0 and the clock rate undefined
+        if (rate.second < 1.0)
+        {
+            error = QString("%1 at %2 S/s: not a valid sample rate").arg(rate.first).arg(rate.second);
+            return false;
+        }
+
         if (rate.second - limit >= 1.0)
         {
             error = QString("%1 at %2 MS/s: with both channels in use the sample rate can be %3 MS/s at most")
@@ -580,6 +587,23 @@ void DeviceUSRP::setTxFrequency(DeviceUSRPParams *params, int channel, const uhd
         params->m_txCalLow[channel] = std::min(params->m_txCalLow[channel], rfFrequency);
         params->m_txCalHigh[channel] = std::max(params->m_txCalHigh[channel], rfFrequency);
     }
+
+    if (tracked) {
+        copyTxCalToSharedLO(params, channel);
+    }
+}
+
+// Where the channels share the Tx LO (E.g. B210), tuning one moves the LO of the other: both have the same record
+void DeviceUSRP::copyTxCalToSharedLO(DeviceUSRPParams *params, int channel)
+{
+    const int other = 1 - channel;
+
+    if (channelsShareLO(params->getDevice(), false, channel, other))
+    {
+        params->m_txCalKnown[other] = params->m_txCalKnown[channel];
+        params->m_txCalLow[other] = params->m_txCalLow[channel];
+        params->m_txCalHigh[other] = params->m_txCalHigh[channel];
+    }
 }
 
 void DeviceUSRP::txCalibrated(DeviceUSRPParams *params, int channel)
@@ -599,6 +623,8 @@ void DeviceUSRP::txCalibrated(DeviceUSRPParams *params, int channel)
     {
         params->m_txCalKnown[channel] = false; // The next retune opens the filter
     }
+
+    copyTxCalToSharedLO(params, channel);
 }
 
 void DeviceUSRP::streamCreated(DeviceUSRPParams *params, bool rx, int channel)
@@ -638,7 +664,18 @@ void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
         }
     }
 
-    // Back to one chain: UHD may choose the master clock rate again
+    releaseTwoChainClock(params);
+}
+
+void DeviceUSRP::streamNotCreated(DeviceUSRPParams *params)
+{
+    // prepareStream() may have held the master clock for a pair that didn't come into being
+    releaseTwoChainClock(params);
+}
+
+// Back to one chain: UHD may choose the master clock rate again
+void DeviceUSRP::releaseTwoChainClock(DeviceUSRPParams *params)
+{
     const bool bothRx = params->m_rxStreamInUse[0] && params->m_rxStreamInUse[1];
     const bool bothTx = params->m_txStreamInUse[0] && params->m_txStreamInUse[1];
 
@@ -649,7 +686,7 @@ void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
         try {
             enableAutoMasterClockRate(params->getDevice());
         } catch (const std::exception& e) {
-            qWarning() << "DeviceUSRP::streamDestroyed: could not enable automatic master clock rate:" << e.what();
+            qWarning() << "DeviceUSRP::releaseTwoChainClock: could not enable automatic master clock rate:" << e.what();
         }
     }
 }

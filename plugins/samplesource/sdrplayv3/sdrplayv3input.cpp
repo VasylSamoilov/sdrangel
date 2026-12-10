@@ -816,7 +816,7 @@ bool SDRPlayV3Input::applySettings(const SDRPlayV3Settings& settings, const QLis
     }
 
     if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
-        m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * m_settings.m_devSampleRate)) * 2);
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, m_settings.m_devSampleRate);
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -1011,7 +1011,7 @@ void SDRPlayV3Input::webapiUpdateDeviceSettings(
         settings.m_biasTee = response.getSdrPlayV3Settings()->getBiasTee() != 0;
     }
     if (deviceSettingsKeys.contains("replayOffset")) {
-        settings.m_replayOffset = response.getSdrPlayV3Settings()->getReplayOffset();
+        settings.m_replayOffset = std::max(0.0f, response.getSdrPlayV3Settings()->getReplayOffset());
     }
     if (deviceSettingsKeys.contains("replayLength")) {
         settings.m_replayLength = response.getSdrPlayV3Settings()->getReplayLength();

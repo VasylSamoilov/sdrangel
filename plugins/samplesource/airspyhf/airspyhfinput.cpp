@@ -602,7 +602,7 @@ bool AirspyHFInput::applySettings(const AirspyHFSettings& settings, const QList<
     }
 
     if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
-        m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * getSampleRateFromIndex(m_settings.m_devSampleRateIndex))) * 2);
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, getSampleRateFromIndex(m_settings.m_devSampleRateIndex));
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -710,7 +710,7 @@ void AirspyHFInput::webapiUpdateDeviceSettings(
         settings.m_bandIndex = response.getAirspyHfSettings()->getBandIndex();
     }
     if (deviceSettingsKeys.contains("replayOffset")) {
-        settings.m_replayOffset = response.getAirspyHfSettings()->getReplayOffset();
+        settings.m_replayOffset = std::max(0.0f, response.getAirspyHfSettings()->getReplayOffset());
     }
     if (deviceSettingsKeys.contains("replayLength")) {
         settings.m_replayLength = response.getAirspyHfSettings()->getReplayLength();

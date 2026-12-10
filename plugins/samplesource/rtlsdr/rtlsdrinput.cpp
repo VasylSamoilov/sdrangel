@@ -708,7 +708,7 @@ bool RTLSDRInput::applySettings(const RTLSDRSettings& settings, const QList<QStr
     }
 
     if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
-        m_replayBuffer.setReadOffset(((unsigned)(m_settings.m_replayOffset * (float) m_settings.m_devSampleRate)) * 2);
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, m_settings.m_devSampleRate);
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -837,7 +837,7 @@ void RTLSDRInput::webapiUpdateDeviceSettings(
         settings.m_biasTee = response.getRtlSdrSettings()->getBiasTee() != 0;
     }
     if (deviceSettingsKeys.contains("replayOffset")) {
-        settings.m_replayOffset = response.getRtlSdrSettings()->getReplayOffset();
+        settings.m_replayOffset = std::max(0.0f, response.getRtlSdrSettings()->getReplayOffset());
     }
     if (deviceSettingsKeys.contains("replayLength")) {
         settings.m_replayLength = response.getRtlSdrSettings()->getReplayLength();

@@ -85,7 +85,9 @@ void BasicDeviceSettingsDialog::on_replayLength_valueChanged(double value)
 
 QString BasicDeviceSettingsDialog::replaySizeText(float replayLength, qint64 bytesPerSecond)
 {
-    double size = (double) replayLength * bytesPerSecond;
+    // Whole bytes first: float lengths like 0.2 are slightly above their value, which ceil() would round up to
+    // another MB (0.2 s at 5 MB/s is 1000000 bytes, not 2MB)
+    const double size = std::round((double) replayLength * bytesPerSecond);
 
     if (size < 1e6) {
         return "<1MB";

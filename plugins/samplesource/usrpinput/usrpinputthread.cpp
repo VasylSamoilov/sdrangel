@@ -332,7 +332,9 @@ void USRPInputThread::run()
             m_deviceParams->m_streamFailed = true;
         }
 
-        QMutexLocker mutexLocker(&m_configMutex);
+        // Not m_configMutex: it can be held by handleInputMessages while a buddy that holds the device mutex
+        // waits in stopWork() for this thread to end, and handleInputMessages may wait for the device mutex
+        QMutexLocker reportLocker(&m_reportMutex);
 
         if (!m_detached && m_reportQueue) {
             m_reportQueue->push(new DSPAcquisitionError(QString("Receive stopped: %1").arg(e.what())));
@@ -414,7 +416,8 @@ void USRPInputThread::getStreamStatus(bool& active, quint32& overflows, quint32&
 // Used when stopping from a thread other than the device engine thread (E.g. when USRPInput is being destroyed)
 void USRPInputThread::detach()
 {
-    QMutexLocker mutexLocker(&m_configMutex);
+    QMutexLocker mutexLocker(&m_configMutex); // Wait for settings being applied
+    QMutexLocker reportLocker(&m_reportMutex);
     m_detached = true;
 }
 

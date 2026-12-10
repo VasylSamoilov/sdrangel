@@ -101,6 +101,8 @@ public:
     /** Call when the stream of a single channel has been created or destroyed, with the device mutex held */
     static void streamCreated(DeviceUSRPParams *params, bool rx, int channel);
     static void streamDestroyed(DeviceUSRPParams *params, bool rx, int channel);
+    /** Call when a stream couldn't be created after prepareStream() succeeded, with the device mutex held */
+    static void streamNotCreated(DeviceUSRPParams *params);
 
     /**
      * Set the analog filter bandwidth of a single channel. On AD936x devices (B2xx), one filter serves both chains: with
@@ -139,6 +141,8 @@ private:
     static bool holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
     static double clockRateFor(double sampleRate, double minClockRate, double maxClockRate);
     static void restoreTxBandwidth(DeviceUSRPParams *params, int channel, double previous);
+    static void releaseTwoChainClock(DeviceUSRPParams *params);
+    static void copyTxCalToSharedLO(DeviceUSRPParams *params, int channel);
     static bool txRatesConflict(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
 
 public:

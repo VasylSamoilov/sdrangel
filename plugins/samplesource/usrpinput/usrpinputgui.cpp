@@ -607,6 +607,7 @@ void USRPInputGUI::on_sampleRate_changed(quint64 value)
     }
 
     updateSampleRate();
+    displayReplayLength(); // The memory in the tooltip depends on the rate
     m_settingsKeys.append("devSampleRate");
     sendSettings();
 }
