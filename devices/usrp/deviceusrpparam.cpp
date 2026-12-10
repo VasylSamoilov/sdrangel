@@ -56,6 +56,8 @@ bool DeviceUSRPParams::open(const QString &deviceStr, bool channelNumOnly)
         // (See DeviceUSRPRecvLock). Other devices have a transport per stream, so don't need this.
         QString mboardName = QString::fromStdString(m_dev->get_mboard_name());
         m_recvLock.setEnabled(mboardName.startsWith("B2"));
+        // On B2xx, the async messages of all Tx streams are put in one queue (b200_impl::handle_async_task)
+        m_txAsyncShared = mboardName.startsWith("B2");
         qDebug() << "DeviceUSRPParams::open: mboard: " << mboardName;
     }
     catch (const std::exception& e)

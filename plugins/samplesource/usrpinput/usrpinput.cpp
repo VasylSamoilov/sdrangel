@@ -494,7 +494,7 @@ bool USRPInput::acquireChannel(const USRPInputSettings& settings)
             DeviceUSRP::waitForLock(usrp, QString::fromStdString(usrp->get_clock_source(0)), m_deviceShared.m_channel, true);
 
             // Now we can set desired bandwidth
-            usrp->set_rx_bandwidth(settings.m_lpfBW, m_deviceShared.m_channel);
+            DeviceUSRP::setBandwidth(m_deviceShared.m_deviceParams, true, m_deviceShared.m_channel, settings.m_lpfBW);
         }
         catch (std::exception& e)
         {

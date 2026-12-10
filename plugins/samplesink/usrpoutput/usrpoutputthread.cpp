@@ -85,11 +85,8 @@ void USRPOutputThread::startWork()
         return;
     }
 
-    // Reset stats
-    m_packets = 0;
-    m_underflows = 0;
-    m_droppedPackets = 0;
-
+    // Counts aren't reset here: a thread is created for each start, and buddies stop and start it again while
+    // setting up their streams, which reset them (measured: 3415 underflows -> 0 when a buddy stopped)
     m_startWaitMutex.lock();
     start();
     while (!m_running) {
@@ -264,9 +261,7 @@ void USRPOutputThread::callbackPart(qint16* buf, SampleVector& data, unsigned in
 
 void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint32& droppedPackets)
 {
-    uhd::async_metadata_t md;
-
-    if (!m_stream)
+    if (!m_stream || !m_deviceParams)
     {
         active = false;
         underflows = 0;
@@ -275,7 +270,7 @@ void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint3
     }
 
     // After a stream failed (E.g. the device was unplugged), don't call the device
-    if (m_deviceParams && m_deviceParams->m_streamFailed)
+    if (m_deviceParams->m_streamFailed)
     {
         active = false;
         underflows = m_underflows;
@@ -289,17 +284,11 @@ void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint3
 
     try
     {
-        while (m_stream->recv_async_msg(md, 0.0))
-        {
-            if ((md.event_code & uhd::async_metadata_t::event_code_t::EVENT_CODE_UNDERFLOW)
-                || (md.event_code & uhd::async_metadata_t::event_code_t::EVENT_CODE_UNDERFLOW_IN_PACKET)) {
-                m_underflows++;
-            }
-            if ((md.event_code & uhd::async_metadata_t::event_code_t::EVENT_CODE_SEQ_ERROR)
-                || (md.event_code & uhd::async_metadata_t::event_code_t::EVENT_CODE_SEQ_ERROR_IN_BURST)) {
-                m_droppedPackets++;
-            }
-        }
+        quint32 underflowsRead = 0;
+        quint32 droppedPacketsRead = 0;
+        DeviceUSRP::readTxAsyncMessages(m_deviceParams, m_stream, m_channel, underflowsRead, droppedPacketsRead);
+        m_underflows += underflowsRead;
+        m_droppedPackets += droppedPacketsRead;
     }
     catch (std::exception& e)
     {
@@ -533,7 +522,7 @@ void USRPOutputThread::applyDeviceSettings(
         if (applyBandwidth && (settingsKeys.contains("lpfBW") || force))
         {
             apply("LPF bandwidth", [&]() {
-                device->set_tx_bandwidth(settings.m_lpfBW, channel);
+                DeviceUSRP::setBandwidth(deviceParams, false, channel, settings.m_lpfBW);
                 qDebug("USRPOutputThread::applyDeviceSettings: LPF BW: %f for channel %d", settings.m_lpfBW, channel);
             });
         }
@@ -548,8 +537,11 @@ void USRPOutputThread::applyDeviceSettings(
     }
 
     const std::string gpioBank = "FP0"; // Front Panel GPIO
+    // The GPIO is the device's, not the channel's: when all settings are applied (E.g. on start), don't overwrite
+    // what a buddy with a stream set (measured on a B210: a starting buddy set direction and pins to 0). Changes always apply
+    const bool forceGPIO = force && !DeviceUSRP::otherStreamInUse(deviceParams, false, channel);
 
-    if (settingsKeys.contains("gpioDir") || force)
+    if (settingsKeys.contains("gpioDir") || forceGPIO)
     {
         apply("GPIO direction", [&]() {
             std::vector<std::string> banks = device->get_gpio_banks(0);
@@ -563,7 +555,7 @@ void USRPOutputThread::applyDeviceSettings(
         });
     }
 
-    if (settingsKeys.contains("gpioPins") || force)
+    if (settingsKeys.contains("gpioPins") || forceGPIO)
     {
         apply("GPIO pins", [&]() {
             std::vector<std::string> banks = device->get_gpio_banks(0);
@@ -579,7 +571,7 @@ void USRPOutputThread::applyDeviceSettings(
     if (reapplySomeSettings && applyBandwidth)
     {
         // Need to re-set bandwidth (and AGC / gain for Rx) after changing sample rate or clock source
-        apply("LPF bandwidth", [&]() { device->set_tx_bandwidth(settings.m_lpfBW, channel); });
+        apply("LPF bandwidth", [&]() { DeviceUSRP::setBandwidth(deviceParams, false, channel, settings.m_lpfBW); });
     }
 
     // Report what was actually set, so USRPOutput can update its settings and inform buddies and GUI

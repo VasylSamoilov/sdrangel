@@ -102,6 +102,23 @@ public:
     static void streamDestroyed(DeviceUSRPParams *params, bool rx, int channel);
 
     /**
+     * Set the analog filter bandwidth of a single channel. On AD936x devices (B2xx), one filter serves both chains: with
+     * a stream of the other channel in use, the filter is set to the wider of the two requests. Call with the device mutex held.
+     */
+    static void setBandwidth(DeviceUSRPParams *params, bool rx, int channel, double bandwidth);
+
+    /** Whether a stream of another channel or direction than the given one exists. Call with the device mutex held */
+    static bool otherStreamInUse(const DeviceUSRPParams *params, bool rx, int channel);
+
+    /**
+     * Read the pending async messages of a Tx stream (without waiting), adding the underflows and dropped packets of
+     * the given channel to underflows and droppedPackets. On B2xx the messages of all Tx streams are in one queue:
+     * those for other channels are kept for their streams.
+     */
+    static void readTxAsyncMessages(DeviceUSRPParams *params, uhd::tx_streamer::sptr stream, int channel,
+        quint32& underflows, quint32& droppedPackets);
+
+    /**
      * Set sample rate of a single channel. If it can't be achieved with a master clock rate UHD chooses automatically
      * to also suit other channels' rates (E.g. a buddy's), the master clock rate is set for the requested rate,
      * and other channels' rates are coerced, so need to be read back. With both chains in use, the master clock rate
@@ -116,6 +133,7 @@ private:
     static bool bothChainsInUse(const DeviceUSRPParams *params, bool rx, int channel);
     static bool holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
     static double clockRateFor(double sampleRate, double minClockRate, double maxClockRate);
+    static void restoreTxBandwidth(DeviceUSRPParams *params, int channel, double previous);
 
 public:
     /** Timeout for recv() and send(), in seconds */

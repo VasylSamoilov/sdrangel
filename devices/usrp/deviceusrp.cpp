@@ -446,7 +446,7 @@ uhd::rx_streamer::sptr DeviceUSRP::getRxStreamWithWideTxFilter(DeviceUSRPParams 
         for (const auto& txBandwidth : txBandwidths)
         {
             try {
-                usrp->set_tx_bandwidth(txBandwidth.second, txBandwidth.first);
+                restoreTxBandwidth(params, (int) txBandwidth.first, txBandwidth.second);
             } catch (const std::exception& e) {
                 qWarning() << "DeviceUSRP::getRxStreamWithWideTxFilter: could not restore Tx channel" << txBandwidth.first << "filter:" << e.what();
             }
@@ -508,14 +508,14 @@ void DeviceUSRP::setTxFrequency(DeviceUSRPParams *params, int channel, const uhd
     catch (...)
     {
         if (widen) {
-            usrp->set_tx_bandwidth(bandwidth, channel);
+            restoreTxBandwidth(params, channel, bandwidth);
         }
         throw;
     }
 
     if (widen)
     {
-        usrp->set_tx_bandwidth(bandwidth, channel);
+        restoreTxBandwidth(params, channel, bandwidth);
         params->m_txCalKnown[channel] = true;
         params->m_txCalLow[channel] = rfFrequency;
         params->m_txCalHigh[channel] = rfFrequency;
@@ -548,15 +548,39 @@ void DeviceUSRP::txCalibrated(DeviceUSRPParams *params, int channel)
 
 void DeviceUSRP::streamCreated(DeviceUSRPParams *params, bool rx, int channel)
 {
-    if ((channel >= 0) && (channel < 2)) {
+    if ((channel >= 0) && (channel < 2))
+    {
         (rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[channel] = true;
+
+        if (!rx)
+        {
+            // Not counted against the new stream: messages left from a previous stream of this channel
+            QMutexLocker asyncLocker(&params->m_txAsyncMutex);
+            params->m_txUnderflows[channel] = 0;
+            params->m_txDroppedPackets[channel] = 0;
+        }
     }
 }
 
 void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
 {
-    if ((channel >= 0) && (channel < 2)) {
+    if ((channel >= 0) && (channel < 2))
+    {
         (rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[channel] = false;
+        (rx ? params->m_rxBandwidth : params->m_txBandwidth)[channel] = 0.0;
+
+        // The filter one AD936x shares between both chains no longer needs to suit this channel
+        const int other = 1 - channel;
+        const double otherBandwidth = (rx ? params->m_rxBandwidth : params->m_txBandwidth)[other];
+
+        if ((rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[other] && (otherBandwidth > 0.0))
+        {
+            try {
+                setBandwidth(params, rx, other, otherBandwidth);
+            } catch (const std::exception& e) {
+                qWarning() << "DeviceUSRP::streamDestroyed: could not set the filter of channel" << other << ":" << e.what();
+            }
+        }
     }
 
     // Back to one chain: UHD may choose the master clock rate again
@@ -572,6 +596,99 @@ void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
         } catch (const std::exception& e) {
             qWarning() << "DeviceUSRP::streamDestroyed: could not enable automatic master clock rate:" << e.what();
         }
+    }
+}
+
+// Measured on a B210 with two Tx streams of 7.68 MS/s: setting one channel's Tx filter to 1 MHz lowered the other
+// channel's carrier at +3 MHz from 73 to 34 dB above the noise floor of a second receiver, while its own setting
+// still showed 20 MHz: the AD936x has one Tx and one Rx filter for both chains (ad9361_device_t::set_bw_filter).
+// So with both chains in use, the filter is set to the wider of the two channels' requests.
+void DeviceUSRP::setBandwidth(DeviceUSRPParams *params, bool rx, int channel, double bandwidth)
+{
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+    double filter = bandwidth;
+
+    if ((channel >= 0) && (channel < 2))
+    {
+        double *requested = rx ? params->m_rxBandwidth : params->m_txBandwidth;
+        const std::atomic<bool> *inUse = rx ? params->m_rxStreamInUse : params->m_txStreamInUse;
+        const int other = 1 - channel;
+        requested[channel] = bandwidth;
+
+        if ((twoChainRateLimit(usrp) > 0.0) && inUse[other] && (requested[other] > filter)) { // AD936x device
+            filter = requested[other];
+        }
+    }
+
+    if (rx) {
+        usrp->set_rx_bandwidth(filter, channel);
+    } else {
+        usrp->set_tx_bandwidth(filter, channel);
+    }
+}
+
+// Set the Tx filter back after it was opened for the Tx LO leakage calibration: to the channel's request,
+// or if there is none, to the bandwidth it had
+void DeviceUSRP::restoreTxBandwidth(DeviceUSRPParams *params, int channel, double previous)
+{
+    const bool requested = (channel >= 0) && (channel < 2) && (params->m_txBandwidth[channel] > 0.0);
+
+    if (requested) {
+        setBandwidth(params, false, channel, params->m_txBandwidth[channel]);
+    } else {
+        params->getDevice()->set_tx_bandwidth(previous, channel);
+    }
+}
+
+bool DeviceUSRP::otherStreamInUse(const DeviceUSRPParams *params, bool rx, int channel)
+{
+    for (int ch = 0; ch < 2; ch++)
+    {
+        if (params->m_rxStreamInUse[ch] && !(rx && (ch == channel))) {
+            return true;
+        }
+        if (params->m_txStreamInUse[ch] && !(!rx && (ch == channel))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Measured on a B210 with two Tx streams: of 175 underflow messages, 91 were read by the stream of the other channel,
+// as b200_impl puts the messages of all Tx streams in one queue, which recv_async_msg of any stream reads
+void DeviceUSRP::readTxAsyncMessages(DeviceUSRPParams *params, uhd::tx_streamer::sptr stream, int channel,
+    quint32& underflows, quint32& droppedPackets)
+{
+    QMutexLocker asyncLocker(&params->m_txAsyncMutex);
+    const bool shared = params->m_txAsyncShared && (channel >= 0) && (channel < 2);
+    uhd::async_metadata_t md;
+
+    while (stream->recv_async_msg(md, 0.0))
+    {
+        const bool underflow = (md.event_code & uhd::async_metadata_t::EVENT_CODE_UNDERFLOW)
+            || (md.event_code & uhd::async_metadata_t::EVENT_CODE_UNDERFLOW_IN_PACKET);
+        const bool dropped = (md.event_code & uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR)
+            || (md.event_code & uhd::async_metadata_t::EVENT_CODE_SEQ_ERROR_IN_BURST);
+
+        if (!shared)
+        {
+            underflows += underflow ? 1 : 0;
+            droppedPackets += dropped ? 1 : 0;
+        }
+        else if (md.channel < 2)
+        {
+            params->m_txUnderflows[md.channel] += underflow ? 1 : 0;
+            params->m_txDroppedPackets[md.channel] += dropped ? 1 : 0;
+        }
+    }
+
+    if (shared)
+    {
+        underflows += params->m_txUnderflows[channel];
+        droppedPackets += params->m_txDroppedPackets[channel];
+        params->m_txUnderflows[channel] = 0;
+        params->m_txDroppedPackets[channel] = 0;
     }
 }
 

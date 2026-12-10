@@ -118,10 +118,8 @@ void USRPInputThread::startWork()
         // Start streaming
         issueStreamCmd(true);
 
-        // Reset stats
-        m_packets = 0;
-        m_overflows = 0;
-        m_timeouts = 0;
+        // Counts aren't reset here: a thread is created for each start, and buddies stop and start it again while
+        // setting up their streams, which reset them
         m_receiving = false;
 
         qDebug("USRPInputThread::startWork: stream started");
@@ -642,7 +640,7 @@ void USRPInputThread::applyDeviceSettings(
         if (applyBandwidth && (settingsKeys.contains("lpfBW") || force))
         {
             apply("LPF bandwidth", [&]() {
-                device->set_rx_bandwidth(settings.m_lpfBW, channel);
+                DeviceUSRP::setBandwidth(deviceParams, true, channel, settings.m_lpfBW);
                 qDebug("USRPInputThread::applyDeviceSettings: LPF BW: %f for channel %d", settings.m_lpfBW, channel);
             });
         }
@@ -657,8 +655,11 @@ void USRPInputThread::applyDeviceSettings(
     }
 
     const std::string gpioBank = "FP0"; // Front Panel GPIO
+    // The GPIO is the device's, not the channel's: when all settings are applied (E.g. on start), don't overwrite
+    // what a buddy with a stream set (measured on a B210: a starting buddy set direction and pins to 0). Changes always apply
+    const bool forceGPIO = force && !DeviceUSRP::otherStreamInUse(deviceParams, true, channel);
 
-    if (settingsKeys.contains("gpioDir") || force)
+    if (settingsKeys.contains("gpioDir") || forceGPIO)
     {
         apply("GPIO direction", [&]() {
             std::vector<std::string> banks = device->get_gpio_banks(0);
@@ -672,7 +673,7 @@ void USRPInputThread::applyDeviceSettings(
         });
     }
 
-    if (settingsKeys.contains("gpioPins") || force)
+    if (settingsKeys.contains("gpioPins") || forceGPIO)
     {
         apply("GPIO pins", [&]() {
             std::vector<std::string> banks = device->get_gpio_banks(0);
@@ -688,7 +689,7 @@ void USRPInputThread::applyDeviceSettings(
     if (reapplySomeSettings && applyBandwidth)
     {
         // Need to re-set bandwidth (and AGC / gain for Rx) after changing sample rate or clock source
-        apply("LPF bandwidth", [&]() { device->set_rx_bandwidth(settings.m_lpfBW, channel); });
+        apply("LPF bandwidth", [&]() { DeviceUSRP::setBandwidth(deviceParams, true, channel, settings.m_lpfBW); });
         apply("gain", setGain);
     }
 

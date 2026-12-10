@@ -127,6 +127,16 @@ struct DEVICES_API DeviceUSRPParams
     bool m_txCalKnown[2];
     double m_txCalLow[2];
     double m_txCalHigh[2];
+    // Analog filter bandwidth requested per channel (0 if none). On AD936x devices (B2xx) one filter serves both chains,
+    // so it's set to the wider of the requests of the channels in use (See DeviceUSRP::setBandwidth). Under m_mutex
+    double m_rxBandwidth[2];
+    double m_txBandwidth[2];
+    // On B2xx, the async messages (E.g. underflows) of all Tx streams are in one queue, whichever stream reads them,
+    // with the channel they are for. Counts read for each channel, not yet taken by its stream. Under m_txAsyncMutex
+    bool m_txAsyncShared;
+    QMutex m_txAsyncMutex;
+    quint32 m_txUnderflows[2];
+    quint32 m_txDroppedPackets[2];
 
     DeviceUSRPParams() :
         m_dev(),
@@ -145,7 +155,8 @@ struct DEVICES_API DeviceUSRPParams
         m_rxGainNames(),
         m_clockSources(),
         m_twoChainClock(false),
-        m_streamFailed(false)
+        m_streamFailed(false),
+        m_txAsyncShared(false)
     {
         for (int channel = 0; channel < 2; channel++)
         {
@@ -154,6 +165,10 @@ struct DEVICES_API DeviceUSRPParams
             m_txCalKnown[channel] = false;
             m_txCalLow[channel] = 0.0;
             m_txCalHigh[channel] = 0.0;
+            m_rxBandwidth[channel] = 0.0;
+            m_txBandwidth[channel] = 0.0;
+            m_txUnderflows[channel] = 0;
+            m_txDroppedPackets[channel] = 0;
         }
     }
 
