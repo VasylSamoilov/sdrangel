@@ -121,6 +121,11 @@ struct DEVICES_API DeviceUSRPParams
     // A stream stopped on an error (E.g. the device was unplugged): don't poll the device (sensors) until a stream starts again,
     // as UHD can abort the process on calls to a device that is gone
     std::atomic<bool> m_streamFailed;
+    // Tx LO frequencies tuned since the Tx LO leakage calibration last ran with the Tx filter open, per channel
+    // (See DeviceUSRP::setTxFrequency). Under m_mutex
+    bool m_txCalKnown[2];
+    double m_txCalLow[2];
+    double m_txCalHigh[2];
 
     DeviceUSRPParams() :
         m_dev(),
@@ -145,6 +150,9 @@ struct DEVICES_API DeviceUSRPParams
         {
             m_rxStreamInUse[channel] = false;
             m_txStreamInUse[channel] = false;
+            m_txCalKnown[channel] = false;
+            m_txCalLow[channel] = 0.0;
+            m_txCalHigh[channel] = 0.0;
         }
     }
 

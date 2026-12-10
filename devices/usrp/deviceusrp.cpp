@@ -466,7 +466,84 @@ uhd::rx_streamer::sptr DeviceUSRP::getRxStreamWithWideTxFilter(DeviceUSRPParams 
     }
 
     restore();
+
+    // The calibration ran with these filters open
+    for (const auto& txBandwidth : txBandwidths) {
+        txCalibrated(params, (int) txBandwidth.first);
+    }
+
     return stream;
+}
+
+// Measured on a B210 transmitting zeros with a 2 MHz Tx filter: started at 433.92 MHz and retuned to 315 MHz,
+// the LO leak at 315 MHz was 37 dB above the noise floor of a second receiver, started at 315 MHz 12 dB.
+// The calibration is re-run when the LO is more than 100 MHz from where it last ran (ad9361_device_t::tune), which
+// is not known here: keep the range of frequencies tuned since, and open the filter when moving 90 MHz outside it
+void DeviceUSRP::setTxFrequency(DeviceUSRPParams *params, int channel, const uhd::tune_request_t& request, double rfFrequency)
+{
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+    const double margin = 90e6;
+    const bool tracked = (channel >= 0) && (channel < 2);
+    bool widen = false;
+
+    if (tracked && (twoChainRateLimit(usrp) > 0.0)) // AD936x device
+    {
+        widen = !params->m_txCalKnown[channel]
+            || (rfFrequency - params->m_txCalLow[channel] > margin)
+            || (params->m_txCalHigh[channel] - rfFrequency > margin);
+    }
+
+    double bandwidth = 0.0;
+
+    if (widen)
+    {
+        bandwidth = usrp->get_tx_bandwidth(channel);
+        usrp->set_tx_bandwidth(56e6, channel);
+    }
+
+    try
+    {
+        usrp->set_tx_freq(request, channel);
+    }
+    catch (...)
+    {
+        if (widen) {
+            usrp->set_tx_bandwidth(bandwidth, channel);
+        }
+        throw;
+    }
+
+    if (widen)
+    {
+        usrp->set_tx_bandwidth(bandwidth, channel);
+        params->m_txCalKnown[channel] = true;
+        params->m_txCalLow[channel] = rfFrequency;
+        params->m_txCalHigh[channel] = rfFrequency;
+    }
+    else if (tracked)
+    {
+        params->m_txCalLow[channel] = std::min(params->m_txCalLow[channel], rfFrequency);
+        params->m_txCalHigh[channel] = std::max(params->m_txCalHigh[channel], rfFrequency);
+    }
+}
+
+void DeviceUSRP::txCalibrated(DeviceUSRPParams *params, int channel)
+{
+    if ((channel < 0) || (channel > 1)) {
+        return;
+    }
+
+    try
+    {
+        const double frequency = params->getDevice()->get_tx_freq(channel);
+        params->m_txCalKnown[channel] = true;
+        params->m_txCalLow[channel] = frequency;
+        params->m_txCalHigh[channel] = frequency;
+    }
+    catch (const std::exception&)
+    {
+        params->m_txCalKnown[channel] = false; // The next retune opens the filter
+    }
 }
 
 void DeviceUSRP::streamCreated(DeviceUSRPParams *params, bool rx, int channel)

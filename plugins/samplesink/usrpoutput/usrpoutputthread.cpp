@@ -521,7 +521,7 @@ void USRPOutputThread::applyDeviceSettings(
                 uhd::tune_request_t tuneRequest = settings.m_loOffset != 0
                     ? uhd::tune_request_t(deviceCenterFrequency, settings.m_loOffset)
                     : uhd::tune_request_t(deviceCenterFrequency);
-                device->set_tx_freq(tuneRequest, channel);
+                DeviceUSRP::setTxFrequency(deviceParams, channel, tuneRequest, (double) deviceCenterFrequency + settings.m_loOffset);
                 qDebug("USRPOutputThread::applyDeviceSettings: frequency set to %lld with LO offset %d", deviceCenterFrequency, settings.m_loOffset);
             });
         }

@@ -339,7 +339,7 @@ void USRPMIMOWorker::applyDeviceSettings(
                     : uhd::tune_request_t(deviceCenterFrequency);
 
                 for (int channel = 0; channel < nbTx; channel++) {
-                    device->set_tx_freq(tuneRequest, channel);
+                    DeviceUSRP::setTxFrequency(deviceParams, channel, tuneRequest, (double) deviceCenterFrequency + settings.m_txLOOffset);
                 }
                 qDebug("USRPMIMOWorker::applyDeviceSettings: Tx frequency set to %lld with LO offset %d", deviceCenterFrequency, settings.m_txLOOffset);
             });

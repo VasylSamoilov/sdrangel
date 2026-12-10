@@ -469,6 +469,7 @@ bool USRPOutput::acquireChannel(const USRPOutputSettings& settings)
 
             m_streamId = usrp->get_tx_stream(stream_args);
             DeviceUSRP::streamCreated(m_deviceShared.m_deviceParams, false, m_deviceShared.m_channel);
+            DeviceUSRP::txCalibrated(m_deviceShared.m_deviceParams, m_deviceShared.m_channel); // with the filter opened above
 
             // Match our transmit buffer size to what UHD uses
             m_bufSamples = m_streamId->get_max_num_samps();

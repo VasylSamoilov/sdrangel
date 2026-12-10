@@ -87,6 +87,16 @@ public:
      */
     static uhd::rx_streamer::sptr getRxStreamWithWideTxFilter(DeviceUSRPParams *params, const uhd::stream_args_t& args);
 
+    /**
+     * Set the Tx frequency of a channel. On AD936x devices (B2xx), UHD re-runs the Tx LO leakage calibration when the
+     * LO moves more than 100 MHz from where it last ran: then the Tx filter is opened while tuning and set back.
+     * rfFrequency is the LO frequency the request gives. Call with the device mutex held.
+     */
+    static void setTxFrequency(DeviceUSRPParams *params, int channel, const uhd::tune_request_t& request, double rfFrequency);
+
+    /** Call after the Tx LO leakage calibration ran with the Tx filter open (a stream was created), with the device mutex held */
+    static void txCalibrated(DeviceUSRPParams *params, int channel);
+
     /** Call when the stream of a single channel has been created or destroyed, with the device mutex held */
     static void streamCreated(DeviceUSRPParams *params, bool rx, int channel);
     static void streamDestroyed(DeviceUSRPParams *params, bool rx, int channel);
