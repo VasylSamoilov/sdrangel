@@ -962,6 +962,7 @@ bool USRPOutput::handleMessage(const Message& message)
         }
         // Master clock rate is common between all buddies
         int masterClockRate = report.getMasterClockRate();
+        const bool masterClockChanged = (masterClockRate > 0) && (masterClockRate != m_settings.m_masterClockRate);
         if (masterClockRate > 0)
             m_settings.m_masterClockRate = masterClockRate;
         qDebug() << "USRPOutput::handleMessage MsgReportBuddyChange";
@@ -976,7 +977,17 @@ bool USRPOutput::handleMessage(const Message& message)
         {
             QMutexLocker threadLocker(&m_threadMutex);
 
-            if (m_usrpOutputThread) {
+            if (m_usrpOutputThread)
+            {
+                // On AD936x devices (B2xx), a master clock rate change reconfigures the chip: UHD resets the
+                // analog bandwidth (it restores the Tx gain), as after our own rate change, where the thread
+                // re-applies it. Do the same when a buddy changed it
+                if (masterClockChanged)
+                {
+                    QList<QString> keys = {"lpfBW"};
+                    m_usrpOutputThread->getInputMessageQueue()->push(MsgConfigureUSRP::create(m_settings, keys, false));
+                }
+
                 m_usrpOutputThread->getInputMessageQueue()->push(DeviceUSRPShared::MsgReadDeviceSampleRate::create());
             }
         }
