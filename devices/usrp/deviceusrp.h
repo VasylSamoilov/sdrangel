@@ -80,6 +80,13 @@ public:
      */
     static bool prepareStream(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
 
+    /**
+     * Create an Rx stream, with the analog filters of the Tx streams in use set wide while it is created, then restored.
+     * On AD936x devices (B2xx), creating a stream re-runs the Tx LO leakage calibration, which done with a narrow Tx
+     * filter leaves a strong LO leak (see USRPOutput::acquireChannel). Call with the device mutex held.
+     */
+    static uhd::rx_streamer::sptr getRxStreamWithWideTxFilter(DeviceUSRPParams *params, const uhd::stream_args_t& args);
+
     /** Call when the stream of a single channel has been created or destroyed, with the device mutex held */
     static void streamCreated(DeviceUSRPParams *params, bool rx, int channel);
     static void streamDestroyed(DeviceUSRPParams *params, bool rx, int channel);

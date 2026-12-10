@@ -414,6 +414,61 @@ bool DeviceUSRP::prepareStream(DeviceUSRPParams *params, bool rx, int channel, d
     }
 }
 
+uhd::rx_streamer::sptr DeviceUSRP::getRxStreamWithWideTxFilter(DeviceUSRPParams *params, const uhd::stream_args_t& args)
+{
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+    std::vector<std::pair<size_t, double>> txBandwidths; // Tx channel, bandwidth to restore
+
+    // Measured on a B210 transmitting zeros with a 2 MHz Tx filter: starting an Rx stream raised the LO leak from
+    // 28 to 55 dB above the noise floor of a second receiver, while with a 20 MHz filter it stayed at 30 to 31 dB
+    if (twoChainRateLimit(usrp) > 0.0) // AD936x device
+    {
+        for (size_t channel = 0; channel < 2; channel++)
+        {
+            if (!params->m_txStreamInUse[channel]) {
+                continue;
+            }
+
+            try
+            {
+                const double bandwidth = usrp->get_tx_bandwidth(channel);
+                usrp->set_tx_bandwidth(56e6, channel);
+                txBandwidths.push_back({channel, bandwidth});
+            }
+            catch (const std::exception& e)
+            {
+                qWarning() << "DeviceUSRP::getRxStreamWithWideTxFilter: could not widen Tx channel" << channel << "filter:" << e.what();
+            }
+        }
+    }
+
+    auto restore = [&]() {
+        for (const auto& txBandwidth : txBandwidths)
+        {
+            try {
+                usrp->set_tx_bandwidth(txBandwidth.second, txBandwidth.first);
+            } catch (const std::exception& e) {
+                qWarning() << "DeviceUSRP::getRxStreamWithWideTxFilter: could not restore Tx channel" << txBandwidth.first << "filter:" << e.what();
+            }
+        }
+    };
+
+    uhd::rx_streamer::sptr stream;
+
+    try
+    {
+        stream = usrp->get_rx_stream(args);
+    }
+    catch (...)
+    {
+        restore();
+        throw;
+    }
+
+    restore();
+    return stream;
+}
+
 void DeviceUSRP::streamCreated(DeviceUSRPParams *params, bool rx, int channel)
 {
     if ((channel >= 0) && (channel < 2)) {

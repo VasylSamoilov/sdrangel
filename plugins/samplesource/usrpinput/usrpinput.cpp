@@ -484,7 +484,7 @@ bool USRPInput::acquireChannel(const USRPInputSettings& settings)
             uhd::stream_args_t stream_args(cpu_format, wire_format);
             stream_args.channels = channel_nums;
 
-            m_streamId = usrp->get_rx_stream(stream_args);
+            m_streamId = DeviceUSRP::getRxStreamWithWideTxFilter(m_deviceShared.m_deviceParams, stream_args);
             DeviceUSRP::streamCreated(m_deviceShared.m_deviceParams, true, m_deviceShared.m_channel);
 
             // Read multiple packets per recv() call at high sample rates, to reduce overhead
