@@ -22,6 +22,7 @@
 #include <cstring>
 #include <cmath>
 #include <regex>
+#include <stdexcept>
 #include <algorithm>
 #include <numeric>
 #include <thread>
@@ -381,6 +382,48 @@ bool DeviceUSRP::holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channe
     return true;
 }
 
+// Measured on a B2xx with UHD only (no SDRangel): Tx streams of one channel each at 7.68 MS/s (a tone) and 1.92 MS/s
+// (zeros): while both ran, the tone was gone (57 dB above the noise floor of a second receiver -> 1 dB) and its
+// channel underflowed about 470 times per second, with the master clock at 30.72 MHz and with UHD choosing it (61.44).
+// At 7.68 MS/s both, the tone stayed at 56 dB. UHD doesn't refuse this, so it's refused here, with the reason shown.
+// A MIMO device set runs both channels at one rate. m_mutex must be held
+bool DeviceUSRP::txRatesConflict(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error)
+{
+    if (rx || (channel < 0) || (channel > 1) || !params->m_txStreamInUse[1 - channel]) {
+        return false;
+    }
+
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+
+    if (twoChainRateLimit(usrp) == 0.0) { // Not an AD936x device
+        return false;
+    }
+
+    const double otherRate = getSampleRate(usrp, false, 1 - channel);
+
+    if (std::abs(otherRate - sampleRate) < 1.0) {
+        return false;
+    }
+
+    error = QString("Tx channel %1 runs at %2 MS/s: with both Tx channels in use they need the same sample rate")
+        .arg(1 - channel).arg(otherRate / 1e6);
+    return true;
+}
+
+bool DeviceUSRP::txRateFixed(DeviceUSRPParams *params, int channel)
+{
+    if ((channel < 0) || (channel > 1) || !params->m_txStreamInUse[channel] || !params->m_txStreamInUse[1 - channel]
+        || params->m_streamFailed || !params->getDevice()) {
+        return false;
+    }
+
+    try {
+        return twoChainRateLimit(params->getDevice()) > 0.0;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 bool DeviceUSRP::prepareStream(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error)
 {
     uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
@@ -388,6 +431,18 @@ bool DeviceUSRP::prepareStream(DeviceUSRPParams *params, bool rx, int channel, d
 
     if ((limit == 0.0) || !bothChainsInUse(params, rx, channel)) {
         return true;
+    }
+
+    try
+    {
+        if (txRatesConflict(params, rx, channel, sampleRate, error)) {
+            return false;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        error = QString("Could not read the sample rate of the other Tx channel: %1").arg(e.what());
+        return false;
     }
 
     try
@@ -737,13 +792,18 @@ void DeviceUSRP::setSampleRate(DeviceUSRPParams *params, bool rx, int channel, d
     // Both chains in use, master clock rate held by holdTwoChainClock (See twoChainRateLimit): keep it within the limit
     {
         QMutexLocker deviceLocker(&params->m_mutex);
+        QString conflict;
+
+        if (txRatesConflict(params, rx, channel, sampleRate, conflict)) {
+            throw std::runtime_error(conflict.toStdString()); // what() is shown in the GUI as is
+        }
 
         if (params->m_twoChainClock && bothChainsInUse(params, rx, channel))
         {
             QString error;
 
             if (!holdTwoChainClock(params, rx, channel, sampleRate, error)) {
-                throw uhd::value_error(error.toStdString());
+                throw std::runtime_error(error.toStdString());
             }
 
             set();

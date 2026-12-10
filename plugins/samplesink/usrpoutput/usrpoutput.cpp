@@ -1052,7 +1052,8 @@ bool USRPOutput::handleMessage(const Message& message)
                         true, // success
                         active,
                         underflows,
-                        droppedPackets
+                        droppedPackets,
+                        DeviceUSRP::txRateFixed(m_deviceShared.m_deviceParams, m_deviceShared.m_channel)
                         );
                 m_deviceAPI->getSamplingDeviceGUIMessageQueue()->push(report);
             }

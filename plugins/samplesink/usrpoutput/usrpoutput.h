@@ -126,19 +126,22 @@ public:
         bool     getActive() const { return m_active; }
         uint32_t getUnderrun() const { return m_underrun; }
         uint32_t getDroppedPackets() const { return m_droppedPackets; }
+        bool     getRateFixed() const { return m_rateFixed; }
 
         static MsgReportStreamInfo* create(
                 bool     success,
                 bool     active,
                 uint32_t underrun,
-                uint32_t droppedPackets
+                uint32_t droppedPackets,
+                bool     rateFixed = false
                 )
         {
             return new MsgReportStreamInfo(
                     success,
                     active,
                     underrun,
-                    droppedPackets
+                    droppedPackets,
+                    rateFixed
                     );
         }
 
@@ -147,18 +150,21 @@ public:
         bool     m_active;              //!< Indicates whether the stream is currently active
         uint32_t m_underrun;            //!< FIFO underrun count
         uint32_t m_droppedPackets;      //!< Number of dropped packets by HW
+        bool     m_rateFixed;           //!< The sample rate can't change while the other Tx channel runs (See DeviceUSRP::txRateFixed)
 
         MsgReportStreamInfo(
                 bool     success,
                 bool     active,
                 uint32_t underrun,
-                uint32_t droppedPackets
+                uint32_t droppedPackets,
+                bool     rateFixed
                 ) :
             Message(),
             m_success(success),
             m_active(active),
             m_underrun(underrun),
-            m_droppedPackets(droppedPackets)
+            m_droppedPackets(droppedPackets),
+            m_rateFixed(rateFixed)
         { }
     };
 

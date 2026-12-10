@@ -76,7 +76,8 @@ public:
     /**
      * Call before creating the stream of a single channel, with the device mutex held. When the stream will put both
      * Rx or both Tx chains in use, checks that this and the other streams' sample rates are within the two chain limit
-     * and holds a master clock rate within it. Returns false with the reason in error when the stream can't be created.
+     * and holds a master clock rate within it. Both Tx streams need the same sample rate (See txRatesConflict).
+     * Returns false with the reason in error when the stream can't be created.
      */
     static bool prepareStream(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
 
@@ -107,6 +108,9 @@ public:
      */
     static void setBandwidth(DeviceUSRPParams *params, bool rx, int channel, double bandwidth);
 
+    /** Whether a Tx channel's sample rate can't change, as the Tx streams of both channels run (See txRatesConflict) */
+    static bool txRateFixed(DeviceUSRPParams *params, int channel);
+
     /** Whether a stream of another channel or direction than the given one exists. Call with the device mutex held */
     static bool otherStreamInUse(const DeviceUSRPParams *params, bool rx, int channel);
 
@@ -122,7 +126,8 @@ public:
      * Set sample rate of a single channel. If it can't be achieved with a master clock rate UHD chooses automatically
      * to also suit other channels' rates (E.g. a buddy's), the master clock rate is set for the requested rate,
      * and other channels' rates are coerced, so need to be read back. With both chains in use, the master clock rate
-     * is kept within the two chain limit, and a rate above it throws, leaving the rate unchanged.
+     * is kept within the two chain limit, and a rate above it throws, leaving the rate unchanged. So does a Tx rate other
+     * than that of the other Tx channel's stream in use.
      */
     static void setSampleRate(DeviceUSRPParams *params, bool rx, int channel, double sampleRate);
 
@@ -134,6 +139,7 @@ private:
     static bool holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
     static double clockRateFor(double sampleRate, double minClockRate, double maxClockRate);
     static void restoreTxBandwidth(DeviceUSRPParams *params, int channel, double previous);
+    static bool txRatesConflict(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
 
 public:
     /** Timeout for recv() and send(), in seconds */

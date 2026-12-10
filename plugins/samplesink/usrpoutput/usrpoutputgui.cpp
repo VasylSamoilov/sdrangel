@@ -36,6 +36,7 @@ USRPOutputGUI::USRPOutputGUI(DeviceUISet *deviceUISet, QWidget* parent) :
     ui(new Ui::USRPOutputGUI),
     m_settings(),
     m_sampleRateMode(true),
+    m_rateFixed(false),
     m_sampleRate(0),
     m_lastEngineState(DeviceAPI::StNotStarted),
     m_doApplySettings(true),
@@ -287,6 +288,14 @@ bool USRPOutputGUI::handleMessage(const Message& message)
         ui->underrunLabel->setToolTip(m_underrunStats.getToolTip("Red if underruns occurred. Cleared when restarting", "Underruns"));
         ui->droppedLabel->setToolTip(m_droppedStats.getToolTip("Red if packets were dropped. Cleared when restarting", "Dropped packets"));
 
+        const bool rateFixed = report.getSuccess() && report.getRateFixed();
+
+        if (rateFixed != m_rateFixed)
+        {
+            m_rateFixed = rateFixed;
+            displaySampleRate();
+        }
+
         return true;
     }
 
@@ -383,6 +392,15 @@ void USRPOutputGUI::displaySampleRate()
         ui->sampleRate->setToolTip("Baseband sample rate (S/s)");
         ui->deviceRateText->setToolTip("Host to device sample rate (S/s)");
         ui->deviceRateText->setText(tr("%1k").arg(QString::number(m_settings.m_devSampleRate / 1000.0f, 'g', 5)));
+    }
+
+    // While the other Tx channel runs, both need the same sample rate (See DeviceUSRP::txRatesConflict): show it fixed.
+    // Interpolation changes the host to device rate when the baseband rate is entered
+    ui->sampleRate->setEnabled(!m_rateFixed);
+    ui->swInterp->setEnabled(!m_rateFixed || m_sampleRateMode);
+
+    if (m_rateFixed) {
+        ui->sampleRate->setToolTip("Fixed while the other Tx channel runs: both Tx channels need the same sample rate");
     }
 
     ui->sampleRate->blockSignals(false);

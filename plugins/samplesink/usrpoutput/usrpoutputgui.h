@@ -61,6 +61,7 @@ private:
     USRPOutputSettings m_settings;
     QList<QString> m_settingsKeys;
     bool m_sampleRateMode; //!< true: device, false: base band sample rate update mode
+    bool m_rateFixed; //!< The sample rate can't change while the other Tx channel runs
     QTimer m_updateTimer;
     QTimer m_statusTimer;
     int m_sampleRate;
