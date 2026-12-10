@@ -578,6 +578,7 @@ bool USRPOutput::start()
         thread->setStream(m_streamId, m_bufSamples);
     }
     thread->setLog2Interpolation(settings.m_log2SoftInterp);
+    m_deviceShared.m_deviceParams->m_streamFailed = false; // A stream works again
 
     // Size FIFO for the sample rate, in case a resize was lost when stopping.
     // This is safe here, as we are in the device engine thread (the FIFO writer) and streaming (the reader) hasn't started.
@@ -1000,13 +1001,20 @@ bool USRPOutput::handleMessage(const Message& message)
 
         return true;
     }
+    else if (DSPGenerationError::match(message))
+    {
+        // From our thread, whose stream stopped on an error: put the device in error, showing why
+        const auto& error = static_cast<const DSPGenerationError&>(message);
+        m_deviceAPI->getDeviceEngineInputMessageQueue()->push(new DSPGenerationError(error.getErrorMessage()));
+        return true;
+    }
     else if (MsgGetDeviceInfo::match(message))
     {
         // Reading a sensor is quick, so do it here, but don't block the GUI thread
         // if the device is being configured in a device engine thread
         DeviceUSRPParams *deviceParams = m_deviceShared.m_deviceParams;
 
-        if (deviceParams && deviceParams->getDevice() && deviceParams->m_mutex.tryLock())
+        if (deviceParams && deviceParams->getDevice() && !deviceParams->m_streamFailed && deviceParams->m_mutex.tryLock())
         {
             double temperature = 0.0;
             bool temperatureValid = DeviceUSRP::getTemperature(deviceParams->getDevice(), false, m_deviceShared.m_channel, temperature);

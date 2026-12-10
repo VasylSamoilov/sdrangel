@@ -22,6 +22,7 @@
 
 #include <QDebug>
 
+#include "dsp/dspcommands.h"
 #include "dsp/samplesourcefifo.h"
 
 #include "usrp/deviceusrpparam.h"
@@ -35,6 +36,8 @@ USRPOutputThread::USRPOutputThread(DeviceUSRPParams *deviceParams, int channel, 
     m_packets(0),
     m_underflows(0),
     m_droppedPackets(0),
+    m_sending(false),
+    m_shortSends(0),
     m_buf(nullptr),
     m_bufSamples(0),
     m_sampleFifo(sampleFifo),
@@ -97,7 +100,11 @@ void USRPOutputThread::startWork()
 
 void USRPOutputThread::stopWork()
 {
-    if (!m_running) return; // return if not running
+    if (!m_running) // not running, or run() ended on an error: wait for it to finish
+    {
+        wait();
+        return;
+    }
 
     m_running = false;
     // run() ends the burst before exiting, so no underflow is reported when stopped,
@@ -129,6 +136,8 @@ void USRPOutputThread::run()
     m_startWaitMutex.unlock();
 
     qDebug("USRPOutputThread::run");
+    bool failed = false;
+    m_shortSends = 0;
 
     while (m_running)
     {
@@ -138,29 +147,55 @@ void USRPOutputThread::run()
         {
             const size_t sentSamples = m_stream->send(m_buf, writtenSamples, md, DeviceUSRP::m_streamTimeout);
             m_packets++;
-            if (sentSamples != writtenSamples) {
-                qDebug("USRPOutputThread::run sent %ld/%ld samples", sentSamples, writtenSamples);
+            m_sending = sentSamples > 0;
+
+            // Timed out: the rest of the samples are dropped
+            if ((qint32) sentSamples != writtenSamples)
+            {
+                if (m_shortSends++ % 100 == 0) {
+                    qWarning("USRPOutputThread::run: send timed out: sent %zu/%d samples (%u times)", sentSamples, writtenSamples, m_shortSends);
+                }
             }
         }
         catch (std::exception& e)
         {
-            qDebug() << "USRPOutputThread::run: exception: " << e.what();
+            // The stream can't continue (E.g. the device was unplugged). Show it: without this the thread
+            // kept calling send() at full speed while the device stayed "running" and the stream "active"
+            qWarning() << "USRPOutputThread::run: transmit stopped:" << e.what();
+            failed = true;
+
+            if (m_deviceParams) {
+                m_deviceParams->m_streamFailed = true;
+            }
+
+            QMutexLocker mutexLocker(&m_configMutex);
+
+            if (!m_detached && m_reportQueue) {
+                m_reportQueue->push(new DSPGenerationError(QString("Transmit stopped: %1").arg(e.what())));
+            }
+
+            break;
         }
 
         md.start_of_burst = false;
     }
 
     // End the burst, so the stream can be restarted cleanly, without an underflow being reported
-    try
+    // (not after a failure: the device may be gone)
+    if (!failed)
     {
-        md.end_of_burst = true;
-        m_stream->send(m_buf, 0, md);
-    }
-    catch (std::exception& e)
-    {
-        qDebug() << "USRPOutputThread::run: exception sending end of burst: " << e.what();
+        try
+        {
+            md.end_of_burst = true;
+            m_stream->send(m_buf, 0, md);
+        }
+        catch (std::exception& e)
+        {
+            qDebug() << "USRPOutputThread::run: exception sending end of burst: " << e.what();
+        }
     }
 
+    m_sending = false;
     m_running = false;
 }
 
@@ -239,6 +274,15 @@ void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint3
         return;
     }
 
+    // After a stream failed (E.g. the device was unplugged), don't call the device
+    if (m_deviceParams && m_deviceParams->m_streamFailed)
+    {
+        active = false;
+        underflows = m_underflows;
+        droppedPackets = m_droppedPackets;
+        return;
+    }
+
     // Don't wait for messages (default timeout is 0.1s), as this is called from the GUI thread
     // Drain all pending messages, so counts are accurate
     QMutexLocker asyncMsgLocker(&m_asyncMsgMutex);
@@ -262,7 +306,7 @@ void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint3
         qDebug() << "USRPOutputThread::getStreamStatus: exception: " << e.what();
     }
     //qDebug() << "USRPOutputThread::getStreamStatus " << m_packets << " " << m_underflows << " " << m_droppedPackets;
-    active = m_packets > 0;
+    active = m_running && m_sending;
     underflows = m_underflows;
     droppedPackets = m_droppedPackets;
 }

@@ -88,7 +88,9 @@ private:
     std::atomic<quint64> m_packets;
     std::atomic<quint32> m_underflows;
     std::atomic<quint32> m_droppedPackets;
-    QMutex m_asyncMsgMutex;             //!< Serialises recv_async_msg, which is called from different threads
+    std::atomic<bool> m_sending;        //!< Last send() sent samples, and run() still runs: the stream is active
+    quint32 m_shortSends;               //!< send() calls that timed out before sending all samples (run() only)
+    QMutex m_asyncMsgMutex;            //!< Serialises recv_async_msg, which is called from different threads
 
     uhd::tx_streamer::sptr m_stream;
     qint16 *m_buf;
