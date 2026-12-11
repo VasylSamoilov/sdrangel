@@ -171,13 +171,13 @@ In the tables of Networks and Carriers a right click on a cell copies its text, 
 
 <h3>12: Call</h3>
 
-A section of its own under the tabs: the call that is followed, large. It follows the selected phone of Mobiles, on the Console tab the call of the console, else the only call that is on; it stays with that phone from before its call, through its channel moves, to after it, until a call of another phone is followed.
+A section of its own under the tabs: one call, large. It follows the phone selected in Mobiles; on the Console tab the call of the console; with no phone selected the call it follows while that is on, else a call that is on. It stays with that phone from before its call, through its channel moves, to after it. With several calls the others are in their rows of Mobiles (each with its meters and speaker button), and the title says how many more there are: selecting a phone in Mobiles follows its call.
 
 * The title: the number of the phone (with the console when it is the console's call), the channel and "the last 2 s" during the call or "the whole call" after it. "No speech measured" when the call is not on a channel.
 * From the phone (demodulated) and to the phone: the level meter and the spectrum at twice their size, and the level in dB rms, the peak deviation in kHz and the share at the limit.
 * The phone as the network hears it, as in Mobiles.
-* The log lines of the phone (its number, or its six digits after X=) and of its channel, from before its call on; a line "--- number on channel n" marks the channel it is on.
-* The button at the right (pause while it follows, play when stopped): following, the meters and the log lines come in; stopped, they stay where they are.
+* The speaker button at the right listens in on the call, as the one of its row in Mobiles: both sides (the phone left, the far end right), the phone only, the far end only or off.
+* The lines of the Log tab about the phone (its number, or its six digits after X=) and of the channel of its call, from before its call on, in the same table: date, time, network, kind, phone (click: its row in Mobiles), what happened; repeats fold into one row ("x3 ..."); right click copies.
 
 <h2>Web API</h2>
 

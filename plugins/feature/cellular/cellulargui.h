@@ -191,7 +191,11 @@ private:
     const CellularSpeechSeen *speechOf(const QString& number) const;
     void fillNetworkCombos();
     void addLog(int network, const QString& text, int kind);
-    void appendLogRow(const LogLine& line);
+    // a table of log lines (the Log tab's, the Call section's): columns, phone link, copy menu
+    QTableWidget *makeLogTable(QWidget *parent);
+    void appendLogRow(QTableWidget *table, const LogLine& line);
+    void foldLogRow(QTableWidget *table, const LogLine& line);
+    void renderCallLog();
     bool logShown(const LogLine& line) const;
     void renderLog();
     QString networkName(int id) const;
@@ -217,8 +221,9 @@ private:
     QMap<QString, CellularSpeechSeen> m_speech; // the call meters, by number: the last report of its call
     // the Call section: the followed call drawn large, its phone's radio line and log
     CellularCallPanel *m_callPanel;
-    QPlainTextEdit *m_callLog;
-    ButtonSwitch *m_callFollow;             // off: the section stops where it is
+    QTableWidget *m_callLog;                // the Log tab's lines of the followed phone and its channel
+    bool m_callLastIsLast = false;          // its last row is the last line of the log (folds with it)
+    QToolButton *m_callListen;              // listening in on the followed call
     QString m_callNumber;                   // the phone of the followed call
     int m_callChannel = 0;
     int m_callNetwork = 0;
@@ -265,7 +270,6 @@ private:
     QSpinBox *m_consoleVolume;
     QSpinBox *m_consoleGain;
     ButtonSwitch *m_consoleAuto;
-    CellularSpeechLine *m_speechLine;           // under the tabs: the followed call
     // Test
     QComboBox *m_testNetwork;
     QComboBox *m_testPhone;

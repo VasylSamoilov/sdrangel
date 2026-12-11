@@ -1134,17 +1134,6 @@ void CellularGUI::buildUI()
     m_tabs->insertTab(TabNetworks, buildNetworks(), "Networks");
     m_tabs->insertTab(TabCarriers, buildCarriers(), "Carriers");
     layout->addWidget(m_tabs, 1);
-    m_speechLine = new CellularSpeechLine(main);
-    layout->addWidget(m_speechLine);
-    connect(m_speechLine, &CellularSpeechLine::listen, this, [this](const QString& number, int mode) {
-        for (int row = 0; row < m_phones->rowCount(); row++)
-        {
-            const QTableWidgetItem *item = m_phones->item(row, MobileName);
-            if (item && item->data(CellularMobileRole::Number).toString() == number) {
-                requestAction(item->data(CellularMobileRole::Network).toInt(), number, Cellular::MsgAction::Listen, QString(), mode);
-            }
-        }
-    });
     main->setMinimumWidth(0);
     // the tabs take the height of the window
     main->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -1165,26 +1154,32 @@ void CellularGUI::buildUI()
     QHBoxLayout *callTop = new QHBoxLayout();
     m_callPanel = new CellularCallPanel(call);
     callTop->addWidget(m_callPanel, 1);
-    m_callFollow = new ButtonSwitch(call);
-    QIcon follow;
-    follow.addFile(":/play.png", QSize(16, 16), QIcon::Normal, QIcon::Off);
-    follow.addFile(":/pause.png", QSize(16, 16), QIcon::Normal, QIcon::On);
-    m_callFollow->setIcon(follow);
-    m_callFollow->setChecked(true);
-    m_callFollow->setToolTip("Following the call (on): its meters and log lines come in. Off: they stop where they are");
-    callTop->addWidget(m_callFollow, 0, Qt::AlignTop);
+    // listening in on the call (as the speaker button of its row in Mobiles)
+    m_callListen = iconButton(nullptr, ":/sound_off.png", "Listen in on this call: both sides (the phone left, the far end "
+        "right), the phone only, the far end only, or off. It plays on the console's speaker");
+    m_callListen->setEnabled(false);
+    callTop->addWidget(m_callListen, 0, Qt::AlignTop);
     callLayout->addLayout(callTop);
-    connect(m_callFollow, &QToolButton::toggled, this, [this](bool on) {
-        if (on) {
-            showSpeech();
+    connect(m_callListen, &QToolButton::clicked, this, [this]() {
+        const CellularSpeechSeen *seen = m_callNumber.isEmpty() ? nullptr : speechOf(m_callNumber);
+        if (!seen || !seen->live()) {
+            return;
+        }
+        const int mode = CellularSpeechPaint::speakerMenu(m_callListen, m_callListen->mapToGlobal(QPoint(0, m_callListen->height())),
+            seen->call.listen);
+        for (int row = 0; row < m_phones->rowCount() && mode >= 0; row++)
+        {
+            const QTableWidgetItem *item = m_phones->item(row, MobileName);
+            if (item && item->data(CellularMobileRole::Number).toString() == m_callNumber) {
+                requestAction(item->data(CellularMobileRole::Network).toInt(), m_callNumber, Cellular::MsgAction::Listen, QString(), mode);
+            }
         }
     });
-    m_callLog = new QPlainTextEdit(call);
-    m_callLog->setReadOnly(true);
-    m_callLog->setMaximumBlockCount(500);
-    m_callLog->setLineWrapMode(QPlainTextEdit::NoWrap);
-    m_callLog->setFixedHeight(m_callLog->fontMetrics().lineSpacing() * 8 + 10);
-    m_callLog->setToolTip("The log lines of the phone of the followed call and of its channel (frames, levels, orders)");
+    // the Log tab's lines of the followed phone and of its channel, in the same table
+    m_callLog = makeLogTable(call);
+    m_callLog->setFixedHeight(m_callLog->verticalHeader()->defaultSectionSize() * 8 + m_callLog->horizontalHeader()->sizeHint().height() + 4);
+    m_callLog->setToolTip("The Log tab's lines of the followed phone and of the channel of its call: the date and time, the "
+        "network, the kind, the phone and what happened. Click a phone: its row in Mobiles. Right click: copy");
     callLayout->addWidget(m_callLog);
     call->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
@@ -1505,6 +1500,67 @@ void CellularGUI::powerLevels(QComboBox *box, bool amps)
     box->blockSignals(false);
 }
 
+QTableWidget *CellularGUI::makeLogTable(QWidget *parent)
+{
+    QTableWidget *table = makeTable(parent, {"Date", "Time", "Network", "Kind", "Phone", "What happened"});
+    // fixed widths: sizing 5000 rows to their contents on every line would be slow
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    table->horizontalHeader()->setStretchLastSection(true);
+    const QFontMetrics fm(table->font());
+    table->setColumnWidth(LogDate, fm.horizontalAdvance("Wed Sep 30 2026") + 12);
+    table->setColumnWidth(LogTime, fm.horizontalAdvance("00:00:00") + 12);
+    table->setColumnWidth(LogNetwork, fm.horizontalAdvance("Network 10") + 12);
+    table->setColumnWidth(LogKind, fm.horizontalAdvance("PHONE") + 16);
+    table->setColumnWidth(LogPhone, fm.horizontalAdvance("2162177526") + 12);
+    table->verticalHeader()->setDefaultSectionSize(fm.height() + 4);
+    table->setWordWrap(false);
+    connect(table, &QTableWidget::cellClicked, this, [this, table](int row, int col) {
+        const QTableWidgetItem *phone = table->item(row, LogPhone);
+        const QTableWidgetItem *network = table->item(row, LogNetwork);
+        if (col != LogPhone || !phone || phone->text().isEmpty() || !network) {
+            return;
+        }
+        const int mobile = mobileRow(systemOf(network->data(Qt::UserRole).toInt()), phone->text());
+        if (mobile >= 0)
+        {
+            m_tabs->setCurrentIndex(TabMobiles);
+            m_phones->selectRow(mobile);
+            m_phones->scrollToItem(m_phones->item(mobile, MobileName));
+        }
+    });
+    table->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(table, &QTableWidget::customContextMenuRequested, this, [table](const QPoint& pos) {
+        const QTableWidgetItem *item = table->itemAt(pos);
+        if (!item) {
+            return;
+        }
+        const auto lineOf = [table](int row) {
+            QStringList cells;
+            for (int col = 0; col < LogColumns; col++) {
+                cells.append(table->item(row, col) ? table->item(row, col)->text() : QString());
+            }
+            return cells.join('\t');
+        };
+        QMenu *menu = new QMenu(table);
+        connect(menu, &QMenu::aboutToHide, menu, &QMenu::deleteLater);
+        const QString cell = item->text();
+        const QString line = lineOf(item->row());
+        if (!cell.isEmpty()) {
+            menu->addAction("Copy", menu, [cell]() { QGuiApplication::clipboard()->setText(cell); });
+        }
+        menu->addAction("Copy the line", menu, [line]() { QGuiApplication::clipboard()->setText(line); });
+        menu->addAction(QString("Copy all %1 lines shown").arg(table->rowCount()), menu, [table, lineOf]() {
+            QStringList all;
+            for (int row = 0; row < table->rowCount(); row++) {
+                all.append(lineOf(row));
+            }
+            QGuiApplication::clipboard()->setText(all.join('\n'));
+        });
+        menu->popup(table->viewport()->mapToGlobal(pos));
+    });
+    return table;
+}
+
 QWidget *CellularGUI::buildLog()
 {
     QWidget *page = new QWidget(m_tabs);
@@ -1555,73 +1611,20 @@ QWidget *CellularGUI::buildLog()
     m_logEnable->setToolTip("Start/stop logging into the .csv file: every line of all networks, also the frames");
     m_logFilename = iconButton(nullptr, ":/save.png", QString());
     layout->addWidget(flowRow(page, {m_logNetwork, m_logKinds, m_logText, clear, m_logEnable, m_logFilename}));
-    m_log = makeTable(page, {"Date", "Time", "Network", "Kind", "Phone", "What happened"});
-    // fixed widths: sizing 5000 rows to their contents on every line would be slow
-    m_log->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    m_log->horizontalHeader()->setStretchLastSection(true);
-    const QFontMetrics fm(m_log->font());
-    m_log->setColumnWidth(LogDate, fm.horizontalAdvance("Wed Sep 30 2026") + 12);
-    m_log->setColumnWidth(LogTime, fm.horizontalAdvance("00:00:00") + 12);
-    m_log->setColumnWidth(LogNetwork, fm.horizontalAdvance("Network 10") + 12);
-    m_log->setColumnWidth(LogKind, fm.horizontalAdvance("PHONE") + 16);
-    m_log->setColumnWidth(LogPhone, fm.horizontalAdvance("2162177526") + 12);
-    m_log->verticalHeader()->setDefaultSectionSize(fm.height() + 4);
-    m_log->setWordWrap(false);
+    m_log = makeLogTable(page);
     m_log->setToolTip("The events of the networks, one per row: the date and time, the network, the kind, the phone the line is "
         "about and what happened (the tooltip of a row has the whole text). Rows stay where they are; the table "
         "follows the newest line only while it is scrolled to the end. Click a phone: its row in Mobiles. Right "
         "click: copy the cell, the line or all lines shown");
     layout->addWidget(m_log);
-    connect(m_log, &QTableWidget::cellClicked, this, [this](int row, int col) {
-        const QTableWidgetItem *phone = m_log->item(row, LogPhone);
-        const QTableWidgetItem *network = m_log->item(row, LogNetwork);
-        if (col != LogPhone || !phone || phone->text().isEmpty() || !network) {
-            return;
-        }
-        const int mobile = mobileRow(systemOf(network->data(Qt::UserRole).toInt()), phone->text());
-        if (mobile >= 0)
-        {
-            m_tabs->setCurrentIndex(TabMobiles);
-            m_phones->selectRow(mobile);
-            m_phones->scrollToItem(m_phones->item(mobile, MobileName));
-        }
-    });
-    m_log->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(m_log, &QTableWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-        const QTableWidgetItem *item = m_log->itemAt(pos);
-        if (!item) {
-            return;
-        }
-        const auto lineOf = [this](int row) {
-            QStringList cells;
-            for (int col = 0; col < LogColumns; col++) {
-                cells.append(m_log->item(row, col) ? m_log->item(row, col)->text() : QString());
-            }
-            return cells.join('\t');
-        };
-        QMenu *menu = new QMenu(m_log);
-        connect(menu, &QMenu::aboutToHide, menu, &QMenu::deleteLater);
-        const QString cell = item->text();
-        const QString line = lineOf(item->row());
-        if (!cell.isEmpty()) {
-            menu->addAction("Copy", menu, [cell]() { QGuiApplication::clipboard()->setText(cell); });
-        }
-        menu->addAction("Copy the line", menu, [line]() { QGuiApplication::clipboard()->setText(line); });
-        menu->addAction(QString("Copy all %1 lines shown").arg(m_log->rowCount()), menu, [this, lineOf]() {
-            QStringList all;
-            for (int row = 0; row < m_log->rowCount(); row++) {
-                all.append(lineOf(row));
-            }
-            QGuiApplication::clipboard()->setText(all.join('\n'));
-        });
-        menu->popup(m_log->viewport()->mapToGlobal(pos));
-    });
 
     connect(m_logNetwork, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { renderLog(); });
     connect(m_logText, &QLineEdit::textChanged, this, [this]() { renderLog(); });
     connect(clear, &QToolButton::clicked, this, [this]() {
         m_logLines.clear();
         m_log->setRowCount(0);
+        m_callLog->setRowCount(0);
+        m_callLastIsLast = false;
     });
     connect(m_logEnable, &ButtonSwitch::clicked, this, [this](bool checked) {
         m_settings.m_logEnabled = checked;
@@ -3009,74 +3012,63 @@ const CellularSpeechSeen *CellularGUI::speechOf(const QString& number) const
     return it == m_speech.constEnd() ? nullptr : &it.value();
 }
 
-// The status line follows the selected phone (its call, or its last call), else the only call
-// that is on.
+// The Call section follows one phone, from before its call, through its channel moves, to after
+// it: the phone selected in Mobiles; on the Console tab the console's call; with no phone
+// selected the call it follows while that is on, else a call that is on (the others are in their
+// rows of Mobiles, each with its meters and speaker button).
 void CellularGUI::showSpeech()
 {
     const QModelIndexList rows = m_phones->selectionModel()->selectedRows();
     const QTableWidgetItem *item = rows.isEmpty() ? nullptr : m_phones->item(rows.first().row(), MobileName);
     QString number = item ? item->data(CellularMobileRole::Number).toString() : QString();
-    const CellularSpeechSeen *seen = number.isEmpty() ? nullptr : speechOf(number);
     const bool console = m_consoleReport.m_state != Cellular::MsgReportConsole::Idle && !m_consoleReport.m_peer.isEmpty();
+    int live = 0;
+    QString anyLive;
+    for (auto it = m_speech.constBegin(); it != m_speech.constEnd(); ++it)
+    {
+        if (it->live())
+        {
+            live++;
+            anyLive = it->call.phone;
+        }
+    }
 
-    // on the Console tab: the call of the console (its other side, a phone of a network)
     if (console && m_tabs->currentWidget() == m_consolePage)
     {
+        // the call of the console (its other side, a phone of a network)
         number = m_consoleReport.m_peer;
-        seen = speechOf(number);
     }
-    else if (!seen)
+    else if (number.isEmpty())
     {
-        int live = 0;
-        for (auto it = m_speech.constBegin(); it != m_speech.constEnd(); ++it)
-        {
-            if (it->live())
-            {
-                live++;
-                seen = &it.value();
-            }
-        }
-        if (live != 1) {
-            seen = nullptr;
-        }
-        number = seen ? seen->call.phone : console ? m_consoleReport.m_peer : number;
+        const CellularSpeechSeen *current = m_callNumber.isEmpty() ? nullptr : speechOf(m_callNumber);
+        number = current && current->live() ? m_callNumber : !anyLive.isEmpty() ? anyLive
+            : console ? m_consoleReport.m_peer : m_callNumber;
     }
-    m_speechLine->show(seen);
     showConsoleRadio();
 
-    // The Call section follows a phone from before its call, through its channel moves, to after
-    // it, until a call of another phone is followed; stopped, it keeps what it shows.
-    if (!m_callFollow->isChecked()) {
-        return;
-    }
     if (!number.isEmpty() && number != m_callNumber)
     {
         m_callNumber = number;
         m_callNetwork = number == m_consoleReport.m_peer && m_consoleReport.m_network ? m_consoleReport.m_network
             : item && item->data(CellularMobileRole::Number).toString() == number ? item->data(CellularMobileRole::Network).toInt() : 0;
-        m_callChannel = 0;
-        m_callLog->clear();
+        const CellularSpeechSeen *seen = speechOf(number);
+        m_callChannel = seen && seen->live() ? seen->call.channel : 0;
         // what the phone did before: the lines that name it
-        for (const LogLine& line : m_logLines)
-        {
-            if (callLine(line.network, line.text)) {
-                m_callLog->appendPlainText(line.time + " " + line.text);
-            }
-        }
+        renderCallLog();
     }
     const CellularSpeechSeen *followed = m_callNumber.isEmpty() ? nullptr : speechOf(m_callNumber);
-    const int channel = followed && followed->live() ? followed->call.channel : 0;
-    if (channel != m_callChannel)
-    {
-        // its channel's lines from now on (the channel it moved to)
-        m_callChannel = channel;
-        if (channel > 0) {
-            m_callLog->appendPlainText(QString("--- %1 on channel %2").arg(m_callNumber).arg(channel));
-        }
-    }
+    const bool followedLive = followed && followed->live();
+    // the lines of the channel it is on (it moved: of the new one from now on)
+    m_callChannel = followedLive ? followed->call.channel : 0;
+    m_callListen->setEnabled(followedLive);
+    m_callListen->setIcon(QIcon(followedLive && followed->call.listen > 0 ? ":/sound_on.png" : ":/sound_off.png"));
     QString title = m_callNumber;
     if (console && m_callNumber == m_consoleReport.m_peer) {
         title += " with the console";
+    }
+    const int others = live - (followedLive ? 1 : 0);
+    if (others > 0) {
+        title = QString("%1 (%2 more call%3: select a phone in Mobiles)").arg(title).arg(others).arg(others > 1 ? "s" : "");
     }
     m_callPanel->show(followed, title, radioOf(m_callNumber));
 }
@@ -3383,7 +3375,20 @@ static QString logText(const QString& text, int repeat)
 
 // One line as the last row of the table: the kind as a coloured badge; the text as it came (it
 // may carry what a phone sent), whole in the tooltip.
-void CellularGUI::appendLogRow(const LogLine& line)
+// the last row of a table counts the line again ("x3 ..."), with the time of the newest
+void CellularGUI::foldLogRow(QTableWidget *table, const LogLine& line)
+{
+    const int row = table->rowCount() - 1;
+    if (row < 0) {
+        return;
+    }
+    table->item(row, LogDate)->setText(line.when.date().toString());
+    table->item(row, LogTime)->setText(line.when.time().toString());
+    table->item(row, LogText)->setText(logText(line.text, line.repeat));
+    table->item(row, LogText)->setToolTip(logText(line.text, line.repeat));
+}
+
+void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
 {
     using K = Cellular::MsgReportLog;
     // by kind: Event (no badge), Frame, Call, Sms, Mwi, Power, Phone, Tone, Network, Warning
@@ -3392,9 +3397,9 @@ void CellularGUI::appendLogRow(const LogLine& line)
         QColor(0x6b, 0x4a, 0x2b), QColor(0x2b, 0x48, 0x67), QColor(0x2b, 0x5b, 0x5b), QColor(0x3b, 0x3b, 0x5b), QColor(0x7a, 0x2b, 0x2b)
     };
     const int kind = (line.kind >= K::Event && line.kind <= K::Warning) ? line.kind : K::Event;
-    const int row = m_log->rowCount();
+    const int row = table->rowCount();
 
-    m_log->insertRow(row);
+    table->insertRow(row);
     const QString texts[] = {line.when.date().toString(), line.when.time().toString(),
         line.network ? networkName(line.network) : QString("tester"),
         K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text),
@@ -3423,7 +3428,7 @@ void CellularGUI::appendLogRow(const LogLine& line)
             item->setForeground(QColor(0x6a, 0xa5, 0xe6));
             item->setToolTip("Click: this phone in Mobiles");
         }
-        m_log->setItem(row, col, item);
+        table->setItem(row, col, item);
     }
 }
 
@@ -3441,13 +3446,11 @@ void CellularGUI::addLog(int network, const QString& text, int kind)
             last.repeat++;
             last.when = now;
             last.time = line.time;
-            const int row = m_log->rowCount() - 1;
-            if (logShown(last) && row >= 0)
-            {
-                m_log->item(row, LogDate)->setText(now.date().toString());
-                m_log->item(row, LogTime)->setText(now.time().toString());
-                m_log->item(row, LogText)->setText(logText(text, last.repeat));
-                m_log->item(row, LogText)->setToolTip(logText(text, last.repeat));
+            if (logShown(last)) {
+                foldLogRow(m_log, last);
+            }
+            if (m_callLastIsLast) {
+                foldLogRow(m_callLog, last);
             }
             return;
         }
@@ -3456,8 +3459,19 @@ void CellularGUI::addLog(int network, const QString& text, int kind)
     if (m_logLines.size() > static_cast<size_t>(m_maxLogLines)) {
         m_logLines.pop_front();
     }
-    if (m_callFollow->isChecked() && callLine(network, text)) {
-        m_callLog->appendPlainText(line.time + " " + text);
+    // the Call section: the lines of the followed phone and its channel
+    m_callLastIsLast = callLine(network, text);
+    if (m_callLastIsLast)
+    {
+        QScrollBar *bar = m_callLog->verticalScrollBar();
+        const bool atEnd = bar->value() >= bar->maximum();
+        appendLogRow(m_callLog, line);
+        if (m_callLog->rowCount() > m_maxLogLines) {
+            m_callLog->removeRow(0);
+        }
+        if (atEnd) {
+            m_callLog->scrollToBottom();
+        }
     }
     if (!logShown(line)) {
         return;
@@ -3466,7 +3480,7 @@ void CellularGUI::addLog(int network, const QString& text, int kind)
     QScrollBar *bar = m_log->verticalScrollBar();
     const bool atEnd = bar->value() >= bar->maximum();
 
-    appendLogRow(line);
+    appendLogRow(m_log, line);
     if (m_log->rowCount() > m_maxLogLines) {
         m_log->removeRow(0);
     }
@@ -3482,11 +3496,28 @@ void CellularGUI::renderLog()
     for (const LogLine& line : m_logLines)
     {
         if (logShown(line)) {
-            appendLogRow(line);
+            appendLogRow(m_log, line);
         }
     }
     m_log->setUpdatesEnabled(true);
     m_log->scrollToBottom();
+}
+
+// the Call section's table anew: the lines of the followed phone (and of its channel now)
+void CellularGUI::renderCallLog()
+{
+    m_callLog->setUpdatesEnabled(false);
+    m_callLog->setRowCount(0);
+    m_callLastIsLast = false;
+    for (const LogLine& line : m_logLines)
+    {
+        m_callLastIsLast = callLine(line.network, line.text);
+        if (m_callLastIsLast) {
+            appendLogRow(m_callLog, line);
+        }
+    }
+    m_callLog->setUpdatesEnabled(true);
+    m_callLog->scrollToBottom();
 }
 
 // ---- the plumbing of a feature GUI ----

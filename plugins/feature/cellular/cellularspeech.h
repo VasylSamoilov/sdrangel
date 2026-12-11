@@ -77,32 +77,6 @@ private:
     Speaker m_speaker;
 };
 
-// The status line: the call the operator follows (the selected phone, or the only call) with its
-// last 2 s both ways, or the last call of the selected phone (whole call, dimmed). Hidden when
-// there is nothing to show.
-class CellularSpeechLine : public QWidget
-{
-    Q_OBJECT
-
-public:
-    explicit CellularSpeechLine(QWidget *parent = nullptr);
-    void show(const CellularSpeechSeen *seen);      // null: hidden
-
-signals:
-    // the speaker button was clicked and a mode picked (the call shown)
-    void listen(const QString& number, int mode);
-
-protected:
-    void paintEvent(QPaintEvent *event) override;
-    void mousePressEvent(QMouseEvent *event) override;
-    QSize sizeHint() const override;
-    QSize minimumSizeHint() const override;
-
-private:
-    CellularCallSpeech m_call;
-    bool m_live = false;
-};
-
 // The call meters drawn large (as the proposal's hover card): a title, each direction with its
 // level and spectrum at twice the size and its numbers, then the phone's radio line (Mobiles).
 class CellularCallPanel : public QWidget
