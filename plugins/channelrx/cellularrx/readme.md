@@ -33,7 +33,7 @@ The tooltip has the network, the offset of the carrier from the center of the st
 
 SDRangel's scope on one carrier, at the carrier rate of 48 kS/s; closed at the start, and nothing is taken from the carrier while it is closed. Carrier: the one shown. Ch 1 and Ch 2: the signals of the scope's two channels:
 
-* FM: the discriminator, 1 = 10 kHz deviation. The scope starts with it in time, 10 ms, triggered on its rising edge through 0: where the trace sits is the frequency offset of the phone (0.1 = 1 kHz), how far it swings the deviation. With the trace two bits long and persistence it is the eye of the 10 kbit/s data of AMPS, TACS and JTACS.
+* FM: the discriminator, 1 = 10 kHz deviation. The scope starts with it in time, 10 ms, triggered on its rising edge through 0: where the trace sits is the frequency offset of the phone (0.1 = 1 kHz), how far it swings the deviation.
 * MagSq: the power of the carrier.
 * I, Q: the carrier after its channel filter (full scale 1); in XY its path, a circle for an FM carrier of constant level.
 

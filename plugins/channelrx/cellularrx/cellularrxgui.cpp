@@ -89,8 +89,8 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     layout->addWidget(m_chips);
     carriers->setMinimumHeight(60);
 
-    // the scope of one carrier, as the paging demodulator's: two signals to its channels (XY: the
-    // constellation; time with a level trigger and persistence: the eye); closed at the start
+    // the scope of one carrier, as the paging demodulator's: two signals to its channels; closed at
+    // the start
     m_scopeWidget = new QWidget(rollupContents);
     m_scopeWidget->setObjectName("scope");
     m_scopeWidget->setWindowTitle("Scope");
@@ -109,9 +109,9 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     // FM first: its level is the frequency offset (0.1 = 1 kHz), its swing the deviation
     m_scopeSignal1->setCurrentIndex(CellularRxBaseband::ScopeFm);
     m_scopeSignal2->setCurrentIndex(CellularRxBaseband::ScopeMagSq);
-    const QString signalTip = "I and Q: the carrier after its channel filter (full scale 1; I and Q in XY: the "
-        "constellation, an FSK carrier draws its two arcs). MagSq: its power. FM: the discriminator, 1 = 10 kHz "
-        "deviation (in time with a level trigger at 0 and persistence: the eye of AMPS, TACS and JTACS data)";
+    const QString signalTip = "FM: the discriminator, 1 = 10 kHz deviation (where it sits: the frequency offset; "
+        "its swing: the deviation). MagSq: the carrier's power. I and Q: the carrier after its channel filter "
+        "(full scale 1; in XY a circle for an FM carrier of constant level)";
     m_scopeSignal1->setToolTip("Scope channel 1 (X in XY). " + signalTip);
     m_scopeSignal2->setToolTip("Scope channel 2 (Y in XY). " + signalTip);
     choice->addWidget(new QLabel("Carrier", m_scopeWidget));
