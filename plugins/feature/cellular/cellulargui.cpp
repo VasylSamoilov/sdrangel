@@ -70,6 +70,7 @@
 #include "gui/rollupcontents.h"
 #include "maincore.h"
 
+#include "ampsesn.h"
 #include "nmtplan.h"
 
 #include "cellularbook.h"
@@ -2503,6 +2504,13 @@ void CellularGUI::showMobiles()
             }
             if (!r->value(modemnmt::NmtPhoneRecord::VoiceMail).empty()) {
                 chips << QString("VM %1|#2b5b47").arg(QString::fromStdString(r->value(modemnmt::NmtPhoneRecord::VoiceMail)));
+            }
+            if (r->esn != 0)
+            {
+                // the maker by the code of its ESN (the TIA list), else the code
+                const uint8_t code = static_cast<uint8_t>(r->esn >> 24);
+                const char *maker = modemamps::ampsManufacturer(code);
+                chips << QString("%1|#3a3a3a").arg(maker ? QString::fromLatin1(maker) : QString("maker %1").arg(code));
             }
         }
         // what waits for it on the network that knows it

@@ -287,6 +287,7 @@ public:
             float quality = 0.0f;       // of the last frame, 0..1
             int power = -1;             // power level 0..3 in its frames, -1 not known
             QString lastFrame;          // type of its last frame
+            quint32 esn = 0;            // AMPS family: its electronic serial number, 0 not known
             // what it showed of itself (kept over restarts of the network), empty if not known
             QString password;           // K, three digits
             QString dialled;            // the numbers it dialled, the newest first

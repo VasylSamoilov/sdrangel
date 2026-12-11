@@ -27,6 +27,7 @@
 #include <QTableView>
 #include <QVBoxLayout>
 
+#include "ampsesn.h"
 #include "cellularmobiles.h"
 
 namespace
@@ -214,7 +215,9 @@ CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& recor
     };
     if (modemcellular::ampsFamily(record.system))
     {
-        finish(260);
+        // the serial number it registers with, and its maker by the code (the TIA list)
+        info("ESN", record.esn ? QString::fromStdString(modemamps::ampsEsnText(record.esn)) : QString());
+        finish(280);
         return;
     }
     section("Network");

@@ -56,6 +56,8 @@ SWGCellularMobile::SWGCellularMobile() {
     m_last_seen_isSet = false;
     last_seen_network = nullptr;
     m_last_seen_network_isSet = false;
+    esn = nullptr;
+    m_esn_isSet = false;
 }
 
 SWGCellularMobile::~SWGCellularMobile() {
@@ -92,6 +94,8 @@ SWGCellularMobile::init() {
     m_last_seen_isSet = false;
     last_seen_network = new QString("");
     m_last_seen_network_isSet = false;
+    esn = new QString("");
+    m_esn_isSet = false;
 }
 
 void
@@ -136,6 +140,9 @@ SWGCellularMobile::cleanup() {
     if(last_seen_network != nullptr) { 
         delete last_seen_network;
     }
+    if(esn != nullptr) { 
+        delete esn;
+    }
 }
 
 SWGCellularMobile*
@@ -176,6 +183,8 @@ SWGCellularMobile::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&last_seen, pJson["lastSeen"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&last_seen_network, pJson["lastSeenNetwork"], "QString", "QString");
+    
+    ::SWGSDRangel::setValue(&esn, pJson["esn"], "QString", "QString");
     
 }
 
@@ -234,6 +243,9 @@ SWGCellularMobile::asJsonObject() {
     }
     if(last_seen_network != nullptr && *last_seen_network != QString("")){
         toJsonValue(QString("lastSeenNetwork"), last_seen_network, obj, QString("QString"));
+    }
+    if(esn != nullptr && *esn != QString("")){
+        toJsonValue(QString("esn"), esn, obj, QString("QString"));
     }
 
     return obj;
@@ -379,6 +391,16 @@ SWGCellularMobile::setLastSeenNetwork(QString* last_seen_network) {
     this->m_last_seen_network_isSet = true;
 }
 
+QString*
+SWGCellularMobile::getEsn() {
+    return esn;
+}
+void
+SWGCellularMobile::setEsn(QString* esn) {
+    this->esn = esn;
+    this->m_esn_isSet = true;
+}
+
 
 bool
 SWGCellularMobile::isSet(){
@@ -424,6 +446,9 @@ SWGCellularMobile::isSet(){
             isObjectUpdated = true; break;
         }
         if(last_seen_network && *last_seen_network != QString("")){
+            isObjectUpdated = true; break;
+        }
+        if(esn && *esn != QString("")){
             isObjectUpdated = true; break;
         }
     }while(false);

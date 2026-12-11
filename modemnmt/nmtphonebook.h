@@ -59,6 +59,7 @@ struct MODEMNMT_API NmtPhoneRecord
     std::vector<std::pair<int, int>> areas;         // Y1, Y2 of the networks it was heard on, the newest first
     int64_t lastSeenMs = 0;                         // when a network last heard it (ms since the epoch), 0: never
     std::string lastSeenNetwork;                    // the name of that network
+    uint32_t esn = 0;                               // AMPS family: its electronic serial number, 0 not known
 
     const std::string& value(Field f) const { return fields[f].value; }
     static const char *fieldName(Field f);          // "name", "notes", "password" ...
@@ -88,6 +89,8 @@ public:
     // a network heard the phone: kept for a phone in the book (no record is made for it); true if
     // it changed (another network, or a minute or more later)
     bool learnSeen(modemcellular::Standard system,const std::string& number, int64_t ms, const std::string& network);
+    // the ESN a phone of the book registered with (no record is made); true if it changed
+    bool learnEsn(modemcellular::Standard system,const std::string& number, uint32_t esn);
 
     // The user's value; an empty value gives the field back to learning (its learned value is gone
     // until learned again). True if the record changed.

@@ -1968,8 +1968,12 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
         const int ampsId = n.id;
         setRouting(n);
         setDialplan(n, add.m_dialplan, add.m_callLimitS);
-        n.cellular->setSubscriberListener([this, ampsId](const std::string& number, bool registered) {
+        Network *heard = &n;
+        n.cellular->setSubscriberListener([this, ampsId, heard](const std::string& number, bool registered) {
             log(ampsId, QString("%1 %2").arg(QString::fromStdString(number)).arg(registered ? "registered" : "gone"), Cellular::MsgReportLog::Phone);
+            if (registered) {
+                heard->ampsHeard[number] = QDateTime::currentDateTime();   // its last registration: when it was heard
+            }
         });
         for (const modemamps::AmpsPlanIssue& issue : n.ampsStation->issues()) {
             log(ampsId, QString::fromStdString((issue.error ? "error: " : "warning: ") + issue.text), Cellular::MsgReportLog::Warning);
@@ -2919,10 +2923,15 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
     if (system)
     {
         const modemamps::AmpsVariant variant = system->config().variant;
-        system->forEachRegistered([msg, variant](const modemamps::AmpsSubscriber& s) {
+        system->forEachRegistered([msg, variant, &n](const modemamps::AmpsSubscriber& s) {
             Cellular::MsgReportStatus::Phone phone;
             phone.number = QString::fromStdString(s.number(variant));
             phone.registered = true;
+            phone.esn = s.esn;
+            const auto heard = n.ampsHeard.find(s.number(variant));
+            if (heard != n.ampsHeard.end()) {
+                phone.lastHeard = heard->second;
+            }
             msg->m_phones.append(phone);
         });
     }

@@ -42,6 +42,7 @@
 #include "SWGCellularActions.h"
 #include "SWGFeatureActions.h"
 
+#include "ampsesn.h"
 #include "cellularbook.h"
 #include "cellularworker.h"
 #include "cellular.h"
@@ -813,9 +814,12 @@ bool Cellular::handleMessage(const Message& cmd)
                 QMutexLocker locker(&m_bookMutex);
                 for (const MsgReportStatus::Phone& p : report.m_phones)
                 {
-                    if (p.lastHeard.isValid()
-                        && m_book.learnSeen(network->standard(), p.number.toStdString(), p.lastHeard.toMSecsSinceEpoch(), network->m_name.toStdString())) {
-                        changed.push_back(*m_book.find(network->standard(), p.number.toStdString()));
+                    const std::string number = p.number.toStdString();
+                    bool learned = p.lastHeard.isValid()
+                        && m_book.learnSeen(network->standard(), number, p.lastHeard.toMSecsSinceEpoch(), network->m_name.toStdString());
+                    learned = m_book.learnEsn(network->standard(), number, p.esn) || learned;    // AMPS family
+                    if (learned) {
+                        changed.push_back(*m_book.find(network->standard(), number));
                     }
                 }
             }
@@ -930,6 +934,7 @@ void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) co
         *m->getAreas() = areas.join(", ");
         *m->getLastSeen() = r->lastSeenMs > 0 ? QDateTime::fromMSecsSinceEpoch(r->lastSeenMs).toString(Qt::ISODate) : QString();
         *m->getLastSeenNetwork() = QString::fromStdString(r->lastSeenNetwork);
+        *m->getEsn() = r->esn ? QString::fromStdString(modemamps::ampsEsnText(r->esn)) : QString();
         list->append(m);
     }
 }

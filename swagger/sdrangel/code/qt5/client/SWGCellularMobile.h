@@ -84,6 +84,9 @@ public:
     QString* getLastSeenNetwork();
     void setLastSeenNetwork(QString* last_seen_network);
 
+    QString* getEsn();
+    void setEsn(QString* esn);
+
 
     virtual bool isSet() override;
 
@@ -129,6 +132,9 @@ private:
 
     QString* last_seen_network;
     bool m_last_seen_network_isSet;
+
+    QString* esn;
+    bool m_esn_isSet;
 
 };
 

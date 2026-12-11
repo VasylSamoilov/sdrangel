@@ -14,6 +14,7 @@ set(modemamps_SOURCES
     ampsvoice.cpp
     ampsrecc.cpp
     ampsplan.cpp
+    ampsesn.cpp
     ampsspeech.cpp
     ampssystem.cpp
     ampstrace.cpp
@@ -36,6 +37,7 @@ set(modemamps_HEADERS
     ampsvoice.h
     ampsrecc.h
     ampsplan.h
+    ampsesn.h
     ampsspeech.h
     ampssystem.h
     ampstrace.h

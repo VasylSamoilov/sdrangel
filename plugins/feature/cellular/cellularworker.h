@@ -207,6 +207,7 @@ private:
         std::vector<std::shared_ptr<CellularMusicInput>> retiredInputs;    // of rules changed since, still in a call
         modemcellular::CallRouter::EndpointFactory farEnd;  // the far end of test calls: the last echo or music rule
         bool music = false;                     // that far end is music, else echo
+        std::map<std::string, QDateTime> ampsHeard;     // AMPS family: when each phone last registered
         // AMPS: the tester's orders the phone was busy for (paged, being assigned), in their order
         struct PendingAmpsOrder
         {

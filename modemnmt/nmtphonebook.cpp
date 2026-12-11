@@ -125,6 +125,17 @@ bool NmtPhoneBook::learnSeen(modemcellular::Standard system,const std::string& n
     return true;
 }
 
+bool NmtPhoneBook::learnEsn(modemcellular::Standard system,const std::string& number, uint32_t esn)
+{
+    const auto it = m_records.find(key(system, number));
+
+    if (it == m_records.end() || esn == 0 || it->second.esn == esn) {
+        return false;
+    }
+    it->second.esn = esn;
+    return true;
+}
+
 bool NmtPhoneBook::edit(modemcellular::Standard system,const std::string& number, NmtPhoneRecord::Field field, const std::string& value)
 {
     if (field < 0 || field >= NmtPhoneRecord::FieldCount) {
@@ -181,6 +192,9 @@ void NmtPhoneBook::merge(const NmtPhoneRecord& other)
     {
         r.lastSeenMs = other.lastSeenMs;
         r.lastSeenNetwork = other.lastSeenNetwork;
+    }
+    if (other.esn != 0 && r.esn == 0) {
+        r.esn = other.esn;          // nothing known is lost
     }
 }
 

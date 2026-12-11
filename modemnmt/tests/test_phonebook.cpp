@@ -150,8 +150,27 @@ static void testLastSeen()
     CHECK(book.find(k450, kPhone)->lastSeenMs == t0 + 200000 && book.find(k450, kPhone)->lastSeenNetwork == "Network 1");
 }
 
+// The ESN: only for a phone in the book; the same again is no change; a merge does not lose it.
+static void testEsn()
+{
+    NmtPhoneBook book;
+    const modemcellular::Standard amps = modemcellular::Standard::Amps;
+
+    CHECK(!book.learnEsn(amps, "2162177526", 0x82123456));
+    book.record(amps, "2162177526");
+    CHECK(!book.learnEsn(amps, "2162177526", 0));
+    CHECK(book.learnEsn(amps, "2162177526", 0x82123456));
+    CHECK(!book.learnEsn(amps, "2162177526", 0x82123456));
+    NmtPhoneRecord none;
+    none.system = amps;
+    none.number = "2162177526";
+    book.merge(none);
+    CHECK(book.find(amps, "2162177526")->esn == 0x82123456);
+}
+
 int main()
 {
+    testEsn();
     testTypedWins();
     testSmsCentre();
     testMerge();
