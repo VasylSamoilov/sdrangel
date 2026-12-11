@@ -131,8 +131,8 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     m_glScope->connectTimer(MainCore::instance()->getMasterTimer());
     m_scopeGUI->setBuddies(scopeVis->getInputMessageQueue(), scopeVis, m_glScope);
     m_scopeGUI->setSampleRate(static_cast<int>(modemcellular::CarrierRadio::kAudioRate));
-    // as the AIS demodulator: channel 1 (real) and channel 2 (imaginary) as two traces, in time and
-    // as XY (the constellation of I and Q)
+    // channel 1 (real) and channel 2 (imaginary) as two traces, as the AIS demodulator sets them;
+    // shown in time and as XY (the "polar" display: the constellation of I and Q)
     {
         GLScopeSettings::TraceData traceX, traceY;
         traceX.m_projectionType = Projector::ProjectionReal;
@@ -143,7 +143,7 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
         traceY.m_ofs = 0.0;
         m_scopeGUI->changeTrace(0, traceX);
         m_scopeGUI->addTrace(traceY);
-        m_scopeGUI->setDisplayMode(GLScopeSettings::DisplayXYV);
+        m_scopeGUI->setDisplayMode(GLScopeSettings::DisplayPol);
         m_scopeGUI->focusOnTrace(0);
     }
     m_scopeWidget->hide();
