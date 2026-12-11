@@ -69,4 +69,17 @@ target_link_libraries(modemcellular
     Threads::Threads
 )
 
+# SIP calls (libre): without it the module builds without them
+if (LIBRE_FOUND AND ENABLE_FEATURE_CELLULAR_SIP)
+    target_include_directories(modemcellular PRIVATE ${LIBRE_INCLUDE_DIRS})
+    target_link_libraries(modemcellular ${LIBRE_LIBRARIES})
+    target_compile_definitions(modemcellular PUBLIC CELLULAR_SIP)
+    if (LIBRE_DEPENDS)
+        add_dependencies(modemcellular ${LIBRE_DEPENDS})
+    endif()
+    message(STATUS "Cellular: SIP calls with libre")
+else()
+    message(STATUS "Cellular: no SIP calls (ENABLE_FEATURE_CELLULAR_SIP=${ENABLE_FEATURE_CELLULAR_SIP}, libre >= 4.13.0 found: ${LIBRE_FOUND})")
+endif()
+
 install(TARGETS modemcellular DESTINATION ${INSTALL_LIB_DIR})
