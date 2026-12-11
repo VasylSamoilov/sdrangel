@@ -2354,6 +2354,16 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
             speechToPhone(id, QString::fromStdString(s.number(variant)), samples, count);
         });
     // the digits the user dialled with a flash go to the log as touch tones do (osmocom: logged)
+    // the signal of each message a phone sends: kept for its record (the log line has it too)
+    const double standardDeviation = modemamps::ampsAir(variant).fskDeviation;
+    Network *signalNetwork = &n;
+    system.setSignalHandler([signalNetwork, variant, standardDeviation](const modemamps::AmpsSubscriber& s,
+        double deviationHz, double offsetHz, double spread) {
+        signalNetwork->ampsSignal[s.number(variant)] = QString("data %1 kHz (%2 %), %3%4 Hz, spread %5 % at %6")
+            .arg(deviationHz / 1e3, 0, 'f', 1).arg(100.0 * deviationHz / standardDeviation, 0, 'f', 0)
+            .arg(offsetHz >= 0.0 ? "+" : "").arg(offsetHz, 0, 'f', 0).arg(100.0 * spread, 0, 'f', 0)
+            .arg(QTime::currentTime().toString());
+    });
     system.setFlashHandler([this, id, variant](const modemamps::AmpsSubscriber& s, const std::string& digits) {
         if (!digits.empty()) {
             log(id, QString("flash from %1 with the digits %2").arg(QString::fromStdString(s.number(variant))).arg(QString::fromStdString(digits)),
@@ -2931,6 +2941,10 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
             const auto heard = n.ampsHeard.find(s.number(variant));
             if (heard != n.ampsHeard.end()) {
                 phone.lastHeard = heard->second;
+            }
+            const auto signal = n.ampsSignal.find(s.number(variant));
+            if (signal != n.ampsSignal.end()) {
+                phone.signal = signal->second;
             }
             msg->m_phones.append(phone);
         });

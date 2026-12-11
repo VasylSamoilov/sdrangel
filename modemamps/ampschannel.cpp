@@ -18,6 +18,7 @@
 #include "ampschannel.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 
@@ -48,6 +49,7 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_rxMode(AmpsMode::Off),
     m_txMode(AmpsMode::Off),
     m_dcFilter(kDcCutoff, sampleRate, 1),
+    m_dcAlpha(1.0 / (0.010 * sampleRate)),
     m_reverse(m_air, sampleRate, false),
     m_focc(m_air),
     m_sat(m_air, sampleRate),
@@ -63,8 +65,22 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
     m_reverse.setBurstHandler([this](const ReverseBurst& b) { return burst(b); });
 
     m_assembler.setSystemInfo(system.config().si);
-    m_assembler.setMessageSink([this](const ReccMessage& m) {
-        trace(false, describeRecc(m_system.config().variant, m));
+    m_assembler.setMessageSink([this](const ReccMessage& message) {
+        // the signal of its bursts: the deviation from the bits' two values, how alike the bits
+        // are, the offset the DC filter took away
+        ReccMessage m = message;
+        if (m_signalBits > 0)
+        {
+            const double swing = m_signalSwing / m_signalBits;
+            const double square = m_signalSquare / m_signalBits;
+            m.deviationHz = m_air.fskDeviation * swing / ReverseBurst::kCleanHalf;
+            m.offsetHz = m_signalOffset / m_signalBursts;
+            m.spread = swing > 0.0 ? std::sqrt(std::max(0.0, square - swing * swing)) / swing : 0.0;
+        }
+        char signal[96];
+        std::snprintf(signal, sizeof(signal), " (data %.1f kHz, %.0f %%, %+.0f Hz, spread %.0f %%)", m.deviationHz / 1e3,
+            100.0 * m.deviationHz / m_air.fskDeviation, m.offsetHz, 100.0 * m.spread);
+        trace(false, describeRecc(m_system.config().variant, m) + (m.deviationHz > 0.0 ? std::string(signal) : std::string()));
         m_system.receivedRecc(m_index, m);
     });
     m_assembler.setDropSink([this](const char *reason) { trace(false, std::string("(a message dropped: ") + reason + ")"); });
@@ -140,6 +156,22 @@ bool AmpsChannel::burst(const ReverseBurst& b)
             m_assembler.lost();
             return false;
         }
+        // the signal of the message's bursts, from its first word on
+        if (b.first)
+        {
+            m_signalSwing = m_signalSquare = m_signalOffset = 0.0;
+            m_signalBits = 0;
+            m_signalBursts = 0;
+        }
+        for (const std::pair<float, float>& h : b.halves)
+        {
+            const double swing = std::fabs(h.second - h.first) / 2.0;
+            m_signalSwing += swing;
+            m_signalSquare += swing * swing;
+        }
+        m_signalBits += static_cast<int>(b.halves.size());
+        m_signalOffset += m_dcAverage;
+        m_signalBursts++;
         return m_assembler.word(b.word(), b.first);
     }
 
@@ -253,8 +285,12 @@ void AmpsChannel::receive(const float* samples, int length)
 {
     m_received += static_cast<uint64_t>(length);       // the time of the tone's end: this block's end
     m_filtered.resize(static_cast<size_t>(length));
-    for (int i = 0; i < length; i++) {
+    for (int i = 0; i < length; i++)
+    {
         m_filtered[static_cast<size_t>(i)] = static_cast<float>(m_dcFilter.process(samples[i]));
+        // what the DC filter takes away, averaged over about 10 ms: the phone's frequency offset
+        // (the Manchester data has no DC of its own)
+        m_dcAverage += m_dcAlpha * ((samples[i] - m_filtered[static_cast<size_t>(i)]) - m_dcAverage);
     }
 
     const AmpsMode mode = m_system.mode(m_index);

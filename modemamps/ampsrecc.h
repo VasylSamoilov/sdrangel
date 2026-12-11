@@ -54,6 +54,11 @@ struct MODEMAMPS_API ReccMessage
     uint8_t mscap = 0;
     std::string dialled;        // the called address of an origination, empty otherwise
     int words = 0;
+    // the signal of its bursts (the channel fills them in): the deviation of the data in Hz from
+    // the bits' two values, the frequency offset in Hz, the spread of the bits (0: all alike)
+    double deviationHz = 0.0;
+    double offsetHz = 0.0;
+    double spread = 0.0;
 };
 
 class MODEMAMPS_API ReccAssembler

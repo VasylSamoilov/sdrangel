@@ -208,6 +208,7 @@ private:
         modemcellular::CallRouter::EndpointFactory farEnd;  // the far end of test calls: the last echo or music rule
         bool music = false;                     // that far end is music, else echo
         std::map<std::string, QDateTime> ampsHeard;     // AMPS family: when each phone last registered
+        std::map<std::string, QString> ampsSignal;      // AMPS family: the signal of its last message
         // AMPS: the tester's orders the phone was busy for (paged, being assigned), in their order
         struct PendingAmpsOrder
         {

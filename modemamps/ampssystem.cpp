@@ -270,6 +270,9 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
     subscriber.min2 = m.min2;
     subscriber.esn = m.esn;
     subscriber.scm = m.scm;
+    if (m_signalHandler && m.deviationHz > 0.0) {
+        m_signalHandler(subscriber, m.deviationHz, m.offsetHz, m.spread);
+    }
 
     const bool registration = m.order == kOrderRegistration && ((m.msgType == 0 && m.ordq <= 3) || (m.msgType == 1 && m.ordq == 3));
     const bool origination = m.t == 1 && m.order == kOrderPage && m.ordq == 0 && m.msgType == 0;

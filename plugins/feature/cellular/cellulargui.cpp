@@ -2589,7 +2589,18 @@ void CellularGUI::editMobile(modemcellular::Standard system, const QString& numb
     QColor colour;
     QString line;
     const QString state = liveText(number, network, colour, line, &record);
-    CellularMobileDialog dialog(record, line.isEmpty() ? state : state + ", " + line, this);
+    // the signal of its last message, from the network that heard one
+    QString signal;
+    for (auto it = m_status.constBegin(); it != m_status.constEnd() && signal.isEmpty(); ++it)
+    {
+        for (const Cellular::MsgReportStatus::Phone& p : it->phones)
+        {
+            if (p.number == number && !p.signal.isEmpty()) {
+                signal = QString("%1 (%2)").arg(p.signal).arg(networkName(it.key()));
+            }
+        }
+    }
+    CellularMobileDialog dialog(record, line.isEmpty() ? state : state + ", " + line, signal, this);
 
     if (dialog.exec() != QDialog::Accepted) {
         return;

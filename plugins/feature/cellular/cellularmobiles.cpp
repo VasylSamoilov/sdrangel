@@ -132,7 +132,8 @@ QSize CellularMobileDelegate::sizeHint(const QStyleOptionViewItem& option, const
 
 // ---- the record of one phone ----
 
-CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& record, const QString& live, QWidget *parent) :
+CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& record, const QString& live, const QString& signal,
+    QWidget *parent) :
     QDialog(parent)
 {
     using F = modemnmt::NmtPhoneRecord;
@@ -217,7 +218,8 @@ CellularMobileDialog::CellularMobileDialog(const modemnmt::NmtPhoneRecord& recor
     {
         // the serial number it registers with, and its maker by the code (the TIA list)
         info("ESN", record.esn ? QString::fromStdString(modemamps::ampsEsnText(record.esn)) : QString());
-        finish(280);
+        info("Signal", signal);
+        finish(300);
         return;
     }
     section("Network");

@@ -99,6 +99,14 @@ private:
     AmpsMode m_txMode;
     modemcellular::BiquadHighpass m_dcFilter;
     std::vector<float> m_filtered;
+    double m_dcAlpha;                   // of the average of what the DC filter takes away (10 ms)
+    double m_dcAverage = 0.0;
+    // the signal of the bursts of the message being received
+    double m_signalSwing = 0.0;
+    double m_signalSquare = 0.0;
+    double m_signalOffset = 0.0;
+    int m_signalBits = 0;
+    int m_signalBursts = 0;
     // control
     ReverseReceiver m_reverse;
     ReccAssembler m_assembler;

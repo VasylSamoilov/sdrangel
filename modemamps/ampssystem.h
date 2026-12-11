@@ -182,6 +182,10 @@ public:
     // a flash of the phone in its call (digits empty), and the digits it sent when asked after it
     using FlashHandler = std::function<void(const AmpsSubscriber& subscriber, const std::string& digits)>;
     void setFlashHandler(FlashHandler handler) { m_flashHandler = std::move(handler); }
+    // every message a phone sent on a control channel: its signal (deviation and offset in Hz,
+    // spread of its bits)
+    using SignalHandler = std::function<void(const AmpsSubscriber& subscriber, double deviationHz, double offsetHz, double spread)>;
+    void setSignalHandler(SignalHandler handler) { m_signalHandler = std::move(handler); }
     // the speech of a call as it is (8 kHz), from the phone and to it, for listening in and its
     // touch tones (as NMT's audio taps); the handlers of the far end are not changed
     using AudioTap = std::function<void(const AmpsSubscriber& subscriber, const float* samples, int count)>;
@@ -327,6 +331,7 @@ private:
     CallEventHandler m_answered;
     CallFailedHandler m_failed;
     FlashHandler m_flashHandler;
+    SignalHandler m_signalHandler;
     AudioTap m_tapFromMobile;
     AudioTap m_tapToMobile;
 };

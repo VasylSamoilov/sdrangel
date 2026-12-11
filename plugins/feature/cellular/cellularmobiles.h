@@ -69,7 +69,9 @@ class CellularMobileDialog : public QDialog
     Q_OBJECT
 public:
     // `live`: what the phone does now, one line per network that heard it
-    CellularMobileDialog(const modemnmt::NmtPhoneRecord& record, const QString& live, QWidget *parent = nullptr);
+    // `signal`: AMPS family, the signal of its last message on a control channel (empty if none)
+    CellularMobileDialog(const modemnmt::NmtPhoneRecord& record, const QString& live, const QString& signal = QString(),
+        QWidget *parent = nullptr);
 
     // the fields the user changed, with their new values (empty: back to learning)
     std::vector<std::pair<modemnmt::NmtPhoneRecord::Field, std::string>> changes() const;
