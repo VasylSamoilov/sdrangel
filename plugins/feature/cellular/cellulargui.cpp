@@ -1893,7 +1893,31 @@ QWidget *CellularGUI::buildConsole()
     QToolButton *back = new QToolButton(page);
     back->setText(QString(QChar(0x232B)));
     back->setToolTip("Delete the last digit");
+    // the phones of the book to pick the number from, the list made when it opens
+    QToolButton *pick = new QToolButton(page);
+    pick->setText(QString(QChar(0x25BE)));
+    pick->setPopupMode(QToolButton::InstantPopup);
+    pick->setToolTip("Pick a phone of the book (Mobiles): its number goes into the field");
+    QMenu *phones = new QMenu(pick);
+    pick->setMenu(phones);
+    connect(phones, &QMenu::aboutToShow, this, [this, phones]() {
+        phones->clear();
+        for (const modemnmt::NmtPhoneRecord *r : m_book.all())
+        {
+            const QString number = QString::fromStdString(r->number);
+            const QString name = QString::fromStdString(r->value(modemnmt::NmtPhoneRecord::Name));
+            const QString system = CellularNetworkSettings::systemName(CellularNetworkSettings::systemOf(r->system));
+            phones->addAction(name.isEmpty() ? QString("%1  (%2)").arg(number).arg(system)
+                : QString("%1  %2  (%3)").arg(name).arg(number).arg(system), this, [this, number]() {
+                m_consoleNumber->setText(number);
+            });
+        }
+        if (phones->isEmpty()) {
+            phones->addAction("No phones in the book")->setEnabled(false);
+        }
+    });
     numberRow->addWidget(m_consoleNumber, 1);
+    numberRow->addWidget(pick);
     numberRow->addWidget(back);
     layout->addLayout(numberRow);
     m_consoleNetwork = new QComboBox(page);
