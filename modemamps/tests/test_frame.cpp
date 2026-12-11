@@ -42,9 +42,10 @@ static const double kRate = 48000.0;
 static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 // The bits as a phone sends them (silence before and after), into the receiver
-static void send(ReverseReceiver& rx, const std::vector<uint8_t>& bits, bool invert, double deviationScale = 1.0)
+static void send(ReverseReceiver& rx, const std::vector<uint8_t>& bits, bool invert, double deviationScale = 1.0,
+    const AmpsAir& air = kAmps)
 {
-    ManchesterModulator mod(kRate, kAmps.bitRate, kAmps.fskDeviation * deviationScale);
+    ManchesterModulator mod(kRate, air.bitRate, air.fskDeviation * deviationScale);
     size_t next = 0;
     std::vector<float> block(480, 0.0f);
 
@@ -212,21 +213,25 @@ static void testDcc()
 }
 
 // The two values of each data bit: one pair per bit after the sync (the DCC and the five repeats
-// of a word); a 1 has the second higher; their half difference over kCleanHalf is the deviation
-// relative to the standard's (8 kHz): 1 at full deviation, 0.6 for a phone at 60 %.
+// of a word); a 1 has the second higher; their half difference is the deviation relative to the
+// standard's (AMPS 8 kHz, TACS and JTACS 6.4 kHz): 1 at full deviation, 0.6 for a phone at 60 %.
 static void testHalves()
 {
     const std::vector<uint64_t> w = registration();
 
+    for (AmpsVariant variant : {AmpsVariant::Amps, AmpsVariant::Tacs, AmpsVariant::Jtacs})
     for (double scale : {1.0, 0.6})
     {
-        ReverseReceiver rx(kAmps, kRate, false);
+        const AmpsAir& air = ampsAir(variant);
+        ReverseReceiver rx(air, kRate, false);
         std::vector<ReverseBurst> bursts;
         rx.setBurstHandler([&](const ReverseBurst& b) {
             bursts.push_back(b);
             return b.okCount > 0 && wordField(words::kReccA, b.word(), "NAWC") > 0;
         });
-        send(rx, reccMessage(2, w), false, scale);
+        send(rx, reccMessage(2, w), false, scale, air);
+        std::printf("%s, %.0f kbit/s: ", variant == AmpsVariant::Amps ? "AMPS" : variant == AmpsVariant::Tacs ? "TACS" : "JTACS",
+            air.bitRate / 1000.0);
         CHECK(bursts.size() == 2);
         if (bursts.size() != 2) {
             continue;
@@ -240,7 +245,6 @@ static void testHalves()
             right += (h.second > h.first) ? 1 : 0;
         }
         swing /= b.halves.empty() ? 1.0 : static_cast<double>(b.halves.size());
-        swing /= ReverseBurst::kCleanHalf;
         std::printf("halves at %.0f %% deviation: %zu and %zu points, deviation from them %.3f of the standard's\n",
             scale * 100.0, b.halves.size(), bursts[1].halves.size(), swing);
         CHECK(b.halves.size() == 7 + 5 * 48 && bursts[1].halves.size() == 5 * 48);

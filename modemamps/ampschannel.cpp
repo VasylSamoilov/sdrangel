@@ -73,7 +73,7 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
         {
             const double swing = m_signalSwing / m_signalBits;
             const double square = m_signalSquare / m_signalBits;
-            m.deviationHz = m_air.fskDeviation * swing / ReverseBurst::kCleanHalf;
+            m.deviationHz = m_air.fskDeviation * swing;
             m.offsetHz = m_signalOffset / m_signalBursts;
             m.spread = swing > 0.0 ? std::sqrt(std::max(0.0, square - swing * swing)) / swing : 0.0;
         }

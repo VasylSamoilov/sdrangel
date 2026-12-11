@@ -17,6 +17,8 @@
 
 #include "ampsframe.h"
 
+#include <cmath>
+
 #include "ampsbch.h"
 #include "ampsstream.h"
 
@@ -52,6 +54,35 @@ int bitErrors(uint32_t a, uint32_t b)
 
 } // namespace
 
+// Half the difference of the two values of a clean bit, in Hz: the modulator's dotting at the
+// standard's deviation through a demodulator like the receiver's, the mean over its bits once the
+// clock runs.
+static double cleanHalf(const AmpsAir& air, double sampleRate)
+{
+    ManchesterModulator modulator(sampleRate, air.bitRate, air.fskDeviation);
+    ManchesterDemodulator demodulator(sampleRate, air.bitRate, air.fskDeviation);
+    int sent = 0;
+    modulator.setBitSource([&sent]() { return sent < 200 ? (sent++ & 1) : -1; });
+    double sum = 0.0;
+    int count = 0;
+    demodulator.setHalvesSink([&sum, &count](double first, double second) {
+        count++;
+        if (count > 40) {
+            sum += std::fabs(second - first) / 2.0;     // past the start of the clock
+        }
+    });
+    std::vector<float> block(480);
+    int n;
+    while ((n = modulator.render(block.data(), static_cast<int>(block.size()), false)) > 0)
+    {
+        demodulator.process(block.data(), n);
+        if (n < static_cast<int>(block.size())) {
+            break;
+        }
+    }
+    return count > 40 ? sum / (count - 40) : air.fskDeviation;
+}
+
 ReverseReceiver::ReverseReceiver(const AmpsAir& air, double sampleRate, bool tolerant) :
     m_demodulator(sampleRate, air.bitRate, air.fskDeviation),
     m_tolerant(tolerant),
@@ -61,10 +92,10 @@ ReverseReceiver::ReverseReceiver(const AmpsAir& air, double sampleRate, bool tol
     m_gap(0)
 {
     m_demodulator.setBitSink([this](int bit, double quality, double level) { receiveBit(bit, quality, level); });
-    // the two values of the bit about to be taken, relative to the FSK deviation
-    const double deviation = air.fskDeviation;
-    m_demodulator.setHalvesSink([this, deviation](double first, double second) {
-        m_lastHalves = {static_cast<float>(first / deviation), static_cast<float>(second / deviation)};
+    // the two values of the bit about to be taken, relative to those of a clean bit
+    m_cleanHalf = cleanHalf(air, sampleRate);
+    m_demodulator.setHalvesSink([this](double first, double second) {
+        m_lastHalves = {static_cast<float>(first / m_cleanHalf), static_cast<float>(second / m_cleanHalf)};
     });
     reset();
 }

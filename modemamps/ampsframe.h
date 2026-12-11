@@ -53,13 +53,11 @@ struct MODEMAMPS_API ReverseBurst
     uint64_t voted = 0;                 // each bit as most of the repeats have it
     bool votedOk = false;               // its parity is right
     // the two values each data bit was decided from (the quarter bits before and after its
-    // crossing), relative to the FSK deviation: a clean 1 near (-c, +c), a clean 0 near (+c, -c),
-    // c = kCleanHalf at the standard's deviation
+    // crossing), scaled so that a clean bit at the standard's deviation is (-1, +1) for a 1 and
+    // (+1, -1) for a 0: half their difference is the phone's deviation relative to the standard's
+    // (their mean is in the same unit, not in Hz: the frequency offset is the channel's, before its
+    // DC filter)
     std::vector<std::pair<float, float>> halves;
-    // half the difference of the two values of a clean bit sent at the standard's deviation, as
-    // this receiver takes it (measured with the modulator: the quarter bits are averaged next to the
-    // crossing, where the shaped frequency has not reached the deviation)
-    static constexpr double kCleanHalf = 0.558;
 
     // The word: the vote of the repeats if its parity is right, else 0 (none). osmocom takes the first
     // repeat with a right parity; the vote decodes far more and takes less noise for a word
@@ -112,6 +110,10 @@ private:
     double m_quality;
     static constexpr size_t kMaxHalves = 5 * 48 + 16;   // the data bits of a burst
     std::pair<float, float> m_lastHalves;
+    // half the difference of the two values of a clean bit at the standard's deviation, in Hz, as
+    // this demodulator takes it at this rate (the quarter bits lie next to the crossing, where the
+    // shaped frequency has not reached the deviation): measured once with the modulator
+    double m_cleanHalf;
     std::vector<std::pair<float, float>> m_halves;
 };
 
