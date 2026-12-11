@@ -15,6 +15,8 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <bitset>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <vector>
@@ -40,9 +42,9 @@ static const double kRate = 48000.0;
 static const AmpsAir& kAmps = ampsAir(AmpsVariant::Amps);
 
 // The bits as a phone sends them (silence before and after), into the receiver
-static void send(ReverseReceiver& rx, const std::vector<uint8_t>& bits, bool invert)
+static void send(ReverseReceiver& rx, const std::vector<uint8_t>& bits, bool invert, double deviationScale = 1.0)
 {
-    ManchesterModulator mod(kRate, kAmps.bitRate, kAmps.fskDeviation);
+    ManchesterModulator mod(kRate, kAmps.bitRate, kAmps.fskDeviation * deviationScale);
     size_t next = 0;
     std::vector<float> block(480, 0.0f);
 
@@ -209,8 +211,52 @@ static void testDcc()
     CHECK(ReverseReceiver::decodeDcc(0x03) == -1);
 }
 
+// The two values of each data bit: one pair per bit after the sync (the DCC and the five repeats
+// of a word); a 1 has the second higher; their half difference over kCleanHalf is the deviation
+// relative to the standard's (8 kHz): 1 at full deviation, 0.6 for a phone at 60 %.
+static void testHalves()
+{
+    const std::vector<uint64_t> w = registration();
+
+    for (double scale : {1.0, 0.6})
+    {
+        ReverseReceiver rx(kAmps, kRate, false);
+        std::vector<ReverseBurst> bursts;
+        rx.setBurstHandler([&](const ReverseBurst& b) {
+            bursts.push_back(b);
+            return b.okCount > 0 && wordField(words::kReccA, b.word(), "NAWC") > 0;
+        });
+        send(rx, reccMessage(2, w), false, scale);
+        CHECK(bursts.size() == 2);
+        if (bursts.size() != 2) {
+            continue;
+        }
+        const ReverseBurst& b = bursts[0];
+        double swing = 0.0;
+        int right = 0;
+        for (const std::pair<float, float>& h : b.halves)
+        {
+            swing += std::fabs(h.second - h.first) / 2.0;
+            right += (h.second > h.first) ? 1 : 0;
+        }
+        swing /= b.halves.empty() ? 1.0 : static_cast<double>(b.halves.size());
+        swing /= ReverseBurst::kCleanHalf;
+        std::printf("halves at %.0f %% deviation: %zu and %zu points, deviation from them %.3f of the standard's\n",
+            scale * 100.0, b.halves.size(), bursts[1].halves.size(), swing);
+        CHECK(b.halves.size() == 7 + 5 * 48 && bursts[1].halves.size() == 5 * 48);
+        CHECK(std::fabs(swing - scale) < 0.03 * scale);
+        // the bits decided from them: the 1s of the burst are the pairs with the second higher
+        int ones = 0;
+        for (int i = 0; i < 5; i++) {
+            ones += static_cast<int>(std::bitset<64>(b.words[i]).count());
+        }
+        CHECK(right >= ones);
+    }
+}
+
 int main()
 {
+    testHalves();
     testRecc();
     testRvc();
     testRvcWords();

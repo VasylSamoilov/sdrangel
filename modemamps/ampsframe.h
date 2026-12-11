@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <utility>
+#include <vector>
 
 #include "ampsfsk.h"
 #include "ampsvariant.h"
@@ -51,6 +52,14 @@ struct MODEMAMPS_API ReverseBurst
     double quality = 0.0;               // osmocom: the sum of the bit qualities over the sum of levels
     uint64_t voted = 0;                 // each bit as most of the repeats have it
     bool votedOk = false;               // its parity is right
+    // the two values each data bit was decided from (the quarter bits before and after its
+    // crossing), relative to the FSK deviation: a clean 1 near (-c, +c), a clean 0 near (+c, -c),
+    // c = kCleanHalf at the standard's deviation
+    std::vector<std::pair<float, float>> halves;
+    // half the difference of the two values of a clean bit sent at the standard's deviation, as
+    // this receiver takes it (measured with the modulator: the quarter bits are averaged next to the
+    // crossing, where the shaped frequency has not reached the deviation)
+    static constexpr double kCleanHalf = 0.558;
 
     // The word: the vote of the repeats if its parity is right, else 0 (none). osmocom takes the first
     // repeat with a right parity; the vote decodes far more and takes less noise for a word
@@ -101,6 +110,9 @@ private:
     int m_gap;                          // bits of that wait
     double m_level;
     double m_quality;
+    static constexpr size_t kMaxHalves = 5 * 48 + 16;   // the data bits of a burst
+    std::pair<float, float> m_lastHalves;
+    std::vector<std::pair<float, float>> m_halves;
 };
 
 } // namespace modemamps

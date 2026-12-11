@@ -75,6 +75,10 @@ public:
     ManchesterDemodulator(double sampleRate, double bitRate, double deviation);
 
     void setBitSink(BitSink sink) { m_sink = std::move(sink); }
+    // the two values each bit is decided from, in Hz: the mean of the quarter bit before its
+    // crossing and of the quarter bit after it (a 1 if the second is higher); called before the bit sink
+    using HalvesSink = std::function<void(double first, double second)>;
+    void setHalvesSink(HalvesSink sink) { m_halves = std::move(sink); }
     void process(const float* samples, int length);
     // A frame is received: the clock runs on without looking for dotting (osmocom's sync state).
     void startFrame();
@@ -102,6 +106,7 @@ private:
     double at(double back) const;
 
     BitSink m_sink;
+    HalvesSink m_halves;
     double m_deviation;
     double m_samplesPerBit;
     double m_bitsPerSample;

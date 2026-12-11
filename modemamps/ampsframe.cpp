@@ -61,6 +61,11 @@ ReverseReceiver::ReverseReceiver(const AmpsAir& air, double sampleRate, bool tol
     m_gap(0)
 {
     m_demodulator.setBitSink([this](int bit, double quality, double level) { receiveBit(bit, quality, level); });
+    // the two values of the bit about to be taken, relative to the FSK deviation
+    const double deviation = air.fskDeviation;
+    m_demodulator.setHalvesSink([this, deviation](double first, double second) {
+        m_lastHalves = {static_cast<float>(first / deviation), static_cast<float>(second / deviation)};
+    });
     reset();
 }
 
@@ -83,6 +88,7 @@ void ReverseReceiver::reset()
     m_gap = 0;
     m_level = 0.0;
     m_quality = 0.0;
+    m_halves.clear();
     m_demodulator.endFrame();
 }
 
@@ -143,6 +149,9 @@ void ReverseReceiver::receiveBit(int bit, double quality, double level)
 
     m_level += level;
     m_quality += quality;
+    if (m_halves.size() < kMaxHalves) {
+        m_halves.push_back(m_lastHalves);
+    }
     m_bits[m_count++] = static_cast<uint8_t>(m_negative ? 1 - bit : bit);
     if (m_channel == ChannelRecc)
     {
@@ -209,9 +218,11 @@ void ReverseReceiver::decode()
         }
     }
     burst.votedOk = repeats > 0 && bchCheck(burst.voted, kReverseMessageBits);
+    burst.halves.swap(m_halves);
 
     const bool more = (repeats > 0 && m_handler) ? m_handler(burst) : false;
 
+    m_halves.clear();
     m_count = 0;
     m_repeats = 0;
     m_level = 0.0;

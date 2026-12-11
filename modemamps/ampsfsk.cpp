@@ -266,6 +266,9 @@ void ManchesterDemodulator::bit(double back)
     const double level = (max - min) / m_deviation / 2.0;
     const double quality = std::fabs(second - first) / m_deviation / 2.0 / kBestQuality;
 
+    if (m_halves) {
+        m_halves(first, second);
+    }
     if (m_sink) {
         m_sink(value, quality, level);
     }
