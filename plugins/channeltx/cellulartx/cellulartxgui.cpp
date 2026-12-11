@@ -17,7 +17,9 @@
 
 #include <algorithm>
 
+#include <QHBoxLayout>
 #include <QLabel>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "device/deviceuiset.h"
@@ -29,6 +31,7 @@
 
 #include "carrierchips.h"
 #include "carrierradio.h"
+#include "cellularopen.h"
 #include "cellulartx.h"
 #include "cellulartxgui.h"
 
@@ -69,9 +72,15 @@ CellularTxGUI::CellularTxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     carriers->setWindowTitle("Carriers");
     QVBoxLayout *layout = new QVBoxLayout(carriers);
     layout->setContentsMargins(3, 3, 3, 3);
+    // the button that opens the Cellular feature (as the paging channels open the Message Center), then the span
+    QHBoxLayout *top = new QHBoxLayout();
+    QToolButton *openCellular = new QToolButton(carriers);
+    CellularOpen::setupButton(openCellular);
+    top->addWidget(openCellular, 0, Qt::AlignTop);
     m_span = new QLabel(carriers);
     m_span->setWordWrap(true);
-    layout->addWidget(m_span);
+    top->addWidget(m_span, 1);
+    layout->addLayout(top);
     // the chips flow into as many rows as the width of the window needs
     m_chips = new CellularCarrierChips(carriers, false);
     layout->addWidget(m_chips);
