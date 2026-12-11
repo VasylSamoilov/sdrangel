@@ -20,9 +20,13 @@
 // timeout.
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include <re.h>
+#include <rem.h>
+
+#include "sipaudio.h"
 
 static int g_failures = 0;
 
@@ -56,8 +60,37 @@ static void onTimeout(void *arg)
     re_cancel();
 }
 
+// our G.711 against the library's: every code decodes alike (but the two mu-law zeros: G.711
+// gives 0, the library +-2); each 16 bit value encodes alike or, at a boundary of two codes, to
+// the neighbour code
+static void testG711()
+{
+    using namespace modemcellular::sipaudio;
+    int decodeDiffer = 0, encodeDiffer = 0, encodeFar = 0;
+    for (int c = 0; c < 256; c++)
+    {
+        const bool zero = c == 0x7f || c == 0xff;
+        decodeDiffer += !zero && ulawToLinear(static_cast<uint8_t>(c)) != g711_ulaw2pcm(static_cast<uint8_t>(c)) ? 1 : 0;
+        decodeDiffer += alawToLinear(static_cast<uint8_t>(c)) != g711_alaw2pcm(static_cast<uint8_t>(c)) ? 1 : 0;
+    }
+    CHECK(ulawToLinear(0x7f) == 0 && ulawToLinear(0xff) == 0);
+    for (int x = -32768; x <= 32767; x++)
+    {
+        const int16_t s = static_cast<int16_t>(x);
+        const uint8_t ou = linearToUlaw(s), lu = g711_pcm2ulaw(s), oa = linearToAlaw(s), la = g711_pcm2alaw(s);
+        encodeDiffer += (ou != lu ? 1 : 0) + (oa != la ? 1 : 0);
+        // the two codes are neighbours: their values a step apart, never farther
+        const int du = std::abs(ulawToLinear(ou) - ulawToLinear(lu)), da = std::abs(alawToLinear(oa) - alawToLinear(la));
+        encodeFar += (du > std::abs(x) / 16 + 8 ? 1 : 0) + (da > std::abs(x) / 16 + 16 ? 1 : 0);
+    }
+    std::printf("G.711 against the library: %d codes decode differently, %d values encode differently, %d of them farther than a step\n",
+        decodeDiffer, encodeDiffer, encodeFar);
+    CHECK(decodeDiffer == 0 && encodeFar == 0);
+}
+
 int main()
 {
+    testG711();
     const char *version = sys_libre_version_get();
     std::printf("libre %s\n", version);
     CHECK(version && std::strncmp(version, "4.", 2) == 0);

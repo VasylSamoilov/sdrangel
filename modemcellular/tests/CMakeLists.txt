@@ -24,6 +24,7 @@ set(MODEMCELLULAR_LIB_SOURCES
     ../emphasis.cpp
     ../firfilter.cpp
     ../musicendpoint.cpp
+    ../sipaudio.cpp
     ../speechmeter.cpp
     ../testcaller.cpp
     ../timer.cpp
@@ -88,13 +89,15 @@ modemcellular_add_test(modemcellular_speechmeter_test test_speechmeter.cpp)
 modemcellular_add_test(modemcellular_calllistener_test test_calllistener.cpp)
 modemcellular_add_test(modemcellular_console_test test_console.cpp)
 modemcellular_add_test(modemcellular_dialplan_test test_dialplan.cpp)
+modemcellular_add_test(modemcellular_sipaudio_test test_sipaudio.cpp)
 
 # the library of the SIP calls, found as SDRangel's build finds it (LIBRE_DIR: an installation)
 list(APPEND CMAKE_MODULE_PATH ${SDRANGEL_ROOT}/cmake/Modules)
 find_package(Libre)
 if(LIBRE_FOUND)
-    add_executable(modemcellular_libre_test test_libre.cpp)
-    target_include_directories(modemcellular_libre_test PRIVATE ${LIBRE_INCLUDE_DIRS})
+    add_executable(modemcellular_libre_test test_libre.cpp ../sipaudio.cpp)
+    target_include_directories(modemcellular_libre_test PRIVATE .. ${SDRANGEL_ROOT}/exports ${LIBRE_INCLUDE_DIRS})
+    target_compile_definitions(modemcellular_libre_test PRIVATE sdrangel_STATIC)
     target_link_libraries(modemcellular_libre_test PRIVATE ${LIBRE_LIBRARIES} Threads::Threads)
     add_test(NAME modemcellular_libre_test COMMAND modemcellular_libre_test)
 endif()

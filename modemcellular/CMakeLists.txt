@@ -17,6 +17,7 @@ set(modemcellular_SOURCES
     emphasis.cpp
     firfilter.cpp
     musicendpoint.cpp
+    sipaudio.cpp
     speechmeter.cpp
     testcaller.cpp
     timer.cpp
@@ -45,6 +46,7 @@ set(modemcellular_HEADERS
     firfilter.h
     mobileleg.h
     musicendpoint.h
+    sipaudio.h
     speechmeter.h
     testcaller.h
     timer.h
