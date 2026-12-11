@@ -106,8 +106,9 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
         m_scopeSignal1->addItem(CellularRxBaseband::scopeSignalName(signal));
         m_scopeSignal2->addItem(CellularRxBaseband::scopeSignalName(signal));
     }
-    m_scopeSignal1->setCurrentIndex(CellularRxBaseband::ScopeI);
-    m_scopeSignal2->setCurrentIndex(CellularRxBaseband::ScopeQ);
+    // FM first: its level is the frequency offset (0.1 = 1 kHz), its swing the deviation
+    m_scopeSignal1->setCurrentIndex(CellularRxBaseband::ScopeFm);
+    m_scopeSignal2->setCurrentIndex(CellularRxBaseband::ScopeMagSq);
     const QString signalTip = "I and Q: the carrier after its channel filter (full scale 1; I and Q in XY: the "
         "constellation, an FSK carrier draws its two arcs). MagSq: its power. FM: the discriminator, 1 = 10 kHz "
         "deviation (in time with a level trigger at 0 and persistence: the eye of AMPS, TACS and JTACS data)";
@@ -131,8 +132,9 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     m_glScope->connectTimer(MainCore::instance()->getMasterTimer());
     m_scopeGUI->setBuddies(scopeVis->getInputMessageQueue(), scopeVis, m_glScope);
     m_scopeGUI->setSampleRate(static_cast<int>(modemcellular::CarrierRadio::kAudioRate));
-    // channel 1 (real) and channel 2 (imaginary) as two traces, as the AIS demodulator sets them;
-    // shown in time and as XY (the "polar" display: the constellation of I and Q)
+    // channel 1 (real) and channel 2 (imaginary) as two traces, as the AIS demodulator sets them.
+    // Shown: channel 1 in time, 10 ms, triggered on its rising edge through 0: FM first, which
+    // shows the frequency offset and the deviation (the XY of I and Q is a circle for FM: little to see)
     {
         GLScopeSettings::TraceData traceX, traceY;
         traceX.m_projectionType = Projector::ProjectionReal;
@@ -143,8 +145,17 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
         traceY.m_ofs = 0.0;
         m_scopeGUI->changeTrace(0, traceX);
         m_scopeGUI->addTrace(traceY);
-        m_scopeGUI->setDisplayMode(GLScopeSettings::DisplayPol);
+        m_scopeGUI->setDisplayMode(GLScopeSettings::DisplayX);
         m_scopeGUI->focusOnTrace(0);
+        GLScopeSettings::TriggerData trigger;
+        trigger.m_projectionType = Projector::ProjectionReal;
+        trigger.m_triggerLevel = 0.0;
+        trigger.m_triggerLevelCoarse = 0;
+        trigger.m_triggerLevelFine = 0;
+        trigger.m_triggerPositiveEdge = true;
+        m_scopeGUI->changeTrigger(0, trigger);
+        m_scopeGUI->focusOnTrigger(0);
+        m_scopeGUI->setTimeBase(10);
     }
     m_scopeWidget->hide();
     connect(m_scopeCarrier, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { applyScope(); });
