@@ -172,6 +172,9 @@ void CallRouter::deliver(const Notification& n)
     case Notification::Type::Release:
         n.leg->release(n.callref, n.cause);
         break;
+    case Notification::Type::Failed:
+        n.leg->failed(n.callref, n.cause);
+        break;
     }
 }
 
@@ -334,7 +337,10 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
 
     std::unique_ptr<Call> call(new Call(m_toneSet));
     call->legA = &origin;
-    call->numberA = callerId;
+    // a caller from the outside (SIP) does not make its number busy
+    if (origin.numberBusyInCall()) {
+        call->numberA = callerId;
+    }
 
     MobileLeg* target = nullptr;
     bool busy = false;
@@ -352,7 +358,7 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
     }
     else if (called)
     {
-        if ((called == &origin) || (m_busy.count(dialed) > 0)) {
+        if ((called == &origin) || (called->numberBusyInCall() && m_busy.count(dialed) > 0)) {
             busy = true;
         } else {
             target = called;
@@ -381,8 +387,12 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
     {
         call->refB = allocateRef();
         call->legB = target;
-        call->numberB = dialed;
-        m_busy.insert(dialed);
+        // a number of the outside (SIP) is not busy for the next call to it
+        if (target->numberBusyInCall())
+        {
+            call->numberB = dialed;
+            m_busy.insert(dialed);
+        }
     }
 
     if (busy)
@@ -392,7 +402,7 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
         call->endCause = Cause::Busy;
     }
 
-    if (!callerId.empty()) {
+    if (!call->numberA.empty()) {
         m_busy.insert(callerId);
     }
 
@@ -578,6 +588,7 @@ void CallRouter::farEnd(CallRef refA, Cause cause)
     call->tone.setTone(toneForCause(cause));
     call->toneTimer.reset(new Timer(m_timers, [this, refA, cause] { onToneTimeout(refA, cause); }));
     call->toneTimer->start(m_toneTimeout);
+    notify(Notification::Type::Failed, call->legA, refA, cause);
 }
 
 void CallRouter::onToneTimeout(CallRef refA, Cause cause)

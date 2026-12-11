@@ -858,8 +858,70 @@ static void testNotificationHandlerQueuesInsteadOfDelivering()
     CHECK(a.joined() == "proceeding");
 }
 
+// A leg of the outside (SIP): it is told at once why its call failed, and its numbers are not
+// busy while in a call (each call its own).
+struct OutsideLeg : public FakeLeg
+{
+    explicit OutsideLeg(const char* n) : FakeLeg(n) {}
+    void failed(CallRef, Cause cause) override { events.push_back(std::string("failed:") + causeName(cause)); }
+    bool numberBusyInCall() const override { return false; }
+};
+
+static void testOutsideLeg()
+{
+    // a call from the outside to a busy phone: "failed: busy" right after proceeding, the tone
+    // still plays (until the leg releases the call, or the tone times out)
+    {
+        Fixture f;
+        FakeLeg a("A"), b("B");
+        OutsideLeg sip("SIP");
+        f.router.registerSubscriber("100", a);
+        f.router.registerSubscriber("200", b);
+        f.router.setToneTimeout(5.0);
+        CHECK(f.router.setup(a, "100", "200").ok());
+        const CallRouter::SetupResult r = f.router.setup(sip, "0441234", "200");
+        CHECK(r.ok());
+        f.run();
+        CHECK(sip.joined() == "proceeding,failed:busy");
+        CHECK(peak(readAudio(f.router, r.callref, 2000)) > 0.2f);
+        f.router.release(r.callref, Cause::Normal);
+        CHECK(f.router.callCount() == 1);
+        // a phone is not told (it hears the tone)
+        CHECK(a.joined().find("failed") == std::string::npos);
+    }
+    // a refused number: "failed" with the refusal's cause
+    {
+        Fixture f;
+        OutsideLeg sip("SIP");
+        const CallRouter::SetupResult r = f.router.setup(sip, "0441234", "999", nullptr, nullptr, Cause::InvalidNumber);
+        CHECK(r.ok());
+        f.run();
+        CHECK(sip.joined() == "proceeding,failed:invalid");
+    }
+    // two phones call the same outside number on the leg: both calls go out, none busy; and the
+    // caller from the outside with a phone's number does not make that phone busy
+    {
+        Fixture f;
+        FakeLeg a("A"), b("B"), c("C");
+        OutsideLeg sip("SIP");
+        f.router.registerSubscriber("100", a);
+        f.router.registerSubscriber("200", b);
+        f.router.registerSubscriber("300", c);
+        CHECK(f.router.setup(a, "100", "0441234", &sip).ok());
+        CHECK(f.router.setup(b, "200", "0441234", &sip).ok());
+        f.run();
+        CHECK(sip.joined() == "setup:100:0441234:sub,setup:200:0441234:sub");
+        CHECK(a.joined() == "proceeding" && b.joined() == "proceeding");
+        OutsideLeg sip2("SIP2");
+        CHECK(f.router.setup(sip2, "300", "300").ok());     // "300" calling from the outside to phone 300
+        f.run();
+        CHECK(c.events.size() == 1 && c.events[0] == "setup:300:300:sub");
+    }
+}
+
 int main()
 {
+    testOutsideLeg();
     testUnregisteredNumberGoesToMusic();
     testEchoFallbackReturnsAudio();
     testCallLimitAndFinishedEndpoint();

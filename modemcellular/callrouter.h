@@ -78,7 +78,8 @@ public:
             Proceeding,
             Alerting,
             Answer,
-            Release
+            Release,
+            Failed          // the call the leg placed failed: it hears the tone of cause
         };
 
         Type type = Type::Release;

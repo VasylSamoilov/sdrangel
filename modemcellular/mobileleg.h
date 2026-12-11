@@ -46,6 +46,13 @@ public:
     // The call ended on the far end or inside the router. The call reference is gone;
     // calling CallRouter::release() for it is allowed and ignored.
     virtual void release(CallRef callref, Cause cause) = 0;
+    // The call this leg placed failed before the answer (busy, unknown number, no channel): it
+    // hears the tone of the cause until it hangs up or the tone times out (then release()). A
+    // leg that can say so at once (a SIP call: 486, 404, 503) does, and releases the call.
+    virtual void failed(CallRef callref, Cause cause) { (void) callref; (void) cause; }
+    // A number called on this leg is busy while it is in a call (a phone). A leg that carries
+    // the calls of many numbers to the outside (SIP) says no: each of its calls is its own.
+    virtual bool numberBusyInCall() const { return true; }
 };
 
 } // namespace modemcellular
