@@ -49,7 +49,8 @@ struct MODEMCELLULAR_API DialRule
         Console,        // the console
         SmsCentre,      // the network's SMS centre (NMT: its SMS call)
         Endpoint,       // a far end: echo, music (endpoint makes it)
-        Refuse          // refused with cause
+        Refuse,         // refused with cause
+        Sip             // out by SIP (the number as rewritten); a call that came by SIP is refused
     };
     using EndpointFactory = std::function<std::unique_ptr<AudioEndpoint>()>;
 

@@ -67,6 +67,7 @@ std::string DialRule::targetText() const
     case Target::Console: return "the console";
     case Target::SmsCentre: return "the SMS centre";
     case Target::Endpoint: return name.empty() ? std::string("a far end") : name;
+    case Target::Sip: return "SIP";
     case Target::Refuse: break;
     }
 

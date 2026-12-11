@@ -186,6 +186,12 @@ void CellularSystem::setRouteListener(RouteListener listener)
     m_routeListener = std::move(listener);
 }
 
+void CellularSystem::setSipLeg(MobileLeg* leg)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_sipLeg = leg;
+}
+
 Dialplan::Result CellularSystem::route(const std::string& caller, const std::string& dialled) const
 {
     Dialplan dialplan;
@@ -247,6 +253,7 @@ CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::stri
     RouteListener listener;
     Pager pager;
     std::string console;
+    MobileLeg* sip = nullptr;
 
     {
         std::lock_guard<std::mutex> lock(m_planMutex);
@@ -256,6 +263,7 @@ CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::stri
         listener = m_routeListener;
         pager = m_pager;
         console = m_consoleNumber;
+        sip = m_sipLeg;
     }
 
     if (listener) {
@@ -297,6 +305,14 @@ CallRouter::SetupResult CellularSystem::setup(MobileLeg& origin, const std::stri
         break;
     case DialRule::Target::SmsCentre:      // an SMS call is the protocol's (NMT), not a voice call
         refuse = Cause::InvalidNumber;
+        break;
+    case DialRule::Target::Sip:
+        // no SIP here, or a call that came by SIP (it is not sent back): refused as unknown
+        if (!sip || sip == &origin) {
+            refuse = Cause::InvalidNumber;
+        } else {
+            leg = sip;
+        }
         break;
     case DialRule::Target::Refuse:
         refuse = r.rule == 0 || rule.cause == Cause::Normal ? Cause::InvalidNumber : rule.cause;

@@ -267,8 +267,48 @@ static void testRewriteAndRefuse()
     CHECK(b.traces.size() == traces);
 }
 
+// A rule to SIP: the call goes to the SIP leg with the number as rewritten; without a SIP leg,
+// and for a call that came by SIP, it is refused as unknown (never back out by SIP).
+static void testSip()
+{
+    Bench b;
+    Mobile caller, sip;
+    caller.system = sip.system = &b.system;
+    b.system.registerSubscriber("3111111", caller);
+    DialRule out = rule(DialRule::Match::Prefix, "00", DialRule::Target::Sip);
+    out.dialStrip = 2;
+    out.dialAdd = "+";
+    b.system.setDialplan({out, rule(DialRule::Match::Phone, "", DialRule::Target::Phone)});
+    CHECK(out.targetText() == "SIP");
+
+    // no SIP leg yet
+    CHECK(b.system.setup(caller, "3111111", "00441234").ok());
+    b.run();
+    CHECK(caller.releases == 1 && caller.releaseCause == Cause::InvalidNumber && sip.setups == 0);
+
+    b.system.setSipLeg(&sip);
+    CHECK(b.system.setup(caller, "3111111", "00441234").ok());
+    b.run();
+    CHECK(sip.setups == 1 && sip.dialled == "+441234" && sip.callerId == "3111111" && caller.answered);
+    b.system.release(caller.ref, Cause::Normal);
+    b.run();
+
+    // from SIP: to a phone it goes; to SIP again it is refused
+    Mobile phone;
+    phone.system = &b.system;
+    b.system.registerSubscriber("3222222", phone);
+    CHECK(b.system.setup(sip, "+441234", "3222222").ok());
+    b.run();
+    CHECK(phone.setups == 1 && phone.callerId == "+441234");
+    const int setups = sip.setups;
+    CHECK(b.system.setup(sip, "+441234", "00449999").ok());
+    b.run();
+    CHECK(sip.setups == setups && sip.releaseCause == Cause::InvalidNumber);
+}
+
 int main()
 {
+    testSip();
     testRules();
     testDefaultRules();
     testRewriteAndRefuse();

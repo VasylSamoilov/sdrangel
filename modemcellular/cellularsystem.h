@@ -90,6 +90,9 @@ public:
     void setConsoleNumber(const std::string& number);
     void setSmsCentreCheck(SmsCentreCheck check);
     void setRouteListener(RouteListener listener);
+    // The leg of the SIP calls (null: none): a rule to SIP calls out on it; a call it places itself
+    // (from SIP) is not sent back to SIP.
+    void setSipLeg(MobileLeg* leg);
     // The rules for a call, without making it (NMT asks whether a number is its SMS centre).
     Dialplan::Result route(const std::string& caller, const std::string& dialled) const;
 
@@ -146,6 +149,7 @@ private:
     std::string m_consoleNumber;
     SmsCentreCheck m_smsCentreCheck;
     RouteListener m_routeListener;
+    MobileLeg* m_sipLeg = nullptr;
     std::deque<Event> m_events;
     bool m_flushing;
     MobileLeg* m_delivering;                // leg whose callback is running
