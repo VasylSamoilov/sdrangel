@@ -252,6 +252,15 @@ bool USRPOutputGUI::handleMessage(const Message& message)
 
         return true;
     }
+    else if (DeviceUSRPShared::MsgReportSampleRateError::match(message))
+    {
+        // A rate refused while running (E.g. a rate the other Tx channel doesn't have): the rate shown went back to
+        // the device's, the status line says why, until a rate is set
+        const auto& report = (const DeviceUSRPShared::MsgReportSampleRateError&) message;
+        setStatus(report.getError().isEmpty() ? QString() : QString("Sample rate not changed: %1").arg(report.getError()));
+
+        return true;
+    }
     else if (USRPOutput::MsgReportStreamInfo::match(message))
     {
         USRPOutput::MsgReportStreamInfo& report = (USRPOutput::MsgReportStreamInfo&) message;

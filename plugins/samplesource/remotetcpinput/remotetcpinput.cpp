@@ -402,13 +402,22 @@ int RemoteTCPInput::webapiSettingsPutPatch(
     (void) errorMessage;
     RemoteTCPInputSettings settings = m_settings;
     webapiUpdateDeviceSettings(settings, deviceSettingsKeys, response);
+    // Replay values as the settings dialog allows them, before they are applied, forwarded or returned
+    QStringList settingsKeys = deviceSettingsKeys;
 
-    MsgConfigureRemoteTCPInput *msg = MsgConfigureRemoteTCPInput::create(settings, deviceSettingsKeys, force);
+    for (const QString& key : replayNormalizeSettings(settings.m_replayLength, settings.m_replayOffset, settings.m_replayStep))
+    {
+        if (!settingsKeys.contains(key)) {
+            settingsKeys.append(key);
+        }
+    }
+
+    MsgConfigureRemoteTCPInput *msg = MsgConfigureRemoteTCPInput::create(settings, settingsKeys, force);
     m_inputMessageQueue.push(msg);
 
     if (m_guiMessageQueue) // forward to GUI if any
     {
-        MsgConfigureRemoteTCPInput *msgToGUI = MsgConfigureRemoteTCPInput::create(settings, deviceSettingsKeys, force);
+        MsgConfigureRemoteTCPInput *msgToGUI = MsgConfigureRemoteTCPInput::create(settings, settingsKeys, force);
         m_guiMessageQueue->push(msgToGUI);
     }
 

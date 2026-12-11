@@ -119,9 +119,18 @@ struct DEVICES_API DeviceUSRPParams
     std::atomic<bool> m_rxStreamInUse[2];
     std::atomic<bool> m_txStreamInUse[2];
     bool m_twoChainClock;                       //!< Master clock rate held at or below the two chain limit, with automatic selection off. Under m_mutex
+    // Set by prepareStream() when it holds the master clock for a stream about to be created: the rate and hold state
+    // before, restored if the stream isn't created (See DeviceUSRP::streamNotCreated). Under m_mutex
+    bool m_clockPrepared;
+    double m_clockBeforePrepare;
+    bool m_twoChainClockBeforePrepare;
     // A stream stopped on an error (E.g. the device was unplugged): don't poll the device (sensors) until a stream starts again,
     // as UHD can abort the process on calls to a device that is gone
     std::atomic<bool> m_streamFailed;
+    // A stream failed because the device is gone (LIBUSB_ERROR_NO_DEVICE / LIBUSB_TRANSFER_NO_DEVICE in the error, as
+    // measured on a B210 unplugged): stopping makes no calls to the device (stream commands of buddies, filter, clock,
+    // GPIO), which UHD can abort the process on. Cleared when a stream starts again
+    std::atomic<bool> m_deviceGone;
     // Tx LO frequencies tuned since the Tx LO leakage calibration last ran with the Tx filter open, per channel
     // (See DeviceUSRP::setTxFrequency). Under m_mutex
     bool m_txCalKnown[2];
@@ -155,7 +164,11 @@ struct DEVICES_API DeviceUSRPParams
         m_rxGainNames(),
         m_clockSources(),
         m_twoChainClock(false),
+        m_clockPrepared(false),
+        m_clockBeforePrepare(0.0),
+        m_twoChainClockBeforePrepare(false),
         m_streamFailed(false),
+        m_deviceGone(false),
         m_txAsyncShared(false)
     {
         for (int channel = 0; channel < 2; channel++)

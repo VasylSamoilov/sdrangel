@@ -763,13 +763,22 @@ int RTLSDRInput::webapiSettingsPutPatch(
     (void) errorMessage;
     RTLSDRSettings settings = m_settings;
     webapiUpdateDeviceSettings(settings, deviceSettingsKeys, response);
+    // Replay values as the settings dialog allows them, before they are applied, forwarded or returned
+    QStringList settingsKeys = deviceSettingsKeys;
 
-    MsgConfigureRTLSDR *msg = MsgConfigureRTLSDR::create(settings, deviceSettingsKeys, force);
+    for (const QString& key : replayNormalizeSettings(settings.m_replayLength, settings.m_replayOffset, settings.m_replayStep))
+    {
+        if (!settingsKeys.contains(key)) {
+            settingsKeys.append(key);
+        }
+    }
+
+    MsgConfigureRTLSDR *msg = MsgConfigureRTLSDR::create(settings, settingsKeys, force);
     m_inputMessageQueue.push(msg);
 
     if (m_guiMessageQueue) // forward to GUI if any
     {
-        MsgConfigureRTLSDR *msgToGUI = MsgConfigureRTLSDR::create(settings, deviceSettingsKeys, force);
+        MsgConfigureRTLSDR *msgToGUI = MsgConfigureRTLSDR::create(settings, settingsKeys, force);
         m_guiMessageQueue->push(msgToGUI);
     }
 

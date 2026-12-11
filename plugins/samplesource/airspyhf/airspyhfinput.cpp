@@ -597,11 +597,12 @@ bool AirspyHFInput::applySettings(const AirspyHFSettings& settings, const QList<
         m_settings.applySettings(settingsKeys, settings);
     }
 
-    if (settingsKeys.contains("replayLength") || settingsKeys.contains("devSampleRate") || force) {
+    // The rate is set by its index here
+    if (settingsKeys.contains("replayLength") || settingsKeys.contains("devSampleRateIndex") || force) {
         m_replayBuffer.setSize(m_settings.m_replayLength, getSampleRateFromIndex(m_settings.m_devSampleRateIndex));
     }
 
-    if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
+    if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRateIndex") || force) {
         m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, getSampleRateFromIndex(m_settings.m_devSampleRateIndex));
     }
 
@@ -663,13 +664,22 @@ int AirspyHFInput::webapiSettingsPutPatch(
     (void) errorMessage;
     AirspyHFSettings settings = m_settings;
     webapiUpdateDeviceSettings(settings, deviceSettingsKeys, response);
+    // Replay values as the settings dialog allows them, before they are applied, forwarded or returned
+    QStringList settingsKeys = deviceSettingsKeys;
 
-    MsgConfigureAirspyHF *msg = MsgConfigureAirspyHF::create(settings, deviceSettingsKeys, force);
+    for (const QString& key : replayNormalizeSettings(settings.m_replayLength, settings.m_replayOffset, settings.m_replayStep))
+    {
+        if (!settingsKeys.contains(key)) {
+            settingsKeys.append(key);
+        }
+    }
+
+    MsgConfigureAirspyHF *msg = MsgConfigureAirspyHF::create(settings, settingsKeys, force);
     m_inputMessageQueue.push(msg);
 
     if (m_guiMessageQueue) // forward to GUI if any
     {
-        MsgConfigureAirspyHF *msgToGUI = MsgConfigureAirspyHF::create(settings, deviceSettingsKeys, force);
+        MsgConfigureAirspyHF *msgToGUI = MsgConfigureAirspyHF::create(settings, settingsKeys, force);
         m_guiMessageQueue->push(msgToGUI);
     }
 

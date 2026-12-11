@@ -21,11 +21,13 @@
 #include <QDebug>
 #include <QMutex>
 #include <QFileInfo>
+#include <QStringList>
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -34,6 +36,18 @@
 
 #include "dsp/wavfilerecord.h"
 #include "export.h"
+
+// Replay settings of a device brought within what the device settings dialog allows, so values from the web API
+// can't upset the buffer or the GUI: length 0 (off) to 100000 s, offset 0 to replayMaxOffset (0 when replay is off),
+// step 0.1 to 1000 s in tenths. Not a number: 0 for length and offset, the default 5 s for the step.
+// Returns the setting keys ("replayLength", "replayOffset", "replayStep") whose value it changed
+SDRBASE_API QStringList replayNormalizeSettings(float& length, float& offset, float& step);
+
+// Largest replay offset for a length, as the settings dialog allows it: a tenth of a second below the length, so the
+// oldest samples are read before they are overwritten (at the length itself the newest ones would be read)
+inline float replayMaxOffset(float length) {
+    return std::max(0.0f, length - 0.1f);
+}
 
 // Physical memory of the machine in bytes, 0 if unknown
 SDRBASE_API quint64 replayBufferPhysicalMemory();
@@ -59,6 +73,9 @@ public:
         m_count(0),
         m_total(0),
         m_loop(false),
+        m_forgottenZeroed(true),
+        m_zeroAfterResize(false),
+        m_clearCount(0),
         m_targetSize(0),
         m_cancel(false),
         m_resizing(false),
@@ -80,9 +97,7 @@ public:
     // The most recent samples are kept, as many as fit in the new size
     void setSize(float lengthInSeconds, int sampleRate)
     {
-        // Whole I/Q pairs
-        std::size_t newSize = ((lengthInSeconds > 0.0f) && (sampleRate > 0)) ?
-            ((std::size_t) ((double) lengthInSeconds * sampleRate)) * 2 : 0;
+        std::size_t newSize = valuesForSeconds(lengthInSeconds, sampleRate);
 
         // At most half of the physical memory, as the length can be set from the web API too and a resize holds
         // both buffers for a while: much more would make the machine swap before the allocation fails
@@ -113,7 +128,10 @@ public:
         return (qint64) (m_size * sizeof(T));
     }
 
-    void setLoop(bool loop) {
+    // Under the lock, so that it doesn't change in the middle of a write()
+    void setLoop(bool loop)
+    {
+        QMutexLocker locker(&m_mutex);
         m_loop = loop;
     }
 
@@ -130,12 +148,15 @@ public:
             return;
         }
 
-        // Recording again after looping: the positions passed while looping count as recorded, as before
-        if (!m_loop && (m_write != m_recEnd))
+        const bool loop = m_loop;
+
+        // Recording again after looping: the positions passed while looping count as recorded, as before, but only
+        // when they can't hold samples forgotten by clear() any more (zeroed since). Otherwise only what is recorded
+        // from now on is valid. In m_total too, which a resize uses to find the samples to keep
+        if (!loop && (m_write != m_recEnd))
         {
-            // In m_total too, which a resize uses to find the samples to keep: both must count the same positions
             const std::size_t gap = (m_write + m_size - m_recEnd) % m_size;
-            m_count = std::min(m_count + gap, m_size);
+            m_count = m_forgottenZeroed ? std::min(m_count + gap, m_size) : 0;
             m_total += gap;
             m_recEnd = m_write;
         }
@@ -145,9 +166,9 @@ public:
         while (totalLen > 0)
         {
             std::size_t len = std::min(m_size - m_write, totalLen);
-            if (!m_loop)
+            if (!loop)
             {
-                std::memcpy(&m_data[m_write], data, len * sizeof(T));
+                std::copy(data, data + len, &m_data[m_write]); // len <= m_size - m_write
                 m_count = std::min(m_count + len, m_size);
             }
             m_write += len;
@@ -158,7 +179,7 @@ public:
             totalLen -= len;
         }
 
-        if (!m_loop)
+        if (!loop)
         {
             m_recEnd = m_write;
             m_total += count;
@@ -220,8 +241,27 @@ public:
     // negative taken as 0
     void setReadOffsetSeconds(float seconds, double sampleRate)
     {
-        const double pairs = (double) seconds * sampleRate;
-        setReadOffset((pairs > 0.0) ? ((std::size_t) pairs) * 2 : 0);
+        setReadOffset(valuesForSeconds(seconds, sampleRate));
+    }
+
+    // Values (two per I/Q pair) for a duration at a sample rate: whole pairs, 0 if negative or not a number, and
+    // bounded before the conversion (a float to integer conversion out of range is undefined) and the doubling
+    static std::size_t valuesForSeconds(double seconds, double sampleRate)
+    {
+        const double pairs = seconds * sampleRate;
+
+        if (!(pairs >= 1.0)) { // Also NaN
+            return 0;
+        }
+
+        // As a double, the bound may round up: compare with it, convert only what is below it
+        const std::size_t maxPairs = std::numeric_limits<std::size_t>::max() / 4;
+
+        if (pairs >= (double) maxPairs) {
+            return maxPairs * 2;
+        }
+
+        return ((std::size_t) pairs) * 2;
     }
 
     std::size_t getReadOffset()
@@ -260,14 +300,27 @@ public:
     {
         std::lock_guard<std::mutex> ownerLock(m_ownerMutex);
 
+        // A zeroing worker of an earlier clear() must not mark the buffer zeroed after this one.
+        // m_resizing only becomes true under m_ownerMutex (startWorker), so it can't become true below
+        if (!m_resizing) {
+            stopWorker();
+        }
+
+        bool resizing;
+
         {
             QMutexLocker locker(&m_mutex);
             m_count = 0;
+            m_forgottenZeroed = false;
+            m_clearCount++;
+            // A resize in progress keeps only the samples recorded from now on, but may already have copied older
+            // ones into the new buffer: it zeroes the forgotten samples once the new buffer is in use
+            resizing = m_resizing;
+            m_zeroAfterResize = m_zeroAfterResize || resizing;
         }
 
-        // A resize in progress keeps only the samples recorded from now on, in a buffer of zeros.
-        // Otherwise zero the forgotten samples on the worker, for looping
-        if (!m_resizing) {
+        // Otherwise zero the forgotten samples on the worker
+        if (!resizing) {
             startWorker(&ReplayBuffer::zeroForgotten, 0);
         }
     }
@@ -296,8 +349,10 @@ private:
             return;
         }
 
+        // At the size itself the read position would be the write position, and a read after a write would get the
+        // samples just written: an offset the buffer can't hold (E.g. limited by the memory) reads a tenth less.
         // Whole I/Q pairs: an odd offset would start on Q and swap I and Q (m_size is even)
-        const std::size_t offset = std::min(m_readOffset, m_size) & ~((std::size_t) 1);
+        const std::size_t offset = ((m_readOffset < m_size) ? m_readOffset : m_size - m_size / 10) & ~((std::size_t) 1);
         m_read = (m_write + m_size - offset) % m_size;
     }
 
@@ -347,6 +402,8 @@ private:
     // Worker thread after clear(): zero the samples not recorded since, a few chunks per lock
     void zeroForgotten(std::size_t)
     {
+        quint64 clearCount = 0;
+
         for (std::size_t start = 0; ; start += 4 * m_copyChunk)
         {
             if (m_cancel) {
@@ -359,7 +416,17 @@ private:
 
             QMutexLocker locker(&m_mutex);
 
-            if (start >= m_size) {
+            if (start == 0) {
+                clearCount = m_clearCount;
+            }
+
+            if (start >= m_size)
+            {
+                // Only if no clear() came since this started: the chunks done before it may hold samples it forgot
+                if (m_clearCount == clearCount) {
+                    m_forgottenZeroed = true;
+                }
+
                 return;
             }
 
@@ -381,7 +448,7 @@ private:
             const std::size_t src = (m_recEnd + m_size - (std::size_t) (m_total - from)) % m_size;
             const std::size_t dst = (std::size_t) ((from - origin) % newSize);
             const std::size_t len = std::min({(std::size_t) (to - from), m_size - src, newSize - dst});
-            std::memcpy(&data[dst], &m_data[src], len * sizeof(T));
+            std::copy(&m_data[src], &m_data[src] + len, &data[dst]); // both ranges within their buffers (len computed above)
             from += len;
         }
     }
@@ -391,6 +458,7 @@ private:
     {
         struct Done { std::atomic<bool>& resizing; ~Done() { resizing = false; } } done{m_resizing};
         std::unique_ptr<T[]> data;
+        bool zeroForgottenAfter = false;
 
         if (newSize > 0)
         {
@@ -475,11 +543,22 @@ private:
                 m_recEnd = m_write;
                 m_count = (newSize > 0) ? (std::size_t) (m_total - std::max(first, lowest)) : 0;
                 updateReadPointer();
+                // Outside the kept samples the new buffer holds zeros, unless clear() was called during the
+                // resize, after older samples were copied: then they are zeroed below. Under m_mutex, as
+                // clear() checks m_resizing under it to decide who zeroes
+                zeroForgottenAfter = m_zeroAfterResize;
+                m_zeroAfterResize = false;
+                m_forgottenZeroed = !zeroForgottenAfter;
+                m_resizing = false;
                 break;
             }
         }
 
-        // The old buffer is freed here, on this thread, after the lock is released
+        old.reset(); // The old buffer is freed here, on this thread, after the lock is released
+
+        if (zeroForgottenAfter) {
+            zeroForgotten(0);
+        }
     }
 
     std::unique_ptr<T[]> m_data;
@@ -490,7 +569,10 @@ private:
     std::size_t m_readOffset;
     std::size_t m_count;        // Count of number of valid samples in the buffer, ending at m_recEnd
     quint64 m_total;            // Samples recorded since construction: absolute index of the next one
-    bool m_loop;
+    std::atomic<bool> m_loop;   // Changed under m_mutex, read without it by useReplay() and getLoop()
+    bool m_forgottenZeroed;     // Samples outside the recorded ones are zeros (not old ones forgotten by clear()). Under m_mutex
+    bool m_zeroAfterResize;     // clear() was called during a resize: zero the forgotten samples after it. Under m_mutex
+    quint64 m_clearCount;       // clear() calls, so that a zeroing pass started before the last one doesn't count. Under m_mutex
     mutable QMutex m_mutex;     // Data and indexes, shared with the thread writing samples
     std::mutex m_ownerMutex;    // setSize() and clear()
     std::atomic<std::size_t> m_targetSize; // Size of the last setSize() call

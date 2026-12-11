@@ -42,6 +42,8 @@ USRPInputThread::USRPInputThread(DeviceUSRPParams *deviceParams, int channel, Sa
     m_overflows(0),
     m_timeouts(0),
     m_receiving(false),
+    m_failed(false),
+    m_generation(0),
     m_buf(nullptr),
     m_buf8(nullptr),
     m_bufSamples(0),
@@ -106,6 +108,16 @@ void USRPInputThread::releaseStream()
 void USRPInputThread::startWork()
 {
     if (m_started) return; // return if running already
+    if (m_failed) return; // E.g. resumed by a buddy before our stop: the device may be gone
+
+    // A buddy's stream found the device gone (unplugged) while we were suspended: don't call the device,
+    // UHD can abort the process then. Stop as if our own stream had failed
+    if (deviceGone())
+    {
+        m_failed = true;
+        reportFailure("Receive stopped: the device is gone");
+        return;
+    }
 
     if (!m_stream)
     {
@@ -147,6 +159,14 @@ void USRPInputThread::stopWork()
     m_started = false;
     m_running = false;
     wait();
+
+    // After the stream failed (E.g. the device was unplugged), don't call the device, which may be gone:
+    // UHD can abort the process then. Also when a buddy's stream found the device gone (suspended by its stop)
+    if (m_failed || deviceGone())
+    {
+        qDebug("USRPInputThread::stopWork: stream failed: not stopped on the device");
+        return;
+    }
 
     try
     {
@@ -190,6 +210,16 @@ size_t USRPInputThread::recv(uhd::rx_metadata_t& md, double timeout)
     char *buf = m_buf8 ? reinterpret_cast<char *>(m_buf8) : reinterpret_cast<char *>(m_buf);
 
     if (!m_deviceParams || !m_deviceParams->m_recvLock.isEnabled()) {
+        return m_stream->recv(buf, m_bufSamples, md, timeout);
+    }
+
+    // Without a buddy's stream, wait in recv() (no pause, whose length depends on the OS timer resolution). Under the
+    // lock all the same, in case a buddy's stream starts meanwhile
+    const bool otherInUse = (m_channel >= 0) && (m_channel < 2) && m_deviceParams->m_rxStreamInUse[1 - m_channel];
+
+    if (!otherInUse)
+    {
+        std::lock_guard<DeviceUSRPRecvLock> recvLock(m_deviceParams->m_recvLock);
         return m_stream->recv(buf, m_bufSamples, md, timeout);
     }
 
@@ -243,8 +273,9 @@ size_t USRPInputThread::recv(uhd::rx_metadata_t& md, double timeout)
             return received;
         }
 
-        // Nothing more there yet. UHD queues 256 packets (at least 34 ms at the highest rate), so a pause well
-        // below a packet's duration at low rates (about 4 ms at 1 MS/s) costs no samples and little CPU
+        // Nothing more there yet. UHD queues 256 packets (about 17 ms at 61.44 MS/s in 16 bits, more at the lower
+        // rates of two Rx streams), so a pause well below a packet's duration at low rates (about 4 ms at 1 MS/s)
+        // costs no samples and little CPU
         if (samples == 0) {
             std::this_thread::sleep_for(std::chrono::microseconds(500));
         }
@@ -327,22 +358,31 @@ void USRPInputThread::run()
         // The stream can't continue (E.g. the device was unplugged). Show it: without this the device
         // stayed "running" and its stream "active", while no samples came any more
         qWarning() << "USRPInputThread::run: receive stopped:" << e.what();
+        m_failed = true;
 
-        if (m_deviceParams) {
-            m_deviceParams->m_streamFailed = true;
-        }
-
-        // Not m_configMutex: it can be held by handleInputMessages while a buddy that holds the device mutex
-        // waits in stopWork() for this thread to end, and handleInputMessages may wait for the device mutex
-        QMutexLocker reportLocker(&m_reportMutex);
-
-        if (!m_detached && m_reportQueue) {
-            m_reportQueue->push(new DSPAcquisitionError(QString("Receive stopped: %1").arg(e.what())));
-        }
+        // No more sensor polls, until a stream starts again, and if the device is gone no more device calls at all
+        DeviceUSRP::streamFailed(m_deviceParams, e.what());
+        reportFailure(QString("Receive stopped: %1").arg(e.what()));
     }
 
     m_receiving = false;
     m_running = false;
+}
+
+void USRPInputThread::reportFailure(const QString& reason)
+{
+    // Not m_configMutex: it can be held by handleInputMessages while a buddy that holds the device mutex
+    // waits in stopWork() for this thread to end, and handleInputMessages may wait for the device mutex
+    QMutexLocker reportLocker(&m_reportMutex);
+
+    if (!m_detached && m_reportQueue) {
+        m_reportQueue->push(DeviceUSRPShared::MsgStreamFailed::create(m_generation, reason));
+    }
+}
+
+bool USRPInputThread::deviceGone() const
+{
+    return m_deviceParams && m_deviceParams->m_deviceGone;
 }
 
 //  Decimate according to specified log2 (ex: log2=4 => decim=16)
@@ -544,6 +584,7 @@ void USRPInputThread::applyDeviceSettings(
     bool reapplySomeSettings = false;
     bool checkRates          = false;
     bool checkClockSource    = false;
+    QString sampleRateError; // Shown in the GUI: E.g. a rate refused while both chains run
 
     // Apply each setting separately, so a failure (E.g. an antenna name not supported by the
     // daughterboard) doesn't prevent other settings from being applied
@@ -602,10 +643,16 @@ void USRPInputThread::applyDeviceSettings(
 
         if (settingsKeys.contains("devSampleRate") || force)
         {
-            apply("sample rate", [&]() {
+            try
+            {
                 DeviceUSRP::setSampleRate(deviceParams, true, channel, settings.m_devSampleRate);
                 qDebug("USRPInputThread::applyDeviceSettings: sample rate set to %d", settings.m_devSampleRate);
-            });
+            }
+            catch (std::exception &e)
+            {
+                qWarning() << "USRPInputThread::applyDeviceSettings: failed to set sample rate:" << e.what();
+                sampleRateError = QString::fromStdString(e.what());
+            }
             checkRates = true;
             reapplySomeSettings = true;
         }
@@ -732,6 +779,6 @@ void USRPInputThread::applyDeviceSettings(
     }
 
     if ((checkRates || checkClockSource) && reportQueue) {
-        reportQueue->push(DeviceUSRPShared::MsgReportDeviceSettings::create(checkRates, sampleRate, masterClockRate, checkClockSource, clockSource, true));
+        reportQueue->push(DeviceUSRPShared::MsgReportDeviceSettings::create(checkRates, sampleRate, masterClockRate, checkClockSource, clockSource, true, sampleRateError));
     }
 }

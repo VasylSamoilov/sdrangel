@@ -68,6 +68,9 @@ public:
     size_t recv(uhd::rx_metadata_t& md, double timeout);
     MessageQueue *getInputMessageQueue() { return &m_inputMessageQueue; }
     void detach();
+    /** The start this thread was created for, sent with a stream error (DeviceUSRPShared::MsgStreamFailed) */
+    void setGeneration(quint64 generation) { m_generation = generation; }
+    quint64 getGeneration() const { return m_generation; }
 
     static void applyDeviceSettings(
         DeviceUSRPParams *deviceParams,
@@ -91,6 +94,8 @@ private:
     std::atomic<quint32> m_overflows;
     std::atomic<quint32> m_timeouts;
     std::atomic<bool> m_receiving;  //!< Last recv() returned samples, and run() still runs: the stream is active
+    std::atomic<bool> m_failed;     //!< This thread's stream stopped on an error
+    quint64 m_generation;
 
     uhd::rx_streamer::sptr m_stream;
     qint16 *m_buf;
@@ -113,6 +118,8 @@ private:
     bool m_detached;                    //!< When set, no longer access device or report queue
 
     void run();
+    void reportFailure(const QString& reason);
+    bool deviceGone() const;
     void callbackIQ(const qint16* buf, qint32 len);
     void readBackSampleRate();
 

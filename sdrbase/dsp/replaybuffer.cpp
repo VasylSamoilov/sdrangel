@@ -17,6 +17,10 @@
 
 #include "dsp/replaybuffer.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -25,6 +29,39 @@
 #else
 #include <unistd.h>
 #endif
+
+static float replayClamp(float value, float lowest, float highest, float notFinite)
+{
+    if (!std::isfinite(value)) {
+        return notFinite;
+    }
+
+    return std::min(std::max(value, lowest), highest);
+}
+
+QStringList replayNormalizeSettings(float& length, float& offset, float& step)
+{
+    QStringList changedKeys;
+    const float newLength = replayClamp(length, 0.0f, 100000.0f, 0.0f);
+    const float newOffset = replayClamp(offset, 0.0f, replayMaxOffset(newLength), 0.0f);
+    const float newStep = std::round(replayClamp(step, 0.1f, 1000.0f, 5.0f) * 10.0f) / 10.0f;
+
+    // != is true for NaN, so a NaN is reported as changed too
+    if (newLength != length) {
+        changedKeys.append("replayLength");
+    }
+    if (newOffset != offset) {
+        changedKeys.append("replayOffset");
+    }
+    if (newStep != step) {
+        changedKeys.append("replayStep");
+    }
+
+    length = newLength;
+    offset = newOffset;
+    step = newStep;
+    return changedKeys;
+}
 
 quint64 replayBufferPhysicalMemory()
 {
@@ -57,7 +94,9 @@ std::size_t replayBufferLimitSize(std::size_t size, std::size_t valueSize)
         return size;
     }
 
-    const std::size_t maxSize = ((std::size_t) (physicalMemory / 2 / valueSize)) & ~((std::size_t) 1);
+    // In 64 bits, then at most what size_t holds (a 32-bit build can't address more anyway)
+    const quint64 maxValues = std::min<quint64>(physicalMemory / 2 / valueSize, (quint64) std::numeric_limits<std::size_t>::max());
+    const std::size_t maxSize = ((std::size_t) maxValues) & ~((std::size_t) 1);
 
     if (size <= maxSize) {
         return size;

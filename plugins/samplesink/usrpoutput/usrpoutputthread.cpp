@@ -38,6 +38,8 @@ USRPOutputThread::USRPOutputThread(DeviceUSRPParams *deviceParams, int channel, 
     m_underflows(0),
     m_droppedPackets(0),
     m_sending(false),
+    m_failed(false),
+    m_generation(0),
     m_shortSends(0),
     m_buf(nullptr),
     m_bufSamples(0),
@@ -79,6 +81,16 @@ void USRPOutputThread::releaseStream()
 void USRPOutputThread::startWork()
 {
     if (m_running) return; // return if running already
+    if (m_failed) return; // E.g. resumed by a buddy before our stop: the device may be gone
+
+    // A buddy's stream found the device gone (unplugged) while we were suspended: don't call the device,
+    // UHD can abort the process then. Stop as if our own stream had failed
+    if (deviceGone())
+    {
+        m_failed = true;
+        reportFailure("Transmit stopped: the device is gone");
+        return;
+    }
 
     if (!m_stream)
     {
@@ -165,20 +177,11 @@ void USRPOutputThread::run()
             // kept calling send() at full speed while the device stayed "running" and the stream "active"
             qWarning() << "USRPOutputThread::run: transmit stopped:" << e.what();
             failed = true;
+            m_failed = true;
 
-            if (m_deviceParams) {
-                m_deviceParams->m_streamFailed = true;
-            }
-
-            // Not m_configMutex: it can be held by handleInputMessages while it waits in stopWork()
-            // (FIFO resize) for this thread to end, or while it waits for the device mutex held by a buddy
-            // that waits in stopWork()
-            QMutexLocker reportLocker(&m_reportMutex);
-
-            if (!m_detached && m_reportQueue) {
-                m_reportQueue->push(new DSPGenerationError(QString("Transmit stopped: %1").arg(e.what())));
-            }
-
+            // No more sensor polls, until a stream starts again, and if the device is gone no more device calls at all
+            DeviceUSRP::streamFailed(m_deviceParams, e.what());
+            reportFailure(QString("Transmit stopped: %1").arg(e.what()));
             break;
         }
 
@@ -186,8 +189,8 @@ void USRPOutputThread::run()
     }
 
     // End the burst, so the stream can be restarted cleanly, without an underflow being reported
-    // (not after a failure: the device may be gone)
-    if (!failed)
+    // (not after a failure, nor when a buddy's stream found the device gone: UHD can abort the process then)
+    if (!failed && !deviceGone())
     {
         try
         {
@@ -202,6 +205,23 @@ void USRPOutputThread::run()
 
     m_sending = false;
     m_running = false;
+}
+
+void USRPOutputThread::reportFailure(const QString& reason)
+{
+    // Not m_configMutex: it can be held by handleInputMessages while it waits in stopWork()
+    // (FIFO resize) for this thread to end, or while it waits for the device mutex held by a buddy
+    // that waits in stopWork()
+    QMutexLocker reportLocker(&m_reportMutex);
+
+    if (!m_detached && m_reportQueue) {
+        m_reportQueue->push(DeviceUSRPShared::MsgStreamFailed::create(m_generation, reason));
+    }
+}
+
+bool USRPOutputThread::deviceGone() const
+{
+    return m_deviceParams && m_deviceParams->m_deviceGone;
 }
 
 // Interpolate according to specified log2 (ex: log2=4 => interpolate=16)
@@ -277,10 +297,11 @@ void USRPOutputThread::getStreamStatus(bool& active, quint32& underflows, quint3
         return;
     }
 
-    // After a stream failed (E.g. the device was unplugged), don't call the device
-    if (m_deviceParams->m_streamFailed)
+    // After this or a buddy's stream failed (E.g. the device was unplugged), don't call the device,
+    // which may be gone. This stream is active unless it failed itself
+    if (m_failed || m_deviceParams->m_streamFailed)
     {
-        active = false;
+        active = m_running && m_sending && !m_failed;
         underflows = m_underflows;
         droppedPackets = m_droppedPackets;
         return;
@@ -463,6 +484,7 @@ void USRPOutputThread::applyDeviceSettings(
     bool reapplySomeSettings = false;
     bool checkRates          = false;
     bool checkClockSource    = false;
+    QString sampleRateError; // Shown in the GUI: E.g. a rate refused while both chains run
 
     // Apply each setting separately, so a failure (E.g. an antenna name not supported by the
     // daughterboard) doesn't prevent other settings from being applied
@@ -498,10 +520,16 @@ void USRPOutputThread::applyDeviceSettings(
 
         if (settingsKeys.contains("devSampleRate") || force)
         {
-            apply("sample rate", [&]() {
+            try
+            {
                 DeviceUSRP::setSampleRate(deviceParams, false, channel, settings.m_devSampleRate);
                 qDebug("USRPOutputThread::applyDeviceSettings: sample rate set to %d", settings.m_devSampleRate);
-            });
+            }
+            catch (std::exception &e)
+            {
+                qWarning() << "USRPOutputThread::applyDeviceSettings: failed to set sample rate:" << e.what();
+                sampleRateError = QString::fromStdString(e.what());
+            }
             checkRates = true;
             reapplySomeSettings = true;
         }
@@ -619,6 +647,6 @@ void USRPOutputThread::applyDeviceSettings(
     }
 
     if ((checkRates || checkClockSource) && reportQueue) {
-        reportQueue->push(DeviceUSRPShared::MsgReportDeviceSettings::create(checkRates, sampleRate, masterClockRate, checkClockSource, clockSource, true));
+        reportQueue->push(DeviceUSRPShared::MsgReportDeviceSettings::create(checkRates, sampleRate, masterClockRate, checkClockSource, clockSource, true, sampleRateError));
     }
 }

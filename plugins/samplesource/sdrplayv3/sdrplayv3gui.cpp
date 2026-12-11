@@ -521,6 +521,7 @@ void SDRPlayV3Gui::on_dabNotch_toggled(bool checked)
 void SDRPlayV3Gui::on_bandwidth_currentIndexChanged(int index)
 {
     m_settings.m_bandwidthIndex = index;
+    displayReplayLength(); // The stream rate, which the replay memory depends on, can change with the bandwidth
     m_settingsKeys.append("bandwidthIndex");
     sendSettings();
 }
@@ -536,6 +537,7 @@ void SDRPlayV3Gui::on_samplerate_changed(quint64 value)
 void SDRPlayV3Gui::on_ifFrequency_currentIndexChanged(int index)
 {
     m_settings.m_ifFrequencyIndex = index;
+    displayReplayLength(); // The stream rate, which the replay memory depends on, can change with the IF
     m_settingsKeys.append("ifFrequencyIndex");
     sendSettings();
 }
@@ -609,7 +611,7 @@ void SDRPlayV3Gui::openDeviceSettingsDialog(const QPoint& p)
     if (m_contextMenuType == ContextMenuDeviceSettings)
     {
         BasicDeviceSettingsDialog dialog(this);
-        dialog.setReplayBytesPerSecond(m_settings.m_devSampleRate * 2 * sizeof(qint16));
+        dialog.setReplayBytesPerSecond((qint64) SDRPlayV3Input::getStreamSampleRate(m_settings) * 2 * sizeof(qint16));
         dialog.setReplayLength(m_settings.m_replayLength);
         dialog.setReplayStep(m_settings.m_replayStep);
         dialog.setUseReverseAPI(m_settings.m_useReverseAPI);
@@ -665,7 +667,7 @@ void SDRPlayV3Gui::displayReplayLength()
     ui->replayOffsetText->setEnabled(replayEnabled);
     ui->replaySave->setEnabled(replayEnabled);
     const QString toolTip = BasicDeviceSettingsDialog::replayToolTip("Replay time delay in seconds",
-        m_settings.m_replayLength, (qint64) m_settings.m_devSampleRate * 2 * sizeof(qint16));
+        m_settings.m_replayLength, (qint64) SDRPlayV3Input::getStreamSampleRate(m_settings) * 2 * sizeof(qint16));
     ui->replayLabel->setToolTip(toolTip);
     ui->replayOffset->setToolTip(toolTip);
 }

@@ -227,6 +227,15 @@ bool USRPInputGUI::handleMessage(const Message& message)
 
         return true;
     }
+    else if (DeviceUSRPShared::MsgReportSampleRateError::match(message))
+    {
+        // A rate refused while running (E.g. above the limit with both chains in use): the rate shown went back to
+        // the device's, the status line says why, until a rate is set
+        const auto& report = (const DeviceUSRPShared::MsgReportSampleRateError&) message;
+        setStatus(report.getError().isEmpty() ? QString() : QString("Sample rate not changed: %1").arg(report.getError()));
+
+        return true;
+    }
     else if (USRPInput::MsgReportStreamInfo::match(message))
     {
         USRPInput::MsgReportStreamInfo& report = (USRPInput::MsgReportStreamInfo&) message;

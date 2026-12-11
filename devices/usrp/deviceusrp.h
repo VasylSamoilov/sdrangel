@@ -23,6 +23,9 @@
 
 #include <QString>
 
+#include <cstdint>
+#include <numeric>
+
 #include <uhd/usrp/multi_usrp.hpp>
 
 #include "plugin/plugininterface.h"
@@ -59,6 +62,8 @@ public:
      */
     static bool setMasterClockRateForSampleRate(uhd::usrp::multi_usrp::sptr usrp, double sampleRate, size_t nbChannels);
     static void enableAutoMasterClockRate(const uhd::usrp::multi_usrp::sptr& usrp);
+    /** Record a stream error: no more polling, and when the error says the device is gone, no more device calls */
+    static void streamFailed(DeviceUSRPParams *params, const char *error);
 
     /**
      * Call after disabling AGC on an Rx channel. On AD936x devices (B2xx, E3xx), UHD reloads the manual gain
@@ -136,6 +141,26 @@ public:
     /** Get actual sample rate of a channel, which may have been changed by the master clock rate being changed for another channel */
     static double getSampleRate(uhd::usrp::multi_usrp::sptr usrp, bool rx, int channel);
 
+    /**
+     * lcm = LCM of a and b (both at least 1) if it is at most limit, without overflowing 64 bits: a / gcd(a, b)
+     * is compared with limit / b before multiplying. Returns false, leaving lcm unchanged, if it is above limit.
+     */
+    static bool lcmWithin(std::uint64_t a, std::uint64_t b, std::uint64_t limit, std::uint64_t& lcm)
+    {
+        if ((a == 0) || (b == 0)) {
+            return false;
+        }
+
+        const std::uint64_t aOverGcd = a / std::gcd(a, b);
+
+        if (aOverGcd > limit / b) {
+            return false;
+        }
+
+        lcm = aOverGcd * b;
+        return true;
+    }
+
 private:
     static bool bothChainsInUse(const DeviceUSRPParams *params, bool rx, int channel);
     static bool holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
@@ -144,6 +169,7 @@ private:
     static void releaseTwoChainClock(DeviceUSRPParams *params);
     static void copyTxCalToSharedLO(DeviceUSRPParams *params, int channel);
     static bool txRatesConflict(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
+    static bool manualClockConflict(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error);
 
 public:
     /** Timeout for recv() and send(), in seconds */

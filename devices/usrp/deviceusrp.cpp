@@ -354,7 +354,7 @@ bool DeviceUSRP::holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channe
     for (const auto& rate : rates)
     {
         // A rate of 0 (E.g. from the web API) would make the LCM 0 and the clock rate undefined
-        if (rate.second < 1.0)
+        if (!std::isfinite(rate.second) || (rate.second < 1.0))
         {
             error = QString("%1 at %2 S/s: not a valid sample rate").arg(rate.first).arg(rate.second);
             return false;
@@ -367,13 +367,12 @@ bool DeviceUSRP::holdTwoChainClock(DeviceUSRPParams *params, bool rx, int channe
             return false;
         }
 
-        lcm = std::lcm(lcm, (uint64_t) std::llround(rate.second));
-    }
-
-    if ((double) lcm - limit >= 1.0)
-    {
-        error = QString("No master clock rate of %1 MHz or less suits the sample rates of both channels").arg(limit / 1e6);
-        return false;
+        // Checked at each step: the LCM of up to four rates can overflow 64 bits before the end
+        if (!lcmWithin(lcm, (uint64_t) std::llround(rate.second), (uint64_t) std::floor(limit), lcm))
+        {
+            error = QString("No master clock rate of %1 MHz or less suits the sample rates of both channels").arg(limit / 1e6);
+            return false;
+        }
     }
 
     const double clockRate = clockRateFor((double) lcm, usrp->get_master_clock_rate_range().start(), limit);
@@ -431,10 +430,59 @@ bool DeviceUSRP::txRateFixed(DeviceUSRPParams *params, int channel)
     }
 }
 
+// With a master clock rate set by the user (device arguments) and both chains in use: refuse the clock above the two
+// chain limit, and a rate above it or one the clock can't give exactly (each rate is the clock divided by a whole
+// number), rather than let UHD coerce the rate without a word. m_mutex must be held
+bool DeviceUSRP::manualClockConflict(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error)
+{
+    uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+    const double limit = twoChainRateLimit(usrp);
+
+    if ((limit == 0.0) || params->m_twoChainClock || !bothChainsInUse(params, rx, channel)
+        || usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").get()) {
+        return false;
+    }
+
+    const double clockRate = usrp->get_master_clock_rate();
+    const QString stream = QString("%1 channel %2").arg(rx ? "Rx" : "Tx").arg(channel);
+
+    if (clockRate - limit >= 1.0)
+    {
+        error = QString("Master clock rate %1 MHz: with both channels in use it can be %2 MHz at most")
+            .arg(clockRate / 1e6).arg(limit / 1e6);
+        return true;
+    }
+
+    if (!std::isfinite(sampleRate) || (sampleRate < 1.0))
+    {
+        error = QString("%1 at %2 S/s: not a valid sample rate").arg(stream).arg(sampleRate);
+        return true;
+    }
+
+    if (sampleRate - limit >= 1.0)
+    {
+        error = QString("%1 at %2 MS/s: with both channels in use the sample rate can be %3 MS/s at most")
+            .arg(stream).arg(sampleRate / 1e6).arg(limit / 1e6);
+        return true;
+    }
+
+    const double ratio = clockRate / sampleRate;
+
+    if (std::abs(ratio - std::round(ratio)) > 1e-6 * ratio)
+    {
+        error = QString("%1 at %2 MS/s: the master clock rate set in the device arguments (%3 MHz) is not a multiple of it")
+            .arg(stream).arg(sampleRate / 1e6).arg(clockRate / 1e6);
+        return true;
+    }
+
+    return false;
+}
+
 bool DeviceUSRP::prepareStream(DeviceUSRPParams *params, bool rx, int channel, double sampleRate, QString& error)
 {
     uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
     const double limit = twoChainRateLimit(usrp);
+    params->m_clockPrepared = false;
 
     if ((limit == 0.0) || !bothChainsInUse(params, rx, channel)) {
         return true;
@@ -454,18 +502,15 @@ bool DeviceUSRP::prepareStream(DeviceUSRPParams *params, bool rx, int channel, d
 
     try
     {
-        // Master clock rate set by the user (device arguments): keep it, if it is within the limit
-        if (!params->m_twoChainClock && !usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").get())
-        {
-            if (usrp->get_master_clock_rate() - limit >= 1.0)
-            {
-                error = QString("Master clock rate %1 MHz: with both channels in use it can be %2 MHz at most")
-                    .arg(usrp->get_master_clock_rate() / 1e6).arg(limit / 1e6);
-                return false;
-            }
-
-            return true;
+        // Master clock rate set by the user (device arguments): keep it, if it and the rate suit both channels
+        if (!params->m_twoChainClock && !usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").get()) {
+            return !manualClockConflict(params, rx, channel, sampleRate, error);
         }
+
+        // What to go back to if the stream isn't created after all (See streamNotCreated)
+        params->m_clockBeforePrepare = usrp->get_master_clock_rate();
+        params->m_twoChainClockBeforePrepare = params->m_twoChainClock;
+        params->m_clockPrepared = true;
 
         return holdTwoChainClock(params, rx, channel, sampleRate, error);
     }
@@ -575,14 +620,23 @@ void DeviceUSRP::setTxFrequency(DeviceUSRPParams *params, int channel, const uhd
         throw;
     }
 
-    if (widen)
-    {
+    // The calibration ran last somewhere in the range: it surely ran again (here) only when the new frequency is
+    // more than 100 MHz outside it. Otherwise it may not have: then the range grows to include the new frequency
+    const double recalibration = 100e6;
+
+    if (widen) {
         restoreTxBandwidth(params, channel, bandwidth);
+    }
+
+    if (widen && (!params->m_txCalKnown[channel]
+        || (rfFrequency - params->m_txCalHigh[channel] > recalibration)
+        || (params->m_txCalLow[channel] - rfFrequency > recalibration)))
+    {
         params->m_txCalKnown[channel] = true;
         params->m_txCalLow[channel] = rfFrequency;
         params->m_txCalHigh[channel] = rfFrequency;
     }
-    else if (tracked)
+    else if (tracked && params->m_txCalKnown[channel])
     {
         params->m_txCalLow[channel] = std::min(params->m_txCalLow[channel], rfFrequency);
         params->m_txCalHigh[channel] = std::max(params->m_txCalHigh[channel], rfFrequency);
@@ -614,7 +668,18 @@ void DeviceUSRP::txCalibrated(DeviceUSRPParams *params, int channel)
 
     try
     {
-        const double frequency = params->getDevice()->get_tx_freq(channel);
+        // The RF LO, where the calibration ran: get_tx_freq() is the LO less the DSP shift (LO offset), as is the
+        // frequency setTxFrequency() is given less its LO offset
+        uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+        const uhd::usrp::subdev_spec_t spec = usrp->get_tx_subdev_spec(0);
+
+        if ((size_t) channel >= spec.size()) {
+            throw std::runtime_error("no Tx front end");
+        }
+
+        const std::string freqPath = "/mboards/0/dboards/" + spec[channel].db_name
+            + "/tx_frontends/" + spec[channel].sd_name + "/freq/value";
+        const double frequency = usrp->get_device()->get_tree()->access<double>(freqPath).get();
         params->m_txCalKnown[channel] = true;
         params->m_txCalLow[channel] = frequency;
         params->m_txCalHigh[channel] = frequency;
@@ -629,6 +694,8 @@ void DeviceUSRP::txCalibrated(DeviceUSRPParams *params, int channel)
 
 void DeviceUSRP::streamCreated(DeviceUSRPParams *params, bool rx, int channel)
 {
+    params->m_clockPrepared = false; // The clock prepareStream() chose stays
+
     if ((channel >= 0) && (channel < 2))
     {
         (rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[channel] = true;
@@ -650,6 +717,20 @@ void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
         (rx ? params->m_rxStreamInUse : params->m_txStreamInUse)[channel] = false;
         (rx ? params->m_rxBandwidth : params->m_txBandwidth)[channel] = 0.0;
 
+        // The device is gone (unplugged): only the records change, as any call to the device may abort the process
+        // in UHD then. The clock hold is dropped from the records when no two chains are left (the device with it)
+        if (params->m_deviceGone)
+        {
+            const bool bothRx = params->m_rxStreamInUse[0] && params->m_rxStreamInUse[1];
+            const bool bothTx = params->m_txStreamInUse[0] && params->m_txStreamInUse[1];
+
+            if (!bothRx && !bothTx) {
+                params->m_twoChainClock = false;
+            }
+
+            return;
+        }
+
         // The filter one AD936x shares between both chains no longer needs to suit this channel
         const int other = 1 - channel;
         const double otherBandwidth = (rx ? params->m_rxBandwidth : params->m_txBandwidth)[other];
@@ -664,12 +745,43 @@ void DeviceUSRP::streamDestroyed(DeviceUSRPParams *params, bool rx, int channel)
         }
     }
 
-    releaseTwoChainClock(params);
+    if (!params->m_deviceGone) {
+        releaseTwoChainClock(params);
+    }
 }
 
 void DeviceUSRP::streamNotCreated(DeviceUSRPParams *params)
 {
-    // prepareStream() may have held the master clock for a pair that didn't come into being
+    // prepareStream() may have changed and held the master clock for a pair that didn't come into being: set the
+    // rate the running streams had back (their rates suited it), and the hold state from before
+    if (params->m_clockPrepared)
+    {
+        params->m_clockPrepared = false;
+        uhd::usrp::multi_usrp::sptr usrp = params->getDevice();
+
+        try
+        {
+            if (usrp && (params->m_clockBeforePrepare > 0.0) && (std::abs(usrp->get_master_clock_rate() - params->m_clockBeforePrepare) >= 1.0)) {
+                usrp->set_master_clock_rate(params->m_clockBeforePrepare);
+            }
+        }
+        catch (const std::exception& e)
+        {
+            qWarning() << "DeviceUSRP::streamNotCreated: could not set the master clock rate back:" << e.what();
+        }
+
+        if (!params->m_twoChainClockBeforePrepare && usrp)
+        {
+            params->m_twoChainClock = false;
+
+            try {
+                enableAutoMasterClockRate(usrp);
+            } catch (const std::exception& e) {
+                qWarning() << "DeviceUSRP::streamNotCreated: could not enable automatic master clock rate:" << e.what();
+            }
+        }
+    }
+
     releaseTwoChainClock(params);
 }
 
@@ -784,6 +896,21 @@ void DeviceUSRP::readTxAsyncMessages(DeviceUSRPParams *params, uhd::tx_streamer:
     }
 }
 
+// Measured on a B210 unplugged while streaming: recv() and send() failed with
+// "EnvironmentError: IOError: usb rx6 transfer status: LIBUSB_TRANSFER_NO_DEVICE" (tx2 for send())
+void DeviceUSRP::streamFailed(DeviceUSRPParams *params, const char *error)
+{
+    if (!params) {
+        return;
+    }
+
+    if (error && std::strstr(error, "NO_DEVICE")) {
+        params->m_deviceGone = true;
+    }
+
+    params->m_streamFailed = true;
+}
+
 void DeviceUSRP::enableAutoMasterClockRate(const uhd::usrp::multi_usrp::sptr& usrp)
 {
     usrp->get_device()->get_tree()->access<bool>("/mboards/0/auto_tick_rate").set(true);
@@ -833,6 +960,10 @@ void DeviceUSRP::setSampleRate(DeviceUSRPParams *params, bool rx, int channel, d
 
         if (txRatesConflict(params, rx, channel, sampleRate, conflict)) {
             throw std::runtime_error(conflict.toStdString()); // what() is shown in the GUI as is
+        }
+
+        if (manualClockConflict(params, rx, channel, sampleRate, conflict)) {
+            throw std::runtime_error(conflict.toStdString());
         }
 
         if (params->m_twoChainClock && bothChainsInUse(params, rx, channel))

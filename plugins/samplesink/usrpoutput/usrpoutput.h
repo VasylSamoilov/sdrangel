@@ -241,6 +241,8 @@ private:
     bool m_channelAcquired;
     uhd::tx_streamer::sptr m_streamId;
     size_t m_bufSamples;
+    quint64 m_startGeneration; //!< Counts starts: a stream error is acted on only if it comes from the current start's thread
+    int m_appliedClockRate; //!< Master clock rate the device's bandwidth was last applied for (0: unknown)
     QNetworkAccessManager *m_networkManager;
     QNetworkRequest m_networkRequest;
 
@@ -265,6 +267,11 @@ private:
     void webapiFormatDeviceReport(SWGSDRangel::SWGDeviceReport& response);
     void webapiReverseSendSettings(const QList<QString>& deviceSettingsKeys, const USRPOutputSettings& settings, bool force);
     void webapiReverseSendStartStop(bool start);
+    QList<QString> changedSettingsKeys(const QList<QString>& settingsKeys, const USRPOutputSettings& settings) const;
+    void reapplyAfterClockChange(int masterClockRate);
+    void retryGPIO(const QList<QString>& settingsKeys, bool force);
+    bool stopIfGeneration(quint64 generation);
+    void stopLocked();
 
 private slots:
     void networkManagerFinished(QNetworkReply *reply);

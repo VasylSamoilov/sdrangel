@@ -334,9 +334,16 @@ const QString& SDRPlayV3Input::getDeviceDescription() const
 
 int SDRPlayV3Input::getSampleRate() const
 {
-    uint32_t fsHz = m_settings.m_devSampleRate;
-    sdrplay_api_Bw_MHzT bwType = SDRPlayV3Bandwidths::getBandwidthEnum(m_settings.m_bandwidthIndex);
-    sdrplay_api_If_kHzT ifType = SDRPlayV3IF::getIFEnum(m_settings.m_ifFrequencyIndex);
+    return getStreamSampleRate(m_settings) / (1 << m_settings.m_log2Decim);
+}
+
+// Rate of the samples the API delivers, before the software decimation: in low IF modes the API decimates the device
+// rate. The replay buffer records these samples
+int SDRPlayV3Input::getStreamSampleRate(const SDRPlayV3Settings& settings)
+{
+    uint32_t fsHz = settings.m_devSampleRate;
+    sdrplay_api_Bw_MHzT bwType = SDRPlayV3Bandwidths::getBandwidthEnum(settings.m_bandwidthIndex);
+    sdrplay_api_If_kHzT ifType = SDRPlayV3IF::getIFEnum(settings.m_ifFrequencyIndex);
 
     if(
         ((fsHz == 8192000) && (bwType == sdrplay_api_BW_1_536) && (ifType == sdrplay_api_IF_2_048)) ||
@@ -350,7 +357,7 @@ int SDRPlayV3Input::getSampleRate() const
         fsHz /= 3;
     }
 
-    return fsHz / (1 << m_settings.m_log2Decim);
+    return (int) fsHz;
 }
 
 quint64 SDRPlayV3Input::getCenterFrequency() const
@@ -412,7 +419,7 @@ bool SDRPlayV3Input::handleMessage(const Message& message)
     else if (MsgSaveReplay::match(message))
     {
         MsgSaveReplay& cmd = (MsgSaveReplay&) message;
-        m_replayBuffer.save(cmd.getFilename(), m_settings.m_devSampleRate, getCenterFrequency());
+        m_replayBuffer.save(cmd.getFilename(), getStreamSampleRate(m_settings), getCenterFrequency());
         return true;
     }
     else
@@ -805,18 +812,29 @@ bool SDRPlayV3Input::applySettings(const SDRPlayV3Settings& settings, const QLis
         webapiReverseSendSettings(settingsKeys, settings, fullUpdate || force);
     }
 
+    const int previousStreamRate = getStreamSampleRate(m_settings);
+
     if (force) {
         m_settings = settings;
     } else {
         m_settings.applySettings(settingsKeys, settings);
     }
 
-    if (settingsKeys.contains("replayLength") || settingsKeys.contains("devSampleRate") || force) {
-        m_replayBuffer.setSize(m_settings.m_replayLength, m_settings.m_devSampleRate);
+    // The replay buffer records the samples the API delivers, whose rate also depends on the bandwidth and IF
+    const int streamRate = getStreamSampleRate(m_settings);
+    const bool streamRateKeys = settingsKeys.contains("devSampleRate") || settingsKeys.contains("bandwidthIndex")
+        || settingsKeys.contains("ifFrequencyIndex");
+
+    if (streamRate != previousStreamRate) {
+        m_replayBuffer.clear(); // Recorded at another rate
     }
 
-    if (settingsKeys.contains("replayOffset") || settingsKeys.contains("devSampleRate")  || force) {
-        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, m_settings.m_devSampleRate);
+    if (settingsKeys.contains("replayLength") || streamRateKeys || force) {
+        m_replayBuffer.setSize(m_settings.m_replayLength, streamRate);
+    }
+
+    if (settingsKeys.contains("replayOffset") || streamRateKeys || force) {
+        m_replayBuffer.setReadOffsetSeconds(m_settings.m_replayOffset, streamRate);
     }
 
     if (settingsKeys.contains("replayLoop") || force) {
@@ -918,6 +936,14 @@ int SDRPlayV3Input::webapiSettingsPutPatch(
         int lnaGain = response.getSdrPlayV3Settings()->getLnaGain();
         settings.m_lnaIndex = mapLNAGainDBToLNAIndex(lnaGain, settings.m_centerFrequency);
         deviceSettingsKeysModifiable.append("lnaIndex");
+    }
+
+    // Replay values as the settings dialog allows them, before they are applied, forwarded or returned
+    for (const QString& key : replayNormalizeSettings(settings.m_replayLength, settings.m_replayOffset, settings.m_replayStep))
+    {
+        if (!deviceSettingsKeysModifiable.contains(key)) {
+            deviceSettingsKeysModifiable.append(key);
+        }
     }
 
     MsgConfigureSDRPlayV3 *msg = MsgConfigureSDRPlayV3::create(settings, deviceSettingsKeysModifiable, force);
