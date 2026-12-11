@@ -35,6 +35,67 @@ CellularRxBaseband::CellularRxBaseband(ChannelAPI *channel) :
     m_running(false)
 {
     m_sampleFifo.setSize(SampleSinkFifo::getSizePolicy(960000));
+    m_scopeSink.setNbStreams(1);
+    m_scopeBuffer.reserve(4800);
+}
+
+QString CellularRxBaseband::scopeSignalName(int signal)
+{
+    static const char *const names[ScopeSignalCount] = {"I", "Q", "MagSq", "FM (1 = 10 kHz)"};
+    return (signal >= 0 && signal < ScopeSignalCount) ? QString(names[signal]) : QString();
+}
+
+float CellularRxBaseband::scopeValue(int signal, const std::complex<float>& base, float hz)
+{
+    switch (signal)
+    {
+    case ScopeI: return base.real();
+    case ScopeQ: return base.imag();
+    case ScopeMagSq: return std::norm(base);
+    case ScopeFm: return hz / 10000.0f;
+    default: break;
+    }
+    return 0.0f;
+}
+
+void CellularRxBaseband::setScope(int carrier, int signal1, int signal2)
+{
+    QMutexLocker mutexLocker(&m_mutex);
+
+    m_scopeCarrier = carrier;
+    m_scopeSignal1 = signal1;
+    m_scopeSignal2 = signal2;
+    applyScope();
+}
+
+// under the lock: the chosen carrier's samples, two signals as the I and Q of the scope, in blocks
+// of 10 ms; the receiver taps nothing while the scope is off
+void CellularRxBaseband::applyScope()
+{
+    if (!m_receiver) {
+        return;
+    }
+    if (m_scopeCarrier < 0 || m_scopeCarrier >= static_cast<int>(m_carriers.size()))
+    {
+        m_receiver->setTap(-1, nullptr);
+        return;
+    }
+    const int signal1 = m_scopeSignal1;
+    const int signal2 = m_scopeSignal2;
+    m_scopeBuffer.clear();
+    m_receiver->setTap(m_scopeCarrier, [this, signal1, signal2](const std::complex<float>* base, const float* hz, size_t count) {
+        for (size_t i = 0; i < count; i++)
+        {
+            m_scopeBuffer.push_back(Complex(scopeValue(signal1, base[i], hz[i]), scopeValue(signal2, base[i], hz[i])));
+            if (m_scopeBuffer.size() == 480)
+            {
+                std::vector<ComplexVector::const_iterator> vbegin;
+                vbegin.push_back(m_scopeBuffer.begin());
+                m_scopeSink.feed(vbegin, static_cast<int>(m_scopeBuffer.size()));
+                m_scopeBuffer.clear();
+            }
+        }
+    });
 }
 
 CellularRxBaseband::~CellularRxBaseband()
@@ -97,8 +158,10 @@ void CellularRxBaseband::setCarriers(const std::vector<modemcellular::CarrierTun
 
     m_carriers = carriers;
     m_levels.assign(carriers.size(), -100.0f);
-    if (m_receiver) {
+    if (m_receiver)
+    {
         m_receiver->setCarriers(carriers);
+        applyScope();               // the carrier may be gone
     }
     publishStatus();
 }
@@ -112,6 +175,7 @@ void CellularRxBaseband::makeReceiver()
         m_receiver = std::make_unique<modemcellular::CarrierReceiver>(m_sampleRate);
         m_receiver->setCarriers(m_carriers);
         m_receiver->setBatchHandler([this](const modemcellular::CarrierBatch& batch) { sendBatch(batch); });
+        applyScope();
     }
     publishStatus();
 }

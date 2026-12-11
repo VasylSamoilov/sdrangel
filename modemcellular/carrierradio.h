@@ -92,6 +92,12 @@ public:
     const std::vector<CarrierTuning>& carriers() const { return m_tuning; }
     void setBatchHandler(BatchHandler handler) { m_handler = std::move(handler); }
 
+    // One carrier's signal as the receiver has it, at kAudioRate: its samples after the channel
+    // filter and the discriminator's frequency in Hz (a scope). Called from feed() for the carrier
+    // at index `carrier` of setCarriers; a null tap or -1: none (nothing runs for it).
+    using CarrierTap = std::function<void(const std::complex<float>* base, const float* hz, size_t count)>;
+    void setTap(int carrier, CarrierTap tap);
+
     // samples of the stream, full scale 1.0
     void feed(const std::complex<float>* samples, size_t count);
     // audio samples per carrier handed out so far: the clock of the networks on this stream
@@ -113,6 +119,8 @@ private:
     size_t m_idle;                  // stream samples without carriers not counted yet
     double m_idleAudio;             // with a resampler: audio samples without carriers not counted yet
     BatchHandler m_handler;
+    int m_tapCarrier = -1;
+    CarrierTap m_tap;
 };
 
 // Transmitter: the audio of each carrier from a source, stream samples out. The carriers are

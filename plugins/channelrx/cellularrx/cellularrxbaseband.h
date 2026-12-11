@@ -27,6 +27,7 @@
 #include <QObject>
 
 #include "dsp/samplesinkfifo.h"
+#include "dsp/scopevis.h"
 
 #include "carrierradio.h"
 
@@ -63,12 +64,28 @@ public:
     void setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers);
     Status status() const;
 
+    // The scope: the signals of one carrier to its two channels, at the carrier rate (48 kHz).
+    // carrier -1: off (the receiver taps nothing).
+    enum ScopeSignal
+    {
+        ScopeI,             // the carrier's samples after its channel filter, full scale 1
+        ScopeQ,
+        ScopeMagSq,
+        ScopeFm,            // the discriminator: 1 = 10 kHz deviation
+        ScopeSignalCount
+    };
+    static QString scopeSignalName(int signal);
+    void setScope(int carrier, int signal1, int signal2);
+    ScopeVis *getScopeSink() { return &m_scopeSink; }
+
 private slots:
     void handleData();
 
 private:
     void sendBatch(const modemcellular::CarrierBatch& batch);
     void makeReceiver();
+    void applyScope();          // under the lock: the tap of the receiver as the scope is set
+    static float scopeValue(int signal, const std::complex<float>& base, float hz);
     void publishStatus();
 
     ChannelAPI *m_channel;
@@ -85,6 +102,11 @@ private:
     // the GUI does not wait for the demodulation of a whole FIFO
     Status m_status;
     mutable QMutex m_statusMutex;
+    ScopeVis m_scopeSink;
+    int m_scopeCarrier = -1;
+    int m_scopeSignal1 = ScopeI;
+    int m_scopeSignal2 = ScopeQ;
+    ComplexVector m_scopeBuffer;
 };
 
 #endif // INCLUDE_CELLULARRXBASEBAND_H

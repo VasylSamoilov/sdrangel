@@ -17,14 +17,18 @@
 
 #include <algorithm>
 
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include "device/deviceuiset.h"
+#include "dsp/scopevis.h"
 #include "gui/basicchannelsettingsdialog.h"
 #include "gui/dialogpositioner.h"
+#include "gui/glscope.h"
+#include "gui/glscopegui.h"
 #include "gui/rollupcontents.h"
 #include "maincore.h"
 #include "plugin/pluginapi.h"
@@ -85,6 +89,68 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     layout->addWidget(m_chips);
     carriers->setMinimumHeight(60);
 
+    // the scope of one carrier, as the paging demodulator's: two signals to its channels (XY: the
+    // constellation; time with a level trigger and persistence: the eye); closed at the start
+    m_scopeWidget = new QWidget(rollupContents);
+    m_scopeWidget->setObjectName("scope");
+    m_scopeWidget->setWindowTitle("Scope");
+    QVBoxLayout *scopeLayout = new QVBoxLayout(m_scopeWidget);
+    scopeLayout->setContentsMargins(3, 3, 3, 3);
+    QHBoxLayout *choice = new QHBoxLayout();
+    m_scopeCarrier = new QComboBox(m_scopeWidget);
+    m_scopeCarrier->setToolTip("The carrier the scope shows");
+    m_scopeSignal1 = new QComboBox(m_scopeWidget);
+    m_scopeSignal2 = new QComboBox(m_scopeWidget);
+    for (int signal = 0; signal < CellularRxBaseband::ScopeSignalCount; signal++)
+    {
+        m_scopeSignal1->addItem(CellularRxBaseband::scopeSignalName(signal));
+        m_scopeSignal2->addItem(CellularRxBaseband::scopeSignalName(signal));
+    }
+    m_scopeSignal1->setCurrentIndex(CellularRxBaseband::ScopeI);
+    m_scopeSignal2->setCurrentIndex(CellularRxBaseband::ScopeQ);
+    const QString signalTip = "I and Q: the carrier after its channel filter (full scale 1; I and Q in XY: the "
+        "constellation, an FSK carrier draws its two arcs). MagSq: its power. FM: the discriminator, 1 = 10 kHz "
+        "deviation (in time with a level trigger at 0 and persistence: the eye of AMPS, TACS and JTACS data)";
+    m_scopeSignal1->setToolTip("Scope channel 1 (X in XY). " + signalTip);
+    m_scopeSignal2->setToolTip("Scope channel 2 (Y in XY). " + signalTip);
+    choice->addWidget(new QLabel("Carrier", m_scopeWidget));
+    choice->addWidget(m_scopeCarrier, 1);
+    choice->addWidget(new QLabel("Ch 1", m_scopeWidget));
+    choice->addWidget(m_scopeSignal1, 1);
+    choice->addWidget(new QLabel("Ch 2", m_scopeWidget));
+    choice->addWidget(m_scopeSignal2, 1);
+    scopeLayout->addLayout(choice);
+    m_glScope = new GLScope(m_scopeWidget);
+    m_glScope->setMinimumHeight(200);
+    m_scopeGUI = new GLScopeGUI(m_scopeWidget);
+    scopeLayout->addWidget(m_glScope, 1);
+    scopeLayout->addWidget(m_scopeGUI);
+    ScopeVis *scopeVis = m_cellularRx->getScopeSink();
+    scopeVis->setGLScope(m_glScope);
+    scopeVis->setLiveRate(static_cast<int>(modemcellular::CarrierRadio::kAudioRate));
+    m_glScope->connectTimer(MainCore::instance()->getMasterTimer());
+    m_scopeGUI->setBuddies(scopeVis->getInputMessageQueue(), scopeVis, m_glScope);
+    m_scopeGUI->setSampleRate(static_cast<int>(modemcellular::CarrierRadio::kAudioRate));
+    // as the AIS demodulator: channel 1 (real) and channel 2 (imaginary) as two traces, in time and
+    // as XY (the constellation of I and Q)
+    {
+        GLScopeSettings::TraceData traceX, traceY;
+        traceX.m_projectionType = Projector::ProjectionReal;
+        traceX.m_amp = 1.0;
+        traceX.m_ofs = 0.0;
+        traceY.m_projectionType = Projector::ProjectionImag;
+        traceY.m_amp = 1.0;
+        traceY.m_ofs = 0.0;
+        m_scopeGUI->changeTrace(0, traceX);
+        m_scopeGUI->addTrace(traceY);
+        m_scopeGUI->setDisplayMode(GLScopeSettings::DisplayXYV);
+        m_scopeGUI->focusOnTrace(0);
+    }
+    m_scopeWidget->hide();
+    connect(m_scopeCarrier, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { applyScope(); });
+    connect(m_scopeSignal1, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { applyScope(); });
+    connect(m_scopeSignal2, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { applyScope(); });
+
     setSizePolicy(rollupContents->sizePolicy());
     rollupContents->arrangeRollups();
     connect(rollupContents, SIGNAL(widgetRolled(QWidget*,bool)), this, SLOT(onWidgetRolled(QWidget*,bool)));
@@ -109,6 +175,9 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
 CellularRxGUI::~CellularRxGUI()
 {
     disconnect(&MainCore::instance()->getMasterTimer(), SIGNAL(timeout()), this, SLOT(tick()));
+    // the channel may stay: nothing taps the carrier, nothing draws into the scope that goes
+    m_cellularRx->setScope(-1, 0, 0);
+    m_cellularRx->getScopeSink()->setGLScope(nullptr);
 }
 
 void CellularRxGUI::resetToDefaults()
@@ -156,6 +225,50 @@ void CellularRxGUI::onWidgetRolled(QWidget* widget, bool rollDown)
     (void) widget;
     (void) rollDown;
     getRollupContents()->saveState(m_rollupState);
+    applyScope();                   // the scope runs only while it is open
+}
+
+// the carriers of the stream in the scope's list; the chosen one stays while it is there
+void CellularRxGUI::fillScopeCarriers(const CellularRxBaseband::Status& status)
+{
+    const QVariant chosen = m_scopeCarrier->currentData();
+    QStringList now;
+    for (const modemcellular::CarrierTuning& t : status.carriers) {
+        now.append(QString::number(t.id));
+    }
+    QStringList shown;
+    for (int i = 0; i < m_scopeCarrier->count(); i++) {
+        shown.append(QString::number(m_scopeCarrier->itemData(i).toInt()));
+    }
+    if (now == shown) {
+        return;
+    }
+    const std::map<int, QString> types = m_cellularRx->carrierTypes();
+    m_scopeCarrier->blockSignals(true);
+    m_scopeCarrier->clear();
+    for (const modemcellular::CarrierTuning& t : status.carriers)
+    {
+        const auto type = types.find(t.id);
+        m_scopeCarrier->addItem(QString("%1 %2").arg(t.id % kIdStride).arg(type != types.end() ? type->second : QString()).trimmed(), t.id);
+    }
+    const int at = chosen.isValid() ? m_scopeCarrier->findData(chosen) : -1;
+    m_scopeCarrier->setCurrentIndex(at >= 0 ? at : 0);
+    m_scopeCarrier->blockSignals(false);
+    applyScope();
+}
+
+void CellularRxGUI::applyScope()
+{
+    const CellularRxBaseband::Status status = m_cellularRx->status();
+    const int id = m_scopeCarrier->currentData().toInt();
+    int carrier = -1;
+    for (size_t i = 0; i < status.carriers.size(); i++)
+    {
+        if (status.carriers[i].id == id) {
+            carrier = static_cast<int>(i);
+        }
+    }
+    m_cellularRx->setScope(m_scopeWidget->isVisible() ? carrier : -1, m_scopeSignal1->currentIndex(), m_scopeSignal2->currentIndex());
 }
 
 void CellularRxGUI::onMenuDialogCalled(const QPoint& p)
@@ -219,6 +332,7 @@ void CellularRxGUI::tick()
     }
     m_span->setText(span);
     m_span->setToolTip(QString("%1 blocks received").arg(status.batches));
+    fillScopeCarriers(status);
 
     const std::map<int, QString> names = m_cellularRx->networkNames();
     const std::map<int, QString> types = m_cellularRx->carrierTypes();

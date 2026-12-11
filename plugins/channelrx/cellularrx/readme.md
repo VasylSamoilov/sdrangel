@@ -29,6 +29,16 @@ One chip per carrier of the networks on the device, in the order of the networks
 
 The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The chips go into more rows when the window is narrow.
 
+<h3>3: Scope</h3>
+
+SDRangel's scope on one carrier, at the carrier rate of 48 kS/s; closed at the start, and nothing is taken from the carrier while it is closed. Carrier: the one shown. Ch 1 and Ch 2: the signals of the scope's two channels:
+
+* I, Q: the carrier after its channel filter (full scale 1). The scope starts with both as traces and in time and XY: the XY is the constellation, the path of the carrier's phase; an FSK carrier draws arcs, a frequency offset turns them.
+* MagSq: the power of the carrier.
+* FM: the discriminator, 1 = 10 kHz deviation. In time, with the trace two bits long, a trigger on the level 0 and persistence, it is the eye of the 10 kbit/s data of AMPS, TACS and JTACS.
+
+The controls under the scope are SDRangel's: traces, triggers, time base and display.
+
 <h2>Notes</h2>
 
 * All carriers of one network have to be inside the span of the device, which is 75 % of the sample rate.

@@ -71,6 +71,9 @@ public:
     qint64 getStreamCenterFrequency(int, bool) const override { return m_centerFrequency; }
 
     CellularRxBaseband::Status status() const { return m_basebandSink->status(); }
+    // the scope of the GUI: its sink, and the carrier and signals it shows (carrier -1: off)
+    ScopeVis *getScopeSink() { return m_basebandSink->getScopeSink(); }
+    void setScope(int carrier, int signal1, int signal2) { m_basebandSink->setScope(carrier, signal1, signal2); }
     // the names of the networks on the device by id, as the controller sent them
     std::map<int, QString> networkNames() const;
     // the channel type of each carrier by id ("CC/PC", "VC"), as the controller sent them

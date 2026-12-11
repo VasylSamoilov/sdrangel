@@ -218,6 +218,12 @@ CarrierReceiver::CarrierReceiver(double streamRate) :
 
 CarrierReceiver::~CarrierReceiver() = default;
 
+void CarrierReceiver::setTap(int carrier, CarrierTap tap)
+{
+    m_tapCarrier = tap ? carrier : -1;
+    m_tap = std::move(tap);
+}
+
 void CarrierReceiver::setCarriers(const std::vector<CarrierTuning>& carriers)
 {
     // the carriers that stay keep their filters, their FM state and their part of the block in
@@ -312,8 +318,9 @@ void CarrierReceiver::feed(const std::complex<float>* samples, size_t count)
 
     m_mixed.resize(count);
 
-    for (const std::unique_ptr<Carrier>& c : m_carriers)
+    for (size_t index = 0; index < m_carriers.size(); index++)
     {
+        const std::unique_ptr<Carrier>& c = m_carriers[index];
         for (size_t i = 0; i < count; i++) {
             m_mixed[i] = samples[i] * c->nco.nextIQ();
         }
@@ -330,6 +337,9 @@ void CarrierReceiver::feed(const std::complex<float>* samples, size_t count)
         c->audio.resize(c->base.size());
         for (size_t i = 0; i < c->base.size(); i++) {
             c->audio[i] = c->discriminator.phaseDiscriminator(c->base[i]);
+        }
+        if (m_tap && static_cast<int>(index) == m_tapCarrier && !c->base.empty()) {
+            m_tap(c->base.data(), c->audio.data(), c->base.size());
         }
     }
 

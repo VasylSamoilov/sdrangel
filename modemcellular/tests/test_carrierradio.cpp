@@ -434,8 +434,59 @@ static void testChangeOthers()
     CHECK(worst < 30.0);
 }
 
+// The tap of one carrier (a scope): its FM in Hz is the deviation sent, its samples have the level
+// sent; the other carrier is not tapped; without a tap nothing is called.
+static void testTap()
+{
+    const double rate = 960000.0;
+    CarrierReceiver rx(rate);
+    const double offset = -100000.0;
+    const double tone = 1000.0;
+    const double deviation = 8000.0;
+    std::vector<float> hz;
+    double power = 0.0;
+    size_t samples = 0;
+    int calls = 0;
+
+    rx.setCarriers({{1, 125000.0, 9000.0, 25000.0}, {2, offset, 12000.0, 30000.0}});
+    rx.setTap(1, [&](const std::complex<float>* base, const float* fm, size_t count) {
+        calls++;
+        hz.insert(hz.end(), fm, fm + count);
+        for (size_t i = 0; i < count; i++) {
+            power += std::norm(base[i]);
+        }
+        samples += count;
+    });
+    std::vector<std::complex<float>> stream(9600);
+    uint64_t n = 0;
+    while (n < static_cast<uint64_t>(rate / 2))
+    {
+        for (std::complex<float>& s : stream)
+        {
+            const double t = static_cast<double>(n++) / rate;
+            const double phase = 2.0 * kPi * offset * t - deviation / tone * std::cos(2.0 * kPi * tone * t);
+            s = std::complex<float>(static_cast<float>(0.5 * std::cos(phase)), static_cast<float>(0.5 * std::sin(phase)));
+        }
+        rx.feed(stream.data(), stream.size());
+    }
+    const double own = toneAmplitude(hz, 4800, tone);
+    const double level = samples ? std::sqrt(power / samples) : 0.0;
+    std::printf("tap: %zu samples in %d calls (%.2f s at 48 kHz), %.0f Hz deviation (sent %.0f), level %.3f (sent 0.5)\n",
+        samples, calls, samples / 48000.0, own, deviation, level);
+    CHECK(std::fabs(samples / 48000.0 - 0.5) < 0.01);
+    CHECK(std::fabs(own - deviation) < 0.03 * deviation);
+    CHECK(std::fabs(level - 0.5) < 0.05);
+
+    // off: no more calls
+    const int before = calls;
+    rx.setTap(-1, nullptr);
+    rx.feed(stream.data(), stream.size());
+    CHECK(calls == before);
+}
+
 int main()
 {
+    testTap();
     testRates();
     testFilters();
     for (double rate : {960000.0, 1920000.0, 1000000.0, 2000000.0, 1234567.0, 4992000.0, 5000000.0}) {
