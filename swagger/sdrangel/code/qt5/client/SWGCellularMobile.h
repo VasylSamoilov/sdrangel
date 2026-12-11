@@ -78,6 +78,12 @@ public:
     QString* getAreas();
     void setAreas(QString* areas);
 
+    QString* getLastSeen();
+    void setLastSeen(QString* last_seen);
+
+    QString* getLastSeenNetwork();
+    void setLastSeenNetwork(QString* last_seen_network);
+
 
     virtual bool isSet() override;
 
@@ -117,6 +123,12 @@ private:
 
     QString* areas;
     bool m_areas_isSet;
+
+    QString* last_seen;
+    bool m_last_seen_isSet;
+
+    QString* last_seen_network;
+    bool m_last_seen_network_isSet;
 
 };
 

@@ -5590,6 +5590,14 @@ margin-bottom: 20px;
     "areas" : {
       "type" : "string",
       "description" : "Traffic areas (Y1 Y2) of the networks it was heard on, the newest first. Read only."
+    },
+    "lastSeen" : {
+      "type" : "string",
+      "description" : "When a network last heard it (ISO 8601 date and time), empty if never. Read only."
+    },
+    "lastSeenNetwork" : {
+      "type" : "string",
+      "description" : "The name of the network that last heard it. Read only."
     }
   },
   "description" : "What the tester knows of a phone: values learned from it or typed by the user"

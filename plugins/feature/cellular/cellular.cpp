@@ -805,6 +805,24 @@ bool Cellular::handleMessage(const Message& cmd)
         if (m_active.find(report.m_network) != m_active.end()) {
             keepReport(report);
         }
+        // the phones of the book the network heard: their last sighting
+        if (const CellularNetworkSettings *network = m_settings.network(report.m_network))
+        {
+            std::vector<modemnmt::NmtPhoneRecord> changed;
+            {
+                QMutexLocker locker(&m_bookMutex);
+                for (const MsgReportStatus::Phone& p : report.m_phones)
+                {
+                    if (p.lastHeard.isValid()
+                        && m_book.learnSeen(network->standard(), p.number.toStdString(), p.lastHeard.toMSecsSinceEpoch(), network->m_name.toStdString())) {
+                        changed.push_back(*m_book.find(network->standard(), p.number.toStdString()));
+                    }
+                }
+            }
+            for (const modemnmt::NmtPhoneRecord& record : changed) {
+                sendBookRecord(record);
+            }
+        }
         if (getMessageQueueToGUI()) {
             getMessageQueueToGUI()->push(report.clone());
         }
@@ -910,6 +928,8 @@ void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) co
             areas.append(QString("%1 %2").arg(a.first).arg(a.second));
         }
         *m->getAreas() = areas.join(", ");
+        *m->getLastSeen() = r->lastSeenMs > 0 ? QDateTime::fromMSecsSinceEpoch(r->lastSeenMs).toString(Qt::ISODate) : QString();
+        *m->getLastSeenNetwork() = QString::fromStdString(r->lastSeenNetwork);
         list->append(m);
     }
 }

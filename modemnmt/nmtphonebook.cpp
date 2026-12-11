@@ -109,6 +109,22 @@ bool NmtPhoneBook::learnArea(modemcellular::Standard system,const std::string& n
     return true;
 }
 
+bool NmtPhoneBook::learnSeen(modemcellular::Standard system,const std::string& number, int64_t ms, const std::string& network)
+{
+    const auto it = m_records.find(key(system, number));
+
+    if (it == m_records.end()) {
+        return false;
+    }
+    NmtPhoneRecord& r = it->second;
+    if (ms <= r.lastSeenMs || (network == r.lastSeenNetwork && ms - r.lastSeenMs < 60000)) {
+        return false;
+    }
+    r.lastSeenMs = ms;
+    r.lastSeenNetwork = network;
+    return true;
+}
+
 bool NmtPhoneBook::edit(modemcellular::Standard system,const std::string& number, NmtPhoneRecord::Field field, const std::string& value)
 {
     if (field < 0 || field >= NmtPhoneRecord::FieldCount) {
@@ -159,6 +175,12 @@ void NmtPhoneBook::merge(const NmtPhoneRecord& other)
         if (std::find(r.areas.begin(), r.areas.end(), a) == r.areas.end() && r.areas.size() < kMaxList) {
             r.areas.push_back(a);
         }
+    }
+    // the later sighting wins
+    if (other.lastSeenMs > r.lastSeenMs)
+    {
+        r.lastSeenMs = other.lastSeenMs;
+        r.lastSeenNetwork = other.lastSeenNetwork;
     }
 }
 

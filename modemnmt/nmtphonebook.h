@@ -19,6 +19,7 @@
 #define MODEMNMT_NMTPHONEBOOK_H_
 
 #include <map>
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,6 +57,8 @@ struct MODEMNMT_API NmtPhoneRecord
     std::vector<NmtPhoneInfo::Seen> dialled;        // the newest first
     std::vector<NmtPhoneInfo::Seen> smsCentresUsed; // numbers it really spoke to an SMS centre on
     std::vector<std::pair<int, int>> areas;         // Y1, Y2 of the networks it was heard on, the newest first
+    int64_t lastSeenMs = 0;                         // when a network last heard it (ms since the epoch), 0: never
+    std::string lastSeenNetwork;                    // the name of that network
 
     const std::string& value(Field f) const { return fields[f].value; }
     static const char *fieldName(Field f);          // "name", "notes", "password" ...
@@ -82,6 +85,9 @@ public:
     // centre unless one is typed
     bool learnSmsCentre(modemcellular::Standard system,const std::string& number, const std::string& centre, int y1, int area);
     bool learnArea(modemcellular::Standard system,const std::string& number, int y1, int area);
+    // a network heard the phone: kept for a phone in the book (no record is made for it); true if
+    // it changed (another network, or a minute or more later)
+    bool learnSeen(modemcellular::Standard system,const std::string& number, int64_t ms, const std::string& network);
 
     // The user's value; an empty value gives the field back to learning (its learned value is gone
     // until learned again). True if the record changed.

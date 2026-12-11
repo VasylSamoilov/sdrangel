@@ -24,7 +24,7 @@
 namespace
 {
 
-const qint32 kVersion = 1;
+const qint32 kVersion = 2;
 
 void writeList(QDataStream& out, const std::vector<modemnmt::NmtPhoneInfo::Seen>& list)
 {
@@ -77,6 +77,7 @@ QByteArray toBytes(const modemnmt::NmtPhoneBook& book)
         for (const std::pair<int, int>& a : r->areas) {
             out << static_cast<qint32>(a.first) << static_cast<qint32>(a.second);
         }
+        out << static_cast<qint64>(r->lastSeenMs) << QString::fromStdString(r->lastSeenNetwork);     // version 2
     }
     return bytes;
 }
@@ -88,7 +89,8 @@ bool fromBytes(const QByteArray& bytes, modemnmt::NmtPhoneBook& book)
 
     in.setVersion(QDataStream::Qt_5_0);
     in >> version >> count;
-    if (version != kVersion || count < 0 || count > 100000) {
+    // version 1 is the same without the last sighting
+    if (version < 1 || version > kVersion || count < 0 || count > 100000) {
         return false;
     }
     for (qint32 i = 0; i < count; i++)
@@ -131,6 +133,14 @@ bool fromBytes(const QByteArray& bytes, modemnmt::NmtPhoneBook& book)
             qint32 y1 = 0, area = 0;
             in >> y1 >> area;
             r.areas.emplace_back(y1, area);
+        }
+        if (version >= 2)
+        {
+            qint64 lastSeen = 0;
+            QString network;
+            in >> lastSeen >> network;
+            r.lastSeenMs = lastSeen;
+            r.lastSeenNetwork = network.toStdString();
         }
         if (in.status() != QDataStream::Ok || r.number.empty()) {
             return false;

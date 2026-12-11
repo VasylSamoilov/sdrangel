@@ -179,7 +179,9 @@ private:
     void addMobile();
     void forgetMobile(modemcellular::Standard system, const QString& number);
     // what the phone does now on the networks, and the network that heard it last
-    QString liveText(const QString& number, int& network, QColor& colour, QString& line) const;
+    // record: the phone's in the book, for when no network that runs heard it (its last sighting)
+    QString liveText(const QString& number, int& network, QColor& colour, QString& line,
+        const modemnmt::NmtPhoneRecord *record = nullptr) const;
     modemcellular::Standard systemOf(int network) const;
     void showCarriers();
     void showSummary();

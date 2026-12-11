@@ -121,12 +121,42 @@ static void testKeysAndAreas()
     CHECK(!book.find(standardOf(System::Nmt900), kPhone));
 }
 
+// Last seen: only for a phone in the book; another network or a minute later changes it; a merge
+// keeps the later one.
+static void testLastSeen()
+{
+    NmtPhoneBook book;
+    const int64_t t0 = 1796600000000;
+
+    CHECK(!book.learnSeen(k450, kPhone, t0, "Network 1"));         // not in the book: nothing made
+    CHECK(book.size() == 0);
+    book.record(k450, kPhone);
+    CHECK(book.learnSeen(k450, kPhone, t0, "Network 1"));
+    CHECK(!book.learnSeen(k450, kPhone, t0 + 30000, "Network 1"));  // the same network within a minute
+    CHECK(book.learnSeen(k450, kPhone, t0 + 30000, "Network 2"));   // another network
+    CHECK(book.learnSeen(k450, kPhone, t0 + 100000, "Network 2"));  // a minute later
+    CHECK(!book.learnSeen(k450, kPhone, t0, "Network 1"));          // older: no
+    CHECK(book.find(k450, kPhone)->lastSeenMs == t0 + 100000 && book.find(k450, kPhone)->lastSeenNetwork == "Network 2");
+
+    NmtPhoneRecord older;
+    older.system = k450;
+    older.number = kPhone;
+    older.lastSeenMs = t0;
+    older.lastSeenNetwork = "Network 1";
+    book.merge(older);
+    CHECK(book.find(k450, kPhone)->lastSeenNetwork == "Network 2");
+    older.lastSeenMs = t0 + 200000;
+    book.merge(older);
+    CHECK(book.find(k450, kPhone)->lastSeenMs == t0 + 200000 && book.find(k450, kPhone)->lastSeenNetwork == "Network 1");
+}
+
 int main()
 {
     testTypedWins();
     testSmsCentre();
     testMerge();
     testKeysAndAreas();
+    testLastSeen();
 
     if (g_failures)
     {

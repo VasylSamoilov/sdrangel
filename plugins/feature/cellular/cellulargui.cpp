@@ -2397,7 +2397,8 @@ modemcellular::Standard CellularGUI::systemOf(int network) const
 
 // What the phone does on the networks now: the network that heard it last gives the state; the
 // other networks that know it are listed in `line`.
-QString CellularGUI::liveText(const QString& number, int& network, QColor& colour, QString& line) const
+QString CellularGUI::liveText(const QString& number, int& network, QColor& colour, QString& line,
+    const modemnmt::NmtPhoneRecord *record) const
 {
     QDateTime last;
     QString state;
@@ -2429,7 +2430,15 @@ QString CellularGUI::liveText(const QString& number, int& network, QColor& colou
             }
         }
     }
-    if (!network) {
+    if (!network)
+    {
+        // not heard by a network that runs: when a network heard it last, from the book
+        if (record && record->lastSeenMs > 0)
+        {
+            const QDateTime seen = QDateTime::fromMSecsSinceEpoch(record->lastSeenMs);
+            line = QString::fromStdString(record->lastSeenNetwork);
+            return QString("last seen %1 %2").arg(seen.date().toString()).arg(seen.time().toString());
+        }
         return "not seen";
     }
     if (where.size() > 1) {
@@ -2478,7 +2487,7 @@ void CellularGUI::showMobiles()
         int network;
         QColor colour;
         QString line;
-        const QString state = liveText(k.number, network, colour, line);
+        const QString state = liveText(k.number, network, colour, line, r);
         const QString name = r ? QString::fromStdString(r->value(modemnmt::NmtPhoneRecord::Name)) : QString();
         QStringList chips;
         if (r)
@@ -2571,7 +2580,7 @@ void CellularGUI::editMobile(modemcellular::Standard system, const QString& numb
     int network;
     QColor colour;
     QString line;
-    const QString state = liveText(number, network, colour, line);
+    const QString state = liveText(number, network, colour, line, &record);
     CellularMobileDialog dialog(record, line.isEmpty() ? state : state + ", " + line, this);
 
     if (dialog.exec() != QDialog::Accepted) {

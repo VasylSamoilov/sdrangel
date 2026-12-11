@@ -52,6 +52,10 @@ SWGCellularMobile::SWGCellularMobile() {
     m_sms_centres_used_isSet = false;
     areas = nullptr;
     m_areas_isSet = false;
+    last_seen = nullptr;
+    m_last_seen_isSet = false;
+    last_seen_network = nullptr;
+    m_last_seen_network_isSet = false;
 }
 
 SWGCellularMobile::~SWGCellularMobile() {
@@ -84,6 +88,10 @@ SWGCellularMobile::init() {
     m_sms_centres_used_isSet = false;
     areas = new QString("");
     m_areas_isSet = false;
+    last_seen = new QString("");
+    m_last_seen_isSet = false;
+    last_seen_network = new QString("");
+    m_last_seen_network_isSet = false;
 }
 
 void
@@ -122,6 +130,12 @@ SWGCellularMobile::cleanup() {
     if(areas != nullptr) { 
         delete areas;
     }
+    if(last_seen != nullptr) { 
+        delete last_seen;
+    }
+    if(last_seen_network != nullptr) { 
+        delete last_seen_network;
+    }
 }
 
 SWGCellularMobile*
@@ -158,6 +172,10 @@ SWGCellularMobile::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&sms_centres_used, pJson["smsCentresUsed"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&areas, pJson["areas"], "QString", "QString");
+    
+    ::SWGSDRangel::setValue(&last_seen, pJson["lastSeen"], "QString", "QString");
+    
+    ::SWGSDRangel::setValue(&last_seen_network, pJson["lastSeenNetwork"], "QString", "QString");
     
 }
 
@@ -210,6 +228,12 @@ SWGCellularMobile::asJsonObject() {
     }
     if(areas != nullptr && *areas != QString("")){
         toJsonValue(QString("areas"), areas, obj, QString("QString"));
+    }
+    if(last_seen != nullptr && *last_seen != QString("")){
+        toJsonValue(QString("lastSeen"), last_seen, obj, QString("QString"));
+    }
+    if(last_seen_network != nullptr && *last_seen_network != QString("")){
+        toJsonValue(QString("lastSeenNetwork"), last_seen_network, obj, QString("QString"));
     }
 
     return obj;
@@ -335,6 +359,26 @@ SWGCellularMobile::setAreas(QString* areas) {
     this->m_areas_isSet = true;
 }
 
+QString*
+SWGCellularMobile::getLastSeen() {
+    return last_seen;
+}
+void
+SWGCellularMobile::setLastSeen(QString* last_seen) {
+    this->last_seen = last_seen;
+    this->m_last_seen_isSet = true;
+}
+
+QString*
+SWGCellularMobile::getLastSeenNetwork() {
+    return last_seen_network;
+}
+void
+SWGCellularMobile::setLastSeenNetwork(QString* last_seen_network) {
+    this->last_seen_network = last_seen_network;
+    this->m_last_seen_network_isSet = true;
+}
+
 
 bool
 SWGCellularMobile::isSet(){
@@ -374,6 +418,12 @@ SWGCellularMobile::isSet(){
             isObjectUpdated = true; break;
         }
         if(areas && *areas != QString("")){
+            isObjectUpdated = true; break;
+        }
+        if(last_seen && *last_seen != QString("")){
+            isObjectUpdated = true; break;
+        }
+        if(last_seen_network && *last_seen_network != QString("")){
             isObjectUpdated = true; break;
         }
     }while(false);

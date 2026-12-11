@@ -95,6 +95,12 @@ CellularMobile:
     areas:
       type: string
       description: "Traffic areas (Y1 Y2) of the networks it was heard on, the newest first. Read only."
+    lastSeen:
+      type: string
+      description: "When a network last heard it (ISO 8601 date and time), empty if never. Read only."
+    lastSeenNetwork:
+      type: string
+      description: "The name of the network that last heard it. Read only."
 
 CellularNetworkSettings:
   description: "One NMT network (one base station) and the radios it runs on"
