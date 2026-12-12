@@ -16,6 +16,8 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+
 #include <QByteArray>
 #include <QDebug>
 
@@ -60,12 +62,53 @@ float CellularRxBaseband::scopeValue(int signal, const std::complex<float>& base
 
 void CellularRxBaseband::setScope(int carrier, int signal1, int signal2)
 {
-    QMutexLocker mutexLocker(&m_mutex);
+    // never waits for the demodulation: taken before its next piece if it holds the lock
+    if (m_mutex.tryLock())
+    {
+        setScopeLocked(carrier, signal1, signal2);
+        m_mutex.unlock();
+        return;
+    }
+    QMutexLocker pendingLocker(&m_pendingMutex);
+    m_pendingScope[0] = carrier;
+    m_pendingScope[1] = signal1;
+    m_pendingScope[2] = signal2;
+    m_scopePending = true;
+}
 
+// under the lock
+void CellularRxBaseband::setScopeLocked(int carrier, int signal1, int signal2)
+{
     m_scopeCarrier = carrier;
     m_scopeSignal1 = signal1;
     m_scopeSignal2 = signal2;
     applyScope();
+}
+
+// under the lock: what was set while the lock was held
+void CellularRxBaseband::applyPending()
+{
+    std::vector<modemcellular::CarrierTuning> carriers;
+    bool carriersPending;
+    int scope[3];
+    bool scopePending;
+    {
+        QMutexLocker pendingLocker(&m_pendingMutex);
+        carriersPending = m_carriersPending;
+        scopePending = m_scopePending;
+        if (carriersPending) {
+            carriers.swap(m_pendingCarriers);
+        }
+        std::copy(m_pendingScope, m_pendingScope + 3, scope);
+        m_carriersPending = false;
+        m_scopePending = false;
+    }
+    if (carriersPending) {
+        setCarriersLocked(carriers);
+    }
+    if (scopePending) {
+        setScopeLocked(scope[0], scope[1], scope[2]);
+    }
 }
 
 // under the lock: the chosen carrier's samples, two signals as the I and Q of the scope, in blocks
@@ -154,8 +197,21 @@ void CellularRxBaseband::setSampleRate(int sampleRate)
 
 void CellularRxBaseband::setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers)
 {
-    QMutexLocker mutexLocker(&m_mutex);
+    // never waits for the demodulation: taken before its next piece if it holds the lock
+    if (m_mutex.tryLock())
+    {
+        setCarriersLocked(carriers);
+        m_mutex.unlock();
+        return;
+    }
+    QMutexLocker pendingLocker(&m_pendingMutex);
+    m_pendingCarriers = carriers;
+    m_carriersPending = true;
+}
 
+// under the lock
+void CellularRxBaseband::setCarriersLocked(const std::vector<modemcellular::CarrierTuning>& carriers)
+{
     m_carriers = carriers;
     m_levels.assign(carriers.size(), -100.0f);
     if (m_receiver)
@@ -228,18 +284,28 @@ void CellularRxBaseband::sendBatch(const modemcellular::CarrierBatch& batch)
     }
 }
 
+// The samples there now, in pieces of about 20 ms with the lock free between them: a receiver
+// slower than the samples loses them at the FIFO (it overflows, and says so), it does not keep
+// the lock for good. Samples that come meanwhile are the next call's (dataReady again).
 void CellularRxBaseband::handleData()
 {
-    QMutexLocker mutexLocker(&m_mutex);
+    unsigned int left = m_sampleFifo.fill();
 
-    while (m_sampleFifo.fill() > 0)
+    while (left > 0)
     {
+        QMutexLocker mutexLocker(&m_mutex);
+        applyPending();
+
         SampleVector::iterator part1begin;
         SampleVector::iterator part1end;
         SampleVector::iterator part2begin;
         SampleVector::iterator part2end;
 
-        const std::size_t count = m_sampleFifo.readBegin(m_sampleFifo.fill(), &part1begin, &part1end, &part2begin, &part2end);
+        const unsigned int piece = std::min(left, static_cast<unsigned int>(std::max(m_sampleRate / 50, 960)));
+        const std::size_t count = m_sampleFifo.readBegin(piece, &part1begin, &part1end, &part2begin, &part2end);
+        if (count == 0) {
+            break;
+        }
 
         for (int part = 0; part < 2; part++)
         {
@@ -261,5 +327,6 @@ void CellularRxBaseband::handleData()
         }
 
         m_sampleFifo.readCommit(static_cast<unsigned int>(count));
+        left -= std::min(left, static_cast<unsigned int>(count));
     }
 }

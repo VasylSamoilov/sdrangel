@@ -87,6 +87,9 @@ private:
     void applyScope();          // under the lock: the tap of the receiver as the scope is set
     static float scopeValue(int signal, const std::complex<float>& base, float hz);
     void publishStatus();
+    void applyPending();        // under the lock: the carriers and the scope set meanwhile
+    void setCarriersLocked(const std::vector<modemcellular::CarrierTuning>& carriers);
+    void setScopeLocked(int carrier, int signal1, int signal2);
 
     ChannelAPI *m_channel;
     SampleSinkFifo m_sampleFifo;
@@ -107,6 +110,14 @@ private:
     int m_scopeSignal1 = ScopeI;
     int m_scopeSignal2 = ScopeQ;
     ComplexVector m_scopeBuffer;
+    // Carriers and scope given while the demodulation holds the lock: kept here and taken before
+    // its next piece, so that the caller (the thread of the channel, the GUI) never waits for it.
+    // A receiver slower than the samples would otherwise hold the lock for good.
+    QMutex m_pendingMutex;
+    bool m_carriersPending = false;
+    std::vector<modemcellular::CarrierTuning> m_pendingCarriers;
+    bool m_scopePending = false;
+    int m_pendingScope[3] = {-1, ScopeI, ScopeQ};
 };
 
 #endif // INCLUDE_CELLULARRXBASEBAND_H
