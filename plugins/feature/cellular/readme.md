@@ -33,7 +33,7 @@ A phone registers only on a network it accepts, and it does not say why it stays
 
 <h3>Several testers</h3>
 
-More than one Cellular feature may run at once, e.g. AMPS on one SDR and NMT on another (their bands are too far apart for one device). Each network chooses its receiving and transmitting device set, so each feature works on its own radios, with its own book, console and log. A Cellular Rx or Cellular Tx channel serves one feature: a network that asks for a device set another Cellular feature already has networks on stays off, and the log says which feature has it. Several networks of one feature share a device set as before.
+More than one Cellular feature may run at once, e.g. AMPS on one SDR and NMT on another (their bands are too far apart for one device). Each network chooses its receiving and transmitting device set, so each feature works on its own radios, with its own book, console and log. A Cellular Rx or Cellular Tx channel serves one feature: a network that asks for a device set another Cellular feature already has networks on stays off; its State in the Networks tab and the log say which feature has it. Several networks of one feature share a device set as before.
 
 <h2>Interface</h2>
 

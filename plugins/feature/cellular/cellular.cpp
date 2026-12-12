@@ -697,6 +697,19 @@ void Cellular::stop()
     report(0, "stopped");
 }
 
+void Cellular::refuse(int network, const QString& reason)
+{
+    report(network, "error: " + reason);
+    MsgReportStatus *status = MsgReportStatus::create(network);
+    status->m_summary = "Off: " + reason;
+    keepReport(*status);
+    if (getMessageQueueToGUI()) {
+        getMessageQueueToGUI()->push(status);
+    } else {
+        delete status;
+    }
+}
+
 void Cellular::startNetwork(const CellularNetworkSettings& network)
 {
     modemnmt::NmtNetworkConfig config;
@@ -705,21 +718,21 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
 
     if (network.isAmpsFamily() ? !network.ampsNetworkConfig(ampsConfig, error) : !network.networkConfig(config, error))
     {
-        report(network.m_id, "error: carriers: " + error);
+        refuse(network.m_id, "carriers: " + error);
         return;
     }
     ChannelAPI *rx = findRadio(network.m_rxDeviceSetIndex, false, error);
     ChannelAPI *tx = rx ? findRadio(network.m_txDeviceSetIndex, true, error) : nullptr;
     if (!rx || !tx)
     {
-        report(network.m_id, "error: " + error);
+        refuse(network.m_id, error);
         return;
     }
     const int rxUser = otherUserOf(rx);
     const int txUser = rxUser < 0 ? otherUserOf(tx) : -1;
     if (rxUser >= 0 || txUser >= 0)
     {
-        report(network.m_id, QString("error: the %1 channel of device set %2 serves the Cellular feature F:%3: a second "
+        refuse(network.m_id, QString("the %1 channel of device set %2 serves the Cellular feature F:%3: a second "
             "tester needs its own device sets").arg(rxUser >= 0 ? "Cellular Rx" : "Cellular Tx")
             .arg(rxUser >= 0 ? network.m_rxDeviceSetIndex : network.m_txDeviceSetIndex).arg(rxUser >= 0 ? rxUser : txUser));
         return;
@@ -799,6 +812,13 @@ void Cellular::applyNetworks()
     }
     for (int id : stopping) {
         stopNetwork(id);
+    }
+    {
+        // the state of a network that was refused goes with it: it is tried again, or it is gone
+        QMutexLocker locker(&m_reportMutex);
+        for (auto it = m_reports.begin(); it != m_reports.end();) {
+            it = m_active.find(it->first) == m_active.end() ? m_reports.erase(it) : std::next(it);
+        }
     }
     for (const CellularNetworkSettings& n : m_settings.m_networks)
     {

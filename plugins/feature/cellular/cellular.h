@@ -446,6 +446,8 @@ private:
     MessageQueue *usePipe(ChannelAPI *channel);
     void releasePipe(ChannelAPI *channel);
     void report(int network, const QString& text);
+    // a network that cannot start: the reason in the log and as its state (Networks tab, API report)
+    void refuse(int network, const QString& reason);
     // a line of the log into the file (the GUI gets it too, by its own way)
     void writeLog(int network, const QString& text, MsgReportLog::Kind kind);
     void publishEvent(int network, const QString& text, MsgReportLog::Kind kind);
