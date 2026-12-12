@@ -100,7 +100,7 @@ private:
     struct Coeffs { std::array<double, 3> a; std::array<double, 3> b; };
     std::vector<Coeffs> m_coeffs;                                   // per band
     std::vector<std::unique_ptr<IIRFilter<double, 2>>> m_filters;  // two sections per band
-    float m_block[kBlock];
+    float m_block[kBlock] = {};
     double m_bandBlock[SpeechStats::kBands];
     int m_blockFill;
     std::array<SpeechStats, kSteps> m_steps;
