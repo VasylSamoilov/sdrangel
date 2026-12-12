@@ -445,6 +445,7 @@ private:
     void report(int network, const QString& text);
     // a line of the log into the file (the GUI gets it too, by its own way)
     void writeLog(int network, const QString& text, MsgReportLog::Kind kind);
+    void publishEvent(int network, const QString& text, MsgReportLog::Kind kind);
     // opens or closes the file of the log after the settings changed
     void applyLogFile();
     void keepReport(const MsgReportStatus& report);

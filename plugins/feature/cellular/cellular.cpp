@@ -20,6 +20,7 @@
 
 #include <QDebug>
 #include <QRegularExpression>
+#include <QUuid>
 
 #include "channel/channelapi.h"
 #include "device/deviceset.h"
@@ -377,6 +378,71 @@ void Cellular::writeLog(int network, const QString& text, MsgReportLog::Kind kin
         name = n ? n->m_name : QString("network %1").arg(network);
     }
     m_logFile.write(QDateTime::currentDateTime(), name, MsgReportLog::kindName(kind), text);
+}
+
+// What happens on the networks, for the Message Center (the "messages" pipe): the calls, the phones
+// that register or go, the indicators, the state of the networks and the warnings, each as a record
+// its rules can act on (a command, a file, a mark): the protocol is the system (nmt, amps, tacs,
+// jtacs), the type the kind (call, phone, indicator, network, warning), the address the phone the
+// line names, the text the log line. Frames, tones and the speech figures are not sent. Nothing is
+// built when no Message Center listens.
+void Cellular::publishEvent(int network, const QString& text, MsgReportLog::Kind kind)
+{
+    const char *type = nullptr;
+    switch (kind)
+    {
+    case MsgReportLog::Call: type = "call"; break;
+    case MsgReportLog::Phone: type = "phone"; break;
+    case MsgReportLog::Mwi: type = "indicator"; break;
+    case MsgReportLog::Network: type = "network"; break;
+    case MsgReportLog::Warning: type = "warning"; break;
+    default: return;
+    }
+    // the meters' lines and the 10 s state lines are no events
+    if (text.contains(" speech of ") || text.contains(" speech from the phone") || text.contains(" s on the air, ")
+        || text.startsWith("dialplan rule ")) {
+        return;
+    }
+    QList<ObjectPipe*> pipes;
+    MainCore::instance()->getMessagePipes().getMessagePipes(this, MessageRecord::m_pipeName, pipes);
+    if (pipes.isEmpty()) {
+        return;
+    }
+    MessageRecord record;
+    record.m_id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    record.m_timestamp = QDateTime::currentMSecsSinceEpoch();
+    record.m_direction = MessageRecord::DirectionRX;
+    record.m_kind = MessageRecord::KindMessage;
+    record.m_mode = "event";
+    record.m_msgType = type;
+    record.m_text = text;
+    record.m_quality = MessageRecord::QualityNone;
+    record.m_protocol = "cellular";
+    record.m_channel = "Cellular";
+    {
+        QMutexLocker locker(&m_settingsMutex);
+        if (const CellularNetworkSettings *n = m_settings.network(network))
+        {
+            static const char *const systems[] = {"nmt", "nmt", "amps", "tacs", "jtacs"};
+            record.m_protocol = systems[std::max(0, std::min(4, n->m_system))];
+            record.m_channel = QString("Cellular %1").arg(n->m_name);
+            record.m_protocolData.insert("network", n->m_name);
+        }
+    }
+    // the phone of the line: its first number of 7 (NMT) or 10 (AMPS) digits
+    static const QRegularExpression number("(?<![0-9])([0-9]{10}|[0-9]{7})(?![0-9])");
+    const QRegularExpressionMatch m = number.match(text);
+    if (m.hasMatch()) {
+        record.m_address = m.captured(1);
+    }
+    record.m_protocolData.insert("event_kind", type);
+    for (const auto& pipe : pipes)
+    {
+        MessageQueue *messageQueue = qobject_cast<MessageQueue*>(pipe->m_element);
+        if (messageQueue) {
+            messageQueue->push(MainCore::MsgMessageRecord::create(this, record));
+        }
+    }
 }
 
 void Cellular::applyLogFile()
@@ -784,6 +850,7 @@ bool Cellular::handleMessage(const Message& cmd)
         // from the worker, into the file and on to the GUI
         const MsgReportLog& report = static_cast<const MsgReportLog&>(cmd);
         writeLog(report.getNetwork(), report.getText(), report.getKind());
+        publishEvent(report.getNetwork(), report.getText(), report.getKind());
         // the SIP connection's state, for the report
         static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|no server|off)");
         if (report.getNetwork() == 0 && sipState.match(report.getText()).hasMatch())

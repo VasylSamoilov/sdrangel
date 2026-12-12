@@ -18,6 +18,8 @@
 #ifndef INCLUDE_CELLULARTXGUI_H
 #define INCLUDE_CELLULARTXGUI_H
 
+#include <deque>
+#include <map>
 #include <vector>
 
 #include "channel/channelgui.h"
@@ -79,6 +81,7 @@ private:
     QLabel *m_span;
     CellularCarrierChips *m_chips;
     unsigned int m_tickCount;
+    std::map<int, std::deque<uint64_t>> m_empties;  // by carrier: its empty reads at the last 20 ticks (10 s)
 
 private slots:
     void handleInputMessages();

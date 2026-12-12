@@ -81,7 +81,7 @@ public:
             number = std::max(number, QFontMetrics(bold).horizontalAdvance(QString::number(v.id % 10000)));
             type = std::max(type, QFontMetrics(font).horizontalAdvance(v.type));
         }
-        const int text = number + 6 + 4 + QFontMetrics(bold).horizontalAdvance("!") + 2 + type;
+        const int text = number + 6 + 4 + QFontMetrics(font).ascent() + 2 + type;
         return std::max(CellularSpeechPaint::detail::levelWidth(), text) + 2 * kPad;
     }
 
@@ -120,8 +120,16 @@ protected:
         const QRect rest(badge.right() + 4, 2, width() - badge.right() - 4 - kPad, fm.height());
         if (m_view.warn)
         {
-            p.setPen(pal.color(QPalette::Highlight));
-            p.drawText(rest, Qt::AlignLeft | Qt::AlignVCenter, "!");
+            // an amber warning triangle (the tooltip says what)
+            const int h = fm.ascent() - 1;
+            const QPointF base(rest.left() + 1, rest.top() + (fm.height() + h) / 2.0);
+            QPolygonF triangle;
+            triangle << base << QPointF(base.x() + h, base.y()) << QPointF(base.x() + h / 2.0, base.y() - h);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(0xf0, 0xa0, 0x20));
+            p.drawPolygon(triangle);
+            p.setRenderHint(QPainter::Antialiasing, false);
         }
         p.setFont(font());
         p.setPen(idle ? pal.color(QPalette::Disabled, QPalette::WindowText) : pal.color(QPalette::WindowText));

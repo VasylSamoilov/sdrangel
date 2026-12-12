@@ -240,21 +240,32 @@ void CellularTxGUI::tick()
         v.id = t.id;
         v.network = name != names.end() && !name->second.isEmpty() ? name->second : QString("Network %1").arg(network);
         v.type = type != types.end() ? type->second : QString();
-        v.state = transmitted ? CellularChipView::State::Transmitted : CellularChipView::State::Idle;
         const auto s = speech.find(t.id);
         v.hasSpeech = s != speech.end();
         if (v.hasSpeech) {
             v.speech = s->second;
         }
+        // not keyed: grey; keyed: red (the control channel's stream, a voice channel's tones); a call's
+        // speech on it: green
+        v.state = !transmitted ? CellularChipView::State::Idle
+            : (v.hasSpeech && v.speech.live) ? CellularChipView::State::Call : CellularChipView::State::Transmitted;
         QStringList tip;
         tip << QString("%1, channel %2 %3").arg(v.network).arg(t.id % kIdStride).arg(v.type).trimmed();
         tip << QString("%1 kHz from the centre").arg(t.offset / 1e3, 0, 'f', 1);
         if (transmitted)
         {
             const uint64_t empty = queue < status.underruns.size() ? status.underruns[queue] : 0;
-            tip << QString("Transmitted: %1 ms queued, %2 empty reads")
-                .arg(queue < status.fill.size() ? status.fill[queue] / kAudioRate * 1e3 : 0.0, 0, 'f', 0).arg(empty);
-            v.warn = empty > 0;
+            // the mark only while it happens: empty reads (the network's audio came late: a gap on
+            // the air) in the last 10 s, not those of the start
+            std::deque<uint64_t>& history = m_empties[t.id];
+            history.push_back(empty);
+            if (history.size() > 20) {
+                history.pop_front();
+            }
+            const uint64_t recent = empty - history.front();
+            tip << QString("Transmitted: %1 ms queued; late audio (a gap on the air): %2 times in the last 10 s, %3 since the start")
+                .arg(queue < status.fill.size() ? status.fill[queue] / kAudioRate * 1e3 : 0.0, 0, 'f', 0).arg(recent).arg(empty);
+            v.warn = recent > 0;
         }
         else
         {
