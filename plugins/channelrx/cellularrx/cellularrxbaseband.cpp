@@ -62,18 +62,21 @@ float CellularRxBaseband::scopeValue(int signal, const std::complex<float>& base
 
 void CellularRxBaseband::setScope(int carrier, int signal1, int signal2)
 {
-    // never waits for the demodulation: taken before its next piece if it holds the lock
+    // never waits for the demodulation: kept, and taken now if the lock is free, else before its
+    // next piece (always through the kept value: a direct set could be overwritten by an older
+    // one still kept)
+    {
+        QMutexLocker pendingLocker(&m_pendingMutex);
+        m_pendingScope[0] = carrier;
+        m_pendingScope[1] = signal1;
+        m_pendingScope[2] = signal2;
+        m_scopePending = true;
+    }
     if (m_mutex.tryLock())
     {
-        setScopeLocked(carrier, signal1, signal2);
+        applyPending();
         m_mutex.unlock();
-        return;
     }
-    QMutexLocker pendingLocker(&m_pendingMutex);
-    m_pendingScope[0] = carrier;
-    m_pendingScope[1] = signal1;
-    m_pendingScope[2] = signal2;
-    m_scopePending = true;
 }
 
 // under the lock
@@ -197,16 +200,19 @@ void CellularRxBaseband::setSampleRate(int sampleRate)
 
 void CellularRxBaseband::setCarriers(const std::vector<modemcellular::CarrierTuning>& carriers)
 {
-    // never waits for the demodulation: taken before its next piece if it holds the lock
+    // never waits for the demodulation: kept, and taken now if the lock is free, else before its
+    // next piece (always through the kept value: a direct set could be overwritten by an older
+    // one still kept)
+    {
+        QMutexLocker pendingLocker(&m_pendingMutex);
+        m_pendingCarriers = carriers;
+        m_carriersPending = true;
+    }
     if (m_mutex.tryLock())
     {
-        setCarriersLocked(carriers);
+        applyPending();
         m_mutex.unlock();
-        return;
     }
-    QMutexLocker pendingLocker(&m_pendingMutex);
-    m_pendingCarriers = carriers;
-    m_carriersPending = true;
 }
 
 // under the lock

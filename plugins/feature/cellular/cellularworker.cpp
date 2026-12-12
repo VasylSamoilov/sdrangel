@@ -2741,6 +2741,9 @@ bool CellularWorker::keepUp(Network& n)
     n.slowRx = n.rx->span;
     n.slowTx = n.tx->span;
     unbind(n);
+    // the channels drop its carriers (as when a network goes off on a rebind)
+    updateTuning(*n.rx);
+    updateTuning(*n.tx);
     reportStatus(n);
     return true;
 }
@@ -3358,7 +3361,7 @@ void CellularWorker::reportStatus(const Network& n)
             .arg(n.cellular ? n.cellular->callCount() : 0)
             .arg(n.station->samples() / modemnmt::NmtBaseStation::kAudioRate, 0, 'f', 0)
             .arg(n.gaps);
-        if (n.keepUpPercent < 100) {
+        if (n.keepUpPercent < kKeepUpLimit) {
             msg->m_summary += QString(", the receiver keeps up %1 %").arg(n.keepUpPercent);
         }
     }
@@ -3548,7 +3551,7 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
             .arg(n.cellular ? n.cellular->callCount() : 0)
             .arg(n.ampsStation->samples() / modemamps::AmpsBaseStation::kAudioRate, 0, 'f', 0)
             .arg(n.gaps);
-        if (n.keepUpPercent < 100) {
+        if (n.keepUpPercent < kKeepUpLimit) {
             msg->m_summary += QString(", the receiver keeps up %1 %").arg(n.keepUpPercent);
         }
     }
