@@ -87,6 +87,7 @@ struct Bench
     CellularSystem system{clock, ToneSet::Denmark};
     std::map<std::string, std::unique_ptr<Mobile>> paged;   // the legs the pager made
     std::vector<std::string> traces;
+    std::vector<std::string> failures;      // "caller -> dialled: cause"
     int endpoints = 0;
 
     Bench()
@@ -109,6 +110,9 @@ struct Bench
         system.setConsoleNumber("1000001");
         system.setSmsCentreCheck([](const std::string&, const std::string& dialled) { return dialled == "1234567"; });
         system.setRouteListener([this](const std::string& trace) { traces.push_back(trace); });
+        system.setFailureListener([this](const std::string& caller, const std::string& dialled, Cause cause) {
+            failures.push_back(caller + " -> " + dialled + ": " + Dialplan::causeText(cause));
+        });
     }
 
     DialRule echo()
@@ -252,12 +256,13 @@ static void testRewriteAndRefuse()
     CHECK(caller.releases == before + 1 && caller.releaseCause == Cause::Busy);
 
     // no rule: the tone of an unknown number, then the call ends with that cause
+    const size_t failures = b.failures.size();
     CHECK(b.system.setup(caller, "3111111", "999").ok());
     b.run();
     CHECK(caller.releases == before + 2 && caller.releaseCause == Cause::InvalidNumber);
-    // the rule, then the failure with the tone the caller hears
-    CHECK(b.traces.size() >= 2 && b.traces[b.traces.size() - 2] == "no rule takes 999: refused (unknown number)");
-    CHECK(b.traces.back() == "3111111: the call failed: unknown number, congestion tone until the caller hangs up");
+    // the rule says why; no failure afterwards (refused at the setup)
+    CHECK(b.traces.back() == "no rule takes 999: refused (unknown number)");
+    CHECK(b.failures.size() == failures);
     // any number to a phone, one the network cannot page (not of its form): the same
     b.system.setDialplan({rule(DialRule::Match::Any, "", DialRule::Target::Phone)});
     CHECK(b.system.setup(caller, "3111111", "41234567").ok());
@@ -338,44 +343,45 @@ static void testFailedLog()
     b.system.registerSubscriber("3333333", other);
     b.system.setSipLeg(&sip);
     b.system.setDialplan({rule(DialRule::Match::Prefix, "55", DialRule::Target::Sip), rule(DialRule::Match::Phone, "", DialRule::Target::Phone)});
-    const std::string busyLine = "3111111: the call failed: busy, busy tone until the caller hangs up";
-
     CHECK(b.system.setup(caller, "3111111", "552").ok());
     b.run();
-    CHECK(b.traces.back() == busyLine && caller.releaseCause == Cause::Busy);
-    CHECK(std::count(b.traces.begin(), b.traces.end(), busyLine) == 1);
+    CHECK(b.failures.size() == 1 && b.failures.back() == "3111111 -> 552: busy" && caller.releaseCause == Cause::Busy);
 
     sip.cause = Cause::NoChannel;
     CHECK(b.system.setup(caller, "3111111", "553").ok());
     b.run();
-    CHECK(b.traces.back() == "3111111: the call failed: congestion, congestion tone until the caller hangs up");
+    CHECK(b.failures.size() == 2 && b.failures.back() == "3111111 -> 553: congestion");
 
     // a phone in a call is busy
     CHECK(b.system.setup(other, "3333333", "3222222").ok());
     b.run();
     CHECK(b.system.setup(caller, "3111111", "3222222").ok());
     b.run();
-    CHECK(b.traces.back() == busyLine);
+    CHECK(b.failures.size() == 3 && b.failures.back() == "3111111 -> 3222222: busy");
 
-    // the caller hangs up during the tone: no more lines
+    // the caller hangs up during the tone: nothing more
     sip.cause = Cause::Busy;
     const CallRouter::SetupResult hangUp = b.system.setup(caller, "3111111", "554");
     CHECK(hangUp.ok());
     b.system.run();
     b.system.run();
-    const size_t lines = b.traces.size();
-    CHECK(lines >= 1 && b.traces.back() == busyLine);
+    CHECK(b.failures.size() == 4);
     b.system.release(hangUp.callref, Cause::Normal);
     b.run();
-    CHECK(b.traces.size() == lines);
+    CHECK(b.failures.size() == 4);
 
-    // from SIP: no line
-    b.system.setSipLeg(nullptr);
-    const size_t before = b.traces.size();
-    CHECK(b.system.setup(sip, "+441234", "999").ok());
+    // refused at the setup (a rule, no rule): the rule's trace says why, no failure
+    b.system.setDialplan({rule(DialRule::Match::Phone, "", DialRule::Target::Phone)});
+    CHECK(b.system.setup(caller, "3111111", "999").ok());
     b.run();
-    CHECK(b.traces.size() == before + 1);       // the rule only
-    for (const std::string& t : b.traces) {
+    CHECK(b.failures.size() == 4 && b.traces.back() == "no rule takes 999: refused (unknown number)");
+
+    // from SIP: none
+    b.system.setSipLeg(nullptr);
+    CHECK(b.system.setup(sip, "+441234", "3222222").ok());
+    b.run();
+    CHECK(b.failures.size() == 4);
+    for (const std::string& t : b.failures) {
         std::printf("  %s\n", t.c_str());
     }
 }

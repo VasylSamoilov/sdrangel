@@ -984,6 +984,24 @@ void CellularWorker::sendPostponedAmps(Network& n)
             : ": the postponed order was dropped (the phone has no conversation any more)"));
         it = n.pendingAmps.erase(it);
     }
+    // where a call went (and why it failed) goes with the phone off the channels, after a while (as NMT's)
+    if (n.callInfo.empty()) {
+        return;
+    }
+    const modemamps::AmpsSystem& system = *n.ampsStation->system();
+    const std::vector<modemamps::AmpsSystem::TransactionInfo> transactions = system.transactions();
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (auto it = n.callInfo.begin(); it != n.callInfo.end();)
+    {
+        const bool inCall = std::any_of(transactions.begin(), transactions.end(), [&](const modemamps::AmpsSystem::TransactionInfo& t) {
+            return t.subscriber.number(system.config().variant) == it->first;
+        });
+        if (!inCall && now - it->second.since > 5000) {
+            it = n.callInfo.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 std::unique_ptr<modemcellular::AudioEndpoint> CellularWorker::testFarEnd(const Network& n)
@@ -1003,6 +1021,23 @@ void CellularWorker::setRouting(Network& n)
     n.cellular->setConsoleNumber(m_console.m_number.toStdString());
     n.cellular->setRouteListener([this, id](const std::string& trace) {
         log(id, QString::fromStdString(trace), Cellular::MsgReportLog::Call);
+    });
+    // a call that failed at the far end (busy, unknown, no channel): the line has both numbers (the
+    // Call section follows either), the phone's record the cause; the console says it itself
+    n.cellular->setFailureListener([this, &n](const std::string& caller, const std::string& dialled, modemcellular::Cause cause) {
+        if (caller == m_console.m_number.toStdString()) {
+            return;
+        }
+        const QString why = QString::fromLatin1(modemcellular::Dialplan::causeText(cause));
+        log(n.id, QString("%1 -> %2: the call failed: %3, %4 tone until the caller hangs up").arg(QString::fromStdString(caller))
+            .arg(QString::fromStdString(dialled)).arg(why).arg(cause == modemcellular::Cause::Busy ? "busy" : "congestion"),
+            Cellular::MsgReportLog::Call);
+        const auto info = n.callInfo.find(caller);
+        if (info != n.callInfo.end()) {
+            info->second.text += ": " + why;
+        } else {
+            n.callInfo[caller] = {QString("call to %1: %2").arg(QString::fromStdString(dialled)).arg(why), QDateTime::currentMSecsSinceEpoch()};
+        }
     });
 }
 
@@ -3142,13 +3177,30 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
     if (system)
     {
         const modemamps::AmpsVariant variant = system->config().variant;
-        system->forEachRegistered([msg, variant, &n](const modemamps::AmpsSubscriber& s) {
+        system->forEachRegistered([msg, variant, &n, &transactions, system](const modemamps::AmpsSubscriber& s) {
             Cellular::MsgReportStatus::Phone phone;
             phone.number = QString::fromStdString(s.number(variant));
             phone.registered = true;
+            // a phone in a call: its channel, where the call goes (and why it failed), its state
+            for (const modemamps::AmpsSystem::TransactionInfo& t : transactions)
+            {
+                if (t.subscriber.number(variant) != s.number(variant) || t.channel < 0) {
+                    continue;
+                }
+                const auto info = n.callInfo.find(s.number(variant));
+                const QString state = QString::fromLatin1(modemamps::AmpsSystem::stateName(t.state));
+                const int channel = t.channel < static_cast<int>(system->config().channels.size())
+                    ? system->config().channels[static_cast<size_t>(t.channel)].channel : t.channel;
+                phone.state = info != n.callInfo.end() ? QString("channel %1: %2: %3").arg(channel).arg(info->second.text).arg(state)
+                    : QString("channel %1: %2").arg(channel).arg(state);
+                // heard now, at the level of its channel (was -100 dB: no level kept for AMPS phones)
+                phone.channel = channel;
+                phone.lastHeard = QDateTime::currentDateTime();
+                phone.level = static_cast<size_t>(t.channel) < n.levels.size() ? n.levels[static_cast<size_t>(t.channel)] : -100.0f;
+            }
             phone.esn = s.esn;
             const auto heard = n.ampsHeard.find(s.number(variant));
-            if (heard != n.ampsHeard.end()) {
+            if (phone.state.isEmpty() && heard != n.ampsHeard.end()) {
                 phone.lastHeard = heard->second;
             }
             const auto signal = n.ampsSignal.find(s.number(variant));

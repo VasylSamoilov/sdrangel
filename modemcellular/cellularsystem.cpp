@@ -186,6 +186,12 @@ void CellularSystem::setRouteListener(RouteListener listener)
     m_routeListener = std::move(listener);
 }
 
+void CellularSystem::setFailureListener(FailureListener listener)
+{
+    std::lock_guard<std::mutex> lock(m_planMutex);
+    m_failureListener = std::move(listener);
+}
+
 void CellularSystem::setSipLeg(MobileLeg* leg)
 {
     std::lock_guard<std::mutex> lock(m_planMutex);
@@ -493,20 +499,17 @@ void CellularSystem::flush()
                 m_idle.notify_all();
             }
 
-            // a call that failed before the answer is in the log of the network with its cause:
-            // the caller hears the tone of it (a phone has no other way to show it)
+            // a call that failed at the far end before the answer: the network shows it with its
+            // cause (the caller hears the tone of it; a phone has no other way to show it)
             if (ev.notification.type == CallRouter::Notification::Type::Failed && !ev.notification.callerId.empty())
             {
-                RouteListener route;
+                FailureListener failure;
                 {
                     std::lock_guard<std::mutex> lock(m_planMutex);
-                    route = m_routeListener;
+                    failure = m_failureListener;
                 }
-                if (route)
-                {
-                    const Cause cause = ev.notification.cause;
-                    route(ev.notification.callerId + ": the call failed: " + Dialplan::causeText(cause) + ", "
-                        + (cause == Cause::Busy ? "busy" : "congestion") + " tone until the caller hangs up");
+                if (failure) {
+                    failure(ev.notification.callerId, ev.notification.dialed, ev.notification.cause);
                 }
             }
         }

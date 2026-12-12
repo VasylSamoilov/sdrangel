@@ -98,6 +98,8 @@ struct CallRouter::Call
     MobileLeg* legB = nullptr;
     std::string numberA;
     std::string numberB;
+    std::string dialled;        // as leg A dialled it (rewritten by a rule)
+    bool refused = false;       // refused at the setup (a rule, no rule): the caller was told why there
     bool proceeded = false;     // leg A has been told "proceeding"
     bool connected = false;
     // Events from the far end that happened before leg A was told "proceeding". They are
@@ -337,6 +339,8 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
 
     std::unique_ptr<Call> call(new Call(m_toneSet));
     call->legA = &origin;
+    call->dialled = dialed;
+    call->refused = refuse != Cause::Normal;
     // a caller from the outside (SIP) does not make its number busy
     if (origin.numberBusyInCall()) {
         call->numberA = callerId;
@@ -588,13 +592,15 @@ void CallRouter::farEnd(CallRef refA, Cause cause)
     call->tone.setTone(toneForCause(cause));
     call->toneTimer.reset(new Timer(m_timers, [this, refA, cause] { onToneTimeout(refA, cause); }));
     call->toneTimer->start(m_toneTimeout);
-    // the caller's number goes with it, for the log of the network (none for a caller from SIP)
+    // the caller's number and the number it dialled go with it, for the network to show (no caller
+    // for one from SIP, nor for a call refused at its setup: the network said why then)
     Notification n;
     n.type = Notification::Type::Failed;
     n.leg = call->legA;
     n.callref = refA;
     n.cause = cause;
-    n.callerId = call->numberA;
+    n.callerId = call->refused ? std::string() : call->numberA;
+    n.dialed = call->dialled;
     emitNotification(std::move(n));
 }
 

@@ -61,6 +61,10 @@ public:
     using FlashListener = std::function<void(CallRef callref, const std::string& from)>;
     // Called for every call the dialplan routes: the rule and what it did, as text.
     using RouteListener = std::function<void(const std::string& trace)>;
+    // Called for a call that failed at the far end before the answer (busy, unknown, no channel):
+    // the caller (a phone, the console) hears the tone of the cause. Not for a call refused at its
+    // setup (the route listener had why), nor for a caller from SIP.
+    using FailureListener = std::function<void(const std::string& caller, const std::string& dialled, Cause cause)>;
     // The leg that pages a phone of this network by its number (registered or not), null if the
     // number is not of the network's form.
     using Pager = std::function<MobileLeg*(const std::string& number)>;
@@ -90,6 +94,7 @@ public:
     void setConsoleNumber(const std::string& number);
     void setSmsCentreCheck(SmsCentreCheck check);
     void setRouteListener(RouteListener listener);
+    void setFailureListener(FailureListener listener);
     // The leg of the SIP calls (null: none): a rule to SIP calls out on it; a call it places itself
     // (from SIP) is not sent back to SIP.
     void setSipLeg(MobileLeg* leg);
@@ -149,6 +154,7 @@ private:
     std::string m_consoleNumber;
     SmsCentreCheck m_smsCentreCheck;
     RouteListener m_routeListener;
+    FailureListener m_failureListener;
     MobileLeg* m_sipLeg = nullptr;
     std::deque<Event> m_events;
     bool m_flushing;

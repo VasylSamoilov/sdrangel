@@ -86,9 +86,10 @@ public:
         MobileLeg* leg = nullptr;
         CallRef callref = 0;
         Cause cause = Cause::Normal;            // Release
-        std::string callerId;                   // Setup; Failed: the number of the caller (empty from SIP)
+        // Setup; Failed: the number of the caller (empty from SIP, and for a call refused at its setup)
+        std::string callerId;
         NumberType callerType = NumberType::NotAvailable;   // Setup
-        std::string dialed;                     // Setup
+        std::string dialed;                     // Setup; Failed: the number the caller dialled
     };
 
     // The tone region is the one of the standard this base station implements.
