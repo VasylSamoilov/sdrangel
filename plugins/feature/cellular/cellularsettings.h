@@ -246,7 +246,7 @@ struct CellularSip
     int m_localPort = 5060;
     int m_rtpPortMin = 16384;
     int m_rtpPortMax = 32767;
-    QString m_allowed;              // Trunk: addresses calls may come from, separated by spaces or commas; empty: the peer
+    QString m_allowed;              // addresses calls may come from, separated by spaces or commas; empty: the server's
     bool m_numberFromTo = false;    // Trunk: the called number from To, else the request URI
     QString m_incomingNumber;       // Account: the number an incoming call dials, empty: the user
     int m_incomingNetwork = 0;      // the network incoming calls go to, 0: the first whose dialplan takes the number

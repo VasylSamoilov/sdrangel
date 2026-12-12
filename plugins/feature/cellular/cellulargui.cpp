@@ -3479,7 +3479,7 @@ void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
 void CellularGUI::addLog(int network, const QString& text, int kind)
 {
     // the SIP connection's state for its button
-    static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|off)");
+    static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|no server|off)");
     if (network == 0 && sipState.match(text).hasMatch())
     {
         m_sipStatus = text.mid(5);

@@ -105,7 +105,7 @@ CellularSip:
       description: "The last local port of the speech (RTP)."
     allowed:
       type: string
-      description: "Trunk: the addresses calls may come from, separated by spaces or commas; others are refused (403). Empty: the peer's address."
+      description: "The addresses calls may come from, separated by spaces or commas; others are refused (403). Empty: the server's address only."
     numberFromTo:
       type: integer
       description: "Trunk: the number an incoming call dials is the user of its To header (1), else of its request URI (0)."

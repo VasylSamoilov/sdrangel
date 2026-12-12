@@ -302,8 +302,9 @@ if (NOT OPUS_FOUND AND NOT USE_PRECOMPILED_LIBS)
 endif (NOT OPUS_FOUND AND NOT USE_PRECOMPILED_LIBS)
 
 # For the SIP calls of the cellular feature: libre, static, SIP and the media helpers only. Its
-# build needs OpenSSL and zlib (digest authentication, TLS); Linux and macOS for now.
-if (ENABLE_FEATURE_CELLULAR AND ENABLE_FEATURE_CELLULAR_SIP AND NOT LIBRE_FOUND AND NOT USE_PRECOMPILED_LIBS AND NOT WIN32 AND NOT ANDROID)
+# build needs OpenSSL and zlib (digest authentication, TLS); Linux only for now (the only platform
+# it was built on).
+if (ENABLE_FEATURE_CELLULAR AND ENABLE_FEATURE_CELLULAR_SIP AND NOT LIBRE_FOUND AND NOT USE_PRECOMPILED_LIBS AND LINUX)
     find_package(OpenSSL)
     find_package(ZLIB)
     if (OPENSSL_FOUND AND ZLIB_FOUND)

@@ -53,7 +53,7 @@ The SIP connection of the networks, one for all, in one dialog. The button is bo
 * Name: shown with the account's calls. Registration: how long a registration lasts before it is renewed.
 * Incoming calls to: the number an incoming call of the account dials (a phone, the console's number); empty: the user. The called number from To: a trunk takes the number an incoming call dials from the To header, else from the request URI.
 * Incoming network: the network incoming calls are dialled into, or the first whose dialplan takes the number.
-* Calls from: the addresses a trunk takes calls from; others are refused (403). Empty: the peer's address.
+* Calls from: the addresses calls are taken from; others are refused (403), so no phone on the air is paged for anyone who reaches the port. Empty: the server's address only (a provider whose calls come from other addresses: list them).
 * Codecs: the order offered (L16 PCMU PCMA).
 * Local address, SIP port, RTP ports: where the connection listens; empty address: the one the system routes to the server.
 

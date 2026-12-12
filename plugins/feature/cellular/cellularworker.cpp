@@ -22,6 +22,7 @@
 
 #include <QDebug>
 #include <QRegularExpression>
+#include <QTimer>
 
 #include "audio/audiodeviceinfo.h"
 #include "audio/audiodevicemanager.h"
@@ -222,6 +223,9 @@ CellularWorker::~CellularWorker()
 #ifdef CELLULAR_SIP
     // the SIP calls end and the legs leave the systems before these go
     m_sipGateway.reset();
+    for (std::thread& t : m_sipRetiring) {
+        t.join();
+    }
 #endif
     for (std::unique_ptr<Network>& n : m_networks) {
         n->console.reset();
@@ -1270,7 +1274,7 @@ void CellularWorker::setSip(const CellularSip& sip)
     {
         if (m_sipGateway)
         {
-            m_sipGateway.reset();       // its calls end, the networks forget it
+            retireSip();
             log(0, "SIP: off", Cellular::MsgReportLog::Network);
         }
         return;
@@ -1278,7 +1282,7 @@ void CellularWorker::setSip(const CellularSip& sip)
     if (m_sipGateway && !changed) {
         return;
     }
-    m_sipGateway.reset();
+    retireSip();
     modemcellular::SipSettings s;
     s.mode = m_sip.m_mode == CellularSip::ModeAccount ? modemcellular::SipSettings::Mode::Account : modemcellular::SipSettings::Mode::Trunk;
     s.server = m_sip.m_server.trimmed().toStdString();
@@ -1318,10 +1322,19 @@ void CellularWorker::setSip(const CellularSip& sip)
     std::string error;
     if (!m_sipGateway->start(s, error))
     {
-        log(0, QString("warning: SIP does not start: %1").arg(QString::fromStdString(error)), Cellular::MsgReportLog::Warning);
         m_sipGateway.reset();
+        // the connection before may still hold the port while it ends: once more a little later
+        if (!m_sipRetiring.empty() && !m_sipRetried)
+        {
+            m_sipRetried = true;
+            QTimer::singleShot(700, this, [this]() { setSip(m_sip); });
+            return;
+        }
+        log(0, QString("warning: SIP does not start: %1").arg(QString::fromStdString(error)), Cellular::MsgReportLog::Warning);
+        m_sipRetried = false;
         return;
     }
+    m_sipRetried = false;
     for (std::unique_ptr<Network>& n : m_networks) {
         attachSip(*n);
     }
@@ -1329,6 +1342,23 @@ void CellularWorker::setSip(const CellularSip& sip)
     if (m_sip.m_enabled && changed) {
         log(0, "warning: this build has no SIP (libre was not found)", Cellular::MsgReportLog::Warning);
     }
+#endif
+}
+
+// The connection goes: the networks forget it at once (their SIP calls end there), and it ends
+// its calls and unregisters in a thread of its own (up to 2 s), not in this one, which feeds
+// the transmitters.
+void CellularWorker::retireSip()
+{
+#ifdef CELLULAR_SIP
+    if (!m_sipGateway) {
+        return;
+    }
+    for (std::unique_ptr<Network>& n : m_networks) {
+        m_sipGateway->removeNetwork(n->id);
+    }
+    std::shared_ptr<modemcellular::SipGateway> retiring(m_sipGateway.release());
+    m_sipRetiring.emplace_back([retiring]() mutable { retiring.reset(); });
 #endif
 }
 
@@ -2527,6 +2557,12 @@ void CellularWorker::processBatch(Radio& radio)
         if (n.console) {
             n.console->process(static_cast<int>(m_rx.length * modemcellular::kAudioSampleRate / modemnmt::NmtBaseStation::kAudioRate));
         }
+#ifdef CELLULAR_SIP
+        // the SIP calls of the network: what SIP has for its router, and their speech, in this thread
+        if (m_sipGateway) {
+            m_sipGateway->pump(n.id, static_cast<int>(m_rx.length * modemcellular::kAudioSampleRate / modemnmt::NmtBaseStation::kAudioRate));
+        }
+#endif
         if (n.station) {
             sendPostponed(n);           // NMT's short messages and indicators
         } else {

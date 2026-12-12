@@ -21,6 +21,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <thread>
 #include <vector>
 
 #include <QObject>
@@ -342,9 +343,12 @@ private:
     // the SIP connection: started with its settings, each running network on it
     void setSip(const CellularSip& sip);
     void attachSip(Network& n);
+    void retireSip();
     CellularSip m_sip;
 #ifdef CELLULAR_SIP
     std::unique_ptr<modemcellular::SipGateway> m_sipGateway;
+    std::vector<std::thread> m_sipRetiring;     // connections that end their calls and unregister
+    bool m_sipRetried = false;                  // the start waits once for a retiring one's port
 #endif
     CellularConsole m_console;
     std::unique_ptr<CellularMusicInput> m_microphone;

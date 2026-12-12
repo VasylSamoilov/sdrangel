@@ -93,9 +93,10 @@ CellularSipDialog::CellularSipDialog(const CellularSip& sip, const QList<QPair<i
     m_incomingNetwork->setToolTip("The network an incoming call is dialled into");
     m_form->addRow("Incoming network", m_incomingNetwork);
     m_allowed = new QLineEdit(this);
-    m_allowed->setPlaceholderText("the peer's address");
-    m_allowed->setToolTip("A trunk: the addresses calls may come from, separated by spaces; others are refused "
-        "(403). Empty: the peer's address only");
+    m_allowed->setPlaceholderText("the server's address");
+    m_allowed->setToolTip("The addresses calls may come from, separated by spaces; others are refused (403), so "
+        "no phone on the air is paged for anyone who reaches the port. Empty: the server's address only (a "
+        "provider whose calls come from other addresses: list them)");
     m_form->addRow("Calls from", m_allowed);
     m_codecs = new QLineEdit(this);
     m_codecs->setToolTip("The codecs in the order offered: L16 (linear 16 bit, 8 kHz), PCMU, PCMA");
@@ -164,7 +165,6 @@ void CellularSipDialog::showMode()
     row(m_incomingNumber, account);
     row(m_registerTrunk, !account);
     row(m_numberFromTo, !account);
-    row(m_allowed, !account);
     adjustSize();
 }
 

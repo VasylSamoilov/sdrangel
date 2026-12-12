@@ -57,7 +57,7 @@ struct MODEMCELLULAR_API SipSettings
     int localPort = 5060;           // SIP over UDP; 0: any
     int rtpPortMin = 16384;
     int rtpPortMax = 32767;
-    // Trunk: the addresses calls may come from; empty: the peer's only
+    // the addresses calls may come from; empty: the server's only (no phone is paged for anyone)
     std::vector<std::string> allowed;
     bool numberFromTo = false;      // Trunk: the called number from To, else from the request URI
     // Account: the number an incoming call dials in the network (a phone, the console); empty: user
@@ -74,9 +74,13 @@ struct MODEMCELLULAR_API SipSettings
 // RTP (L16, PCMU, PCMA, 20 ms), touch tones from the far end (RFC 4733 events, SIP INFO) as tones
 // to the phone.
 //
-// Threads: start(), stop(), addNetwork() and removeNetwork() from one thread (the owner); the
-// legs take the router's calls on any thread and pass them to the SIP thread; the events come
-// from the SIP thread.
+// Threads: start(), stop(), addNetwork(), removeNetwork() and pump() from one thread, the owner's:
+// the thread that runs the networks. The SIP thread never calls into a network: what it has for a
+// router (a call coming in, ringing, answered, ended) and the speech wait for pump(), which the
+// owner calls for each network with each block of its audio, as for the console. The legs take
+// the router's calls and pass them to the SIP thread. start() returns once the stack listens (a
+// server by name is resolved after); stop() takes at most about 0.5 s. The events come from the
+// SIP thread.
 class MODEMCELLULAR_API SipGateway
 {
 public:
@@ -93,7 +97,7 @@ public:
     // Starts the SIP thread with these settings (a running one stops first). False with why.
     bool start(const SipSettings& settings, std::string& error);
     // Ends the calls (BYE, or the refusal of a call not answered), unregisters, stops the thread;
-    // at most about 2 s for an unreachable far end.
+    // at most about 0.5 s for an unreachable far end.
     void stop();
     bool running() const { return m_thread.joinable(); }
 
@@ -102,6 +106,9 @@ public:
     void addNetwork(int id, CellularSystem& system);
     // Its calls end, its system forgets the leg.
     void removeNetwork(int id);
+    // The owner's turn for a network: what the SIP side has for routers is done, and count
+    // samples (8 kHz) of speech go each way for each SIP call of this network.
+    void pump(int network, int count);
 
     // "registered at host as user", "not registered: 403 Forbidden", "listening on 192.0.2.1:5060"
     std::string status() const;

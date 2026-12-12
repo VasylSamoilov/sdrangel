@@ -227,7 +227,7 @@ static void testTrunkAllowed()
     system.setToneTimeout(0.1);
     CHECK(system.setup(phone, "3111111", "3222222").ok());
     std::atomic<bool> run{true};
-    std::thread runner([&]() { while (run) { system.run(); std::this_thread::sleep_for(std::chrono::milliseconds(10)); } });
+    std::thread runner([&]() { while (run) { system.run(); c.pump(1, 80); std::this_thread::sleep_for(std::chrono::milliseconds(10)); } });
     CHECK(waitFor([&]() { return phone.releases == 1; }, 3000));
     bool forbidden = false;
     {

@@ -65,9 +65,22 @@ struct Phone : public MobileLeg
     bool ringing = false;
     std::vector<float> received;
     double phase = 0.0;
+    // the router calls a phone only in the thread of its network or in the test's (its dials and
+    // hang-ups): never in a SIP thread
+    std::thread::id owner;
+    std::thread::id test;
+    std::atomic<int> foreign{0};
+    void here()
+    {
+        const std::thread::id now = std::this_thread::get_id();
+        if (owner != std::thread::id() && now != owner && now != test) {
+            foreign++;
+        }
+    }
 
     void setup(CallRef callref, const std::string& caller, NumberType, const std::string&) override
     {
+        here();
         std::lock_guard<std::mutex> lock(mutex);
         ref = callref;
         callerId = caller;
@@ -78,11 +91,13 @@ struct Phone : public MobileLeg
     void alerting(CallRef) override {}
     void answer(CallRef) override
     {
+        here();
         std::lock_guard<std::mutex> lock(mutex);
         connected = true;
     }
     void release(CallRef, Cause cause) override
     {
+        here();
         std::lock_guard<std::mutex> lock(mutex);
         releases++;
         releaseCause = cause;
@@ -158,16 +173,26 @@ struct Network
     std::vector<Phone *> phones;
     std::atomic<bool> running{true};
     std::thread thread;
+    SipGateway *sip = nullptr;          // its turn after the phones', as the worker gives it
+    int id = 0;
+    std::atomic<bool> started{false};
 
     void start()
     {
         thread = std::thread([this]() {
+            for (Phone *p : phones) {
+                p->owner = std::this_thread::get_id();
+            }
+            started = true;
             auto next = std::chrono::steady_clock::now();
             while (running)
             {
                 system.run();
                 for (Phone *p : phones) {
                     p->frame();
+                }
+                if (sip) {
+                    sip->pump(id, kAudioFrameSamples);
                 }
                 next += std::chrono::milliseconds(20);
                 std::this_thread::sleep_until(next);
@@ -298,12 +323,20 @@ int main()
     b.system.setPager([](const std::string&) -> MobileLeg* { return nullptr; });
     sipA.addNetwork(1, a.system);
     sipB.addNetwork(2, b.system);
+    a.sip = &sipA;
+    a.id = 1;
+    b.sip = &sipB;
+    b.id = 2;
     Phone& a1 = a.phone("3111111", 1000.0);
     Phone& a2 = a.phone("3111112", 1400.0);
     Phone& b1 = b.phone("3222222", 600.0);
     Phone& b2 = b.phone("3222223", 800.0);
+    for (Phone *p : {&a1, &a2, &b1, &b2}) {
+        p->test = std::this_thread::get_id();
+    }
     a.start();
     b.start();
+    waitFor([&]() { return a.started && b.started; }, 1000);
 
     // 1: a call A -> B: rings, answered, a tone each way for 10 s without a gap; B hangs up
     CHECK(a1.dial("003222222"));
@@ -385,6 +418,11 @@ int main()
     CHECK(waitFor([&]() { std::lock_guard<std::mutex> l(b2.mutex); return b2.ringing; }, 3000));
     a1.hangUp();
     CHECK(waitFor([&]() { std::lock_guard<std::mutex> l(b2.mutex); return b2.ref == 0 && !b2.ringing; }, 3000));
+
+    // the router called the phones only in their networks' threads
+    const int foreign = a1.foreign + a2.foreign + b1.foreign + b2.foreign;
+    std::printf("phone callbacks from a thread not their network's: %d\n", foreign);
+    CHECK(foreign == 0);
 
     // stopping ends what is left within the bound
     const auto s0 = std::chrono::steady_clock::now();

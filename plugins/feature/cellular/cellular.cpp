@@ -781,7 +781,7 @@ bool Cellular::handleMessage(const Message& cmd)
         const MsgReportLog& report = static_cast<const MsgReportLog&>(cmd);
         writeLog(report.getNetwork(), report.getText(), report.getKind());
         // the SIP connection's state, for the report
-        static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|off)");
+        static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|no server|off)");
         if (report.getNetwork() == 0 && sipState.match(report.getText()).hasMatch())
         {
             QMutexLocker locker(&m_reportMutex);
@@ -1041,13 +1041,14 @@ int Cellular::webapiReportGet(SWGSDRangel::SWGFeatureReport& response, QString& 
     SWGSDRangel::SWGCellularReport *report = response.getCellularReport();
 
     report->setRunning(m_running ? 1 : 0);
-    QMutexLocker locker(&m_reportMutex);
+    // the settings first: their lock is never taken inside the report's
     bool sipOn;
     {
         QMutexLocker settingsLocker(&m_settingsMutex);
         sipOn = m_settings.m_sip.m_enabled;
     }
-    report->setSipStatus(new QString(m_running && sipOn ? m_sipStatus : QString()));
+    QMutexLocker locker(&m_reportMutex);
+    *report->getSipStatus() = m_running && sipOn ? m_sipStatus : QString();
     for (const auto& r : m_reports)
     {
         const MsgReportStatus& status = *r.second;
