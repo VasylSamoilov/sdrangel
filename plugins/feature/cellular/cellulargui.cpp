@@ -906,6 +906,52 @@ bool CellularNetworkDialog::deviceSpan(int index, bool tx, double& low, double& 
     return rate > 0;
 }
 
+bool CellularNetworkDialog::carrierFrequencies(const CellularNetworkSettings& n, std::vector<double>& downs,
+    std::vector<double>& ups, double& half)
+{
+    QString error;
+
+    downs.clear();
+    ups.clear();
+    if (n.isAmpsFamily())
+    {
+        std::vector<modemamps::AmpsCarrierConfig> carriers;
+        if (!CellularNetworkSettings::parseAmpsCarriers(n.m_carriers, 0, carriers, error)) {
+            return false;
+        }
+        half = modemamps::ampsAir(n.ampsVariant()).passband;
+        for (const modemamps::AmpsCarrierConfig& c : carriers)
+        {
+            modemamps::AmpsChannelFrequency f;
+            if (modemamps::ampsChannelFrequency(n.ampsVariant(), c.channel, f))
+            {
+                downs.push_back(f.downlink);
+                ups.push_back(f.uplink);
+            }
+        }
+    }
+    else
+    {
+        std::vector<modemnmt::NmtCarrierConfig> carriers;
+        const modemnmt::NmtCountry *country = modemnmt::nmtCountry(n.m_system == CellularNetworkSettings::SystemNmt900
+            ? modemnmt::System::Nmt900 : modemnmt::System::Nmt450, n.m_country.toStdString());
+        if (!country || !CellularNetworkSettings::parseCarriers(n.m_carriers, carriers, error)) {
+            return false;
+        }
+        half = 12.5e3;
+        for (const modemnmt::NmtCarrierConfig& c : carriers)
+        {
+            modemnmt::NmtChannelFrequency f;
+            if (modemnmt::nmtChannelFrequency(*country, c.channel, f))
+            {
+                downs.push_back(f.downlink);
+                ups.push_back(f.uplink);
+            }
+        }
+    }
+    return !downs.empty();
+}
+
 // The span of the chosen channels, the sample rate it needs, and whether the devices of the network
 // carry it.
 void CellularNetworkDialog::showBandwidth()
@@ -973,19 +1019,23 @@ QString CellularNetworkDialog::describeDevice(const char *name, int index, bool 
     const double minHz = *std::min_element(frequencies.begin(), frequencies.end());
     const double maxHz = *std::max_element(frequencies.begin(), frequencies.end());
     const bool fits = minHz - half >= low && maxHz + half <= high;
-    QString s = QString("%1%2: %3 MHz, %4 kS/s &nbsp; %5").arg(tx ? "T" : "R").arg(index)
-        .arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
-        .arg(fits ? "<span style=\"color:#5fd07f;\"><b>fits</b></span>" : bad.arg("does not fit"));
+    // one line: where the device is, and whether it takes the carriers or its fix
+    QString s = QString("%1%2: %3 MHz, %4 kS/s &nbsp; ").arg(tx ? "T" : "R").arg(index)
+        .arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000);
     const double needed = modemcellular::CarrierRadio::rateFor(frequencies, half);
-    if (!fits && rate > 0 && rate < needed)
+    if (fits) {
+        s += "<span style=\"color:#5fd07f;\"><b>fits</b></span>";
+    }
+    else if (rate > 0 && rate < needed)
     {
         // no centre takes them: the rate is the fix
-        s += QString("<br>its rate has to be at least %1 kS/s").arg(needed / 1e3, 0, 'f', 0);
+        s += bad.arg(QString("rate %1 kS/s at least").arg(needed / 1e3, 0, 'f', 0));
     }
-    else if (!fits)
+    else
     {
+        // the Centre button puts it there (any centre that takes the carriers does)
         suggested = modemcellular::CarrierRadio::centreFor(frequencies, half, rate);
-        s += QString("<br>Centre puts it at %1 MHz (any centre that takes the carriers does)").arg(suggested / 1e6, 0, 'f', 4);
+        s += bad.arg(QString("Centre: %1 MHz").arg(suggested / 1e6, 0, 'f', 4));
     }
     return row.arg(name).arg(s);
 }
@@ -1805,6 +1855,28 @@ QWidget *CellularGUI::buildNetworks()
     QWidget *page = new QWidget(m_tabs);
     QVBoxLayout *layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
+
+    // the devices with all the networks on each: whether they take them, and one button to centre them
+    m_deviceFit = new QLabel(page);
+    m_deviceFit->setTextFormat(Qt::RichText);
+    m_deviceFit->setWordWrap(true);
+    m_deviceFit->setToolTip("Each device set and the networks switched on that use it: whether the device takes the "
+        "carriers of all of them (75 % of its sample rate around its centre), else the centre that takes them all or "
+        "the sample rate they need together. The network dialog checks one network alone");
+    m_centreAll = new QPushButton("Centre", page);
+    m_centreAll->setToolTip("Tunes each device set that misses carriers to the centre that takes those of all its networks");
+    m_centreAll->setEnabled(false);
+    QHBoxLayout *fitRow = new QHBoxLayout();
+    fitRow->addWidget(m_deviceFit, 1);
+    fitRow->addWidget(m_centreAll, 0, Qt::AlignTop);
+    layout->addLayout(fitRow);
+    connect(m_centreAll, &QPushButton::clicked, this, [this]() {
+        for (const auto& c : m_fitCentres) {
+            ChannelWebAPIUtils::setCenterFrequency(static_cast<unsigned int>(c.first), c.second);
+        }
+        // the devices take it a moment later
+        QTimer::singleShot(300, this, [this]() { showDeviceFit(); });
+    });
 
     m_networks = makeTable(page, {"State", "Name", "System", "Country", "Y1", "Area", "Carriers", "Devices"});
     m_networks->horizontalHeaderItem(NetDevices)->setToolTip("The device sets of the network: the receiver (R) and the transmitter (T)");
@@ -3457,10 +3529,83 @@ void CellularGUI::showSummary()
         .arg(calls == 1 ? "call" : "calls"));
 }
 
+// Each device set with the networks switched on that use it: whether it takes all their carriers,
+// else the centre that does (for the Centre button) or the rate they need. One line per device.
+void CellularGUI::showDeviceFit()
+{
+    struct Use
+    {
+        bool tx = false;
+        std::vector<double> frequencies;
+        double half = 0.0;
+        QStringList names;
+    };
+    std::map<int, Use> uses;    // by device set index (a device set is of one direction)
+
+    for (const CellularNetworkSettings& n : m_settings.m_networks)
+    {
+        std::vector<double> downs, ups;
+        double half = 0.0;
+        if (!n.m_enabled || !CellularNetworkDialog::carrierFrequencies(n, downs, ups, half)) {
+            continue;
+        }
+        const std::pair<int, const std::vector<double>*> sides[] = {{n.m_txDeviceSetIndex, &downs}, {n.m_rxDeviceSetIndex, &ups}};
+        for (int i = 0; i < 2; i++)
+        {
+            Use& u = uses[sides[i].first];
+            u.tx = i == 0;
+            u.frequencies.insert(u.frequencies.end(), sides[i].second->begin(), sides[i].second->end());
+            u.half = std::max(u.half, half);
+            u.names.append(n.m_name);
+        }
+    }
+    m_fitCentres.clear();
+    QStringList lines;
+    const QString bad("<span style=\"color:#ff6060;\"><b>%1</b></span>");
+    for (const auto& entry : uses)
+    {
+        const int index = entry.first;
+        const Use& u = entry.second;
+        double low, high, centre;
+        int rate;
+        QString line = QString("%1%2 (%3): ").arg(u.tx ? "T" : "R").arg(index).arg(u.names.join(", ").toHtmlEscaped());
+        if (!CellularNetworkDialog::deviceSpan(index, u.tx, low, high, centre, rate))
+        {
+            lines.append(line + bad.arg("no device set"));
+            continue;
+        }
+        const double minHz = *std::min_element(u.frequencies.begin(), u.frequencies.end());
+        const double maxHz = *std::max_element(u.frequencies.begin(), u.frequencies.end());
+        const double needed = modemcellular::CarrierRadio::rateFor(u.frequencies, u.half);
+        line += QString("%1 MHz, %2 kS/s &nbsp; ").arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000);
+        if (minHz - u.half >= low && maxHz + u.half <= high) {
+            line += "<span style=\"color:#5fd07f;\"><b>fits</b></span>";
+        } else if (rate < needed) {
+            line += bad.arg(QString("rate %1 kS/s at least").arg(needed / 1e3, 0, 'f', 0));
+        }
+        else
+        {
+            const double to = modemcellular::CarrierRadio::centreFor(u.frequencies, u.half, rate);
+            m_fitCentres[index] = to;
+            line += bad.arg(QString("Centre: %1 MHz").arg(to / 1e6, 0, 'f', 4));
+        }
+        lines.append(line);
+    }
+    const QString text = lines.join("<br>");
+    if (m_deviceFit->text() != text) {
+        m_deviceFit->setText(text);
+    }
+    m_deviceFit->setVisible(!lines.isEmpty());
+    m_centreAll->setVisible(!lines.isEmpty());
+    m_centreAll->setEnabled(!m_fitCentres.empty());
+}
+
 // Next to the tick of each network: what it does now. On the air in green; off with the reason
 // and its fix in red; switched off or the tester stopped in grey. The whole text in the tooltip.
+// Above the list: whether the devices take all their networks.
 void CellularGUI::showNetworkStates()
 {
+    showDeviceFit();
     const bool running = m_cellular->getState() == Feature::StRunning;
     bool changed = false;
 
@@ -4083,4 +4228,6 @@ void CellularGUI::tick()
         showSummary();
         showNetworkStates();
     }
+    // a device may be retuned or its rate changed from its own window, also while the tester is stopped
+    showDeviceFit();
 }

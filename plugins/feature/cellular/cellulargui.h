@@ -24,6 +24,8 @@
 #include <QWidget>
 
 #include <deque>
+#include <map>
+#include <vector>
 
 #include "feature/featuregui.h"
 #include "settings/rollupstate.h"
@@ -67,6 +69,9 @@ public:
     static QString carriersText(const std::vector<modemnmt::NmtCarrierConfig>& carriers);
     // span of a device set in Hz (where carriers go), false if it is not there or not of that direction
     static bool deviceSpan(int index, bool tx, double& low, double& high, double& centre, int& rate);
+    // the downlink and uplink frequencies of a network's carriers, and half a channel; false without any
+    static bool carrierFrequencies(const CellularNetworkSettings& n, std::vector<double>& downs, std::vector<double>& ups,
+        double& half);
     // the device sets with a Cellular Rx (tx: Cellular Tx) channel, and the one chosen even if not
     static void fillDeviceSets(QComboBox *combo, bool tx, int chosen);
 
@@ -204,6 +209,7 @@ private:
     void showCarriers();
     void showSummary();
     void showNetworkStates();
+    void showDeviceFit();
     void showTestPhone();
     void showSpeech();
     const CellularSpeechSeen *speechOf(const QString& number) const;
@@ -337,6 +343,9 @@ private:
     QLineEdit *m_testDialled;
     QPlainTextEdit *m_testResult;
     // Networks
+    QLabel *m_deviceFit = nullptr;          // whether each device takes the carriers of all networks on it
+    QPushButton *m_centreAll = nullptr;
+    std::map<int, double> m_fitCentres;     // device set index: the centre that takes them all
     QTableWidget *m_networks;
     // Carriers
     CellularBandStrip *m_strip;
