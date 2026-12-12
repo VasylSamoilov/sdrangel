@@ -1147,9 +1147,9 @@ struct SipGateway::Impl
     // ends) as an event of 100 ms, a packet per frame, the last one three times with the end bit.
     void sendKeys(Call& c, const float *speech)
     {
-        std::vector<DVDTMF::Detector::Key> keys;
-        c.keyDetector.process(speech, kAudioFrameSamples, keys);
-        for (const DVDTMF::Detector::Key& k : keys)
+        std::vector<DVDTMF::Detector::Key> found;
+        c.keyDetector.process(speech, kAudioFrameSamples, found);
+        for (const DVDTMF::Detector::Key& k : found)
         {
             if (sipaudio::dtmfEvent(k.m_key) >= 0) {
                 c.keysOut.push_back(k.m_key);
