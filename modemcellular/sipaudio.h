@@ -45,19 +45,20 @@ namespace sipaudio
     // mu-law 3.17 dB), so speech up to +3 dB of the reference passes unclipped
     constexpr double kReferenceAmplitude = 22706.0;
 
-    const char *codecName(Codec codec);             // "L16", "PCMU", "PCMA" (the SDP encoding name)
-    bool codecFromName(const std::string& name, Codec& codec);     // any case
-    int staticPayloadType(Codec codec);             // 0, 8; L16: -1 (dynamic)
-    int bytesPerSample(Codec codec);
+    // exported: the plugins use them (a Windows DLL exports only what is marked)
+    MODEMCELLULAR_API const char *codecName(Codec codec);             // "L16", "PCMU", "PCMA" (the SDP encoding name)
+    MODEMCELLULAR_API bool codecFromName(const std::string& name, Codec& codec);     // any case
+    MODEMCELLULAR_API int staticPayloadType(Codec codec);             // 0, 8; L16: -1 (dynamic)
+    MODEMCELLULAR_API int bytesPerSample(Codec codec);
 
-    uint8_t linearToUlaw(int16_t sample);
-    int16_t ulawToLinear(uint8_t code);
-    uint8_t linearToAlaw(int16_t sample);
-    int16_t alawToLinear(uint8_t code);
+    MODEMCELLULAR_API uint8_t linearToUlaw(int16_t sample);
+    MODEMCELLULAR_API int16_t ulawToLinear(uint8_t code);
+    MODEMCELLULAR_API uint8_t linearToAlaw(int16_t sample);
+    MODEMCELLULAR_API int16_t alawToLinear(uint8_t code);
 
     // samples (1.0 = the reference) to the payload of one packet, and back
-    void encode(Codec codec, const float *samples, int count, std::vector<uint8_t>& payload);
-    int decode(Codec codec, const uint8_t *payload, size_t size, float *samples, int maxCount);
+    MODEMCELLULAR_API void encode(Codec codec, const float *samples, int count, std::vector<uint8_t>& payload);
+    MODEMCELLULAR_API int decode(Codec codec, const uint8_t *payload, size_t size, float *samples, int maxCount);
 
     // The packets as they arrive, out in the order of their timestamps: playing starts when
     // `depth` samples wait; a packet missing at its time is silence (and late packets are
@@ -108,10 +109,10 @@ namespace sipaudio
     };
 
     // the two DTMF frequencies of a key; false for a key that has none
-    bool dtmfFrequencies(char key, double& low, double& high);
+    MODEMCELLULAR_API bool dtmfFrequencies(char key, double& low, double& high);
     // the event code of RFC 4733 (0-9, 10 *, 11 #, 12-15 A-D) and back; -1 / 0 for none
-    int dtmfEvent(char key);
-    char dtmfKey(int event);
+    MODEMCELLULAR_API int dtmfEvent(char key);
+    MODEMCELLULAR_API char dtmfKey(int event);
 }
 
 } // namespace modemcellular
