@@ -162,6 +162,24 @@ bool AmpsChannel::burst(const ReverseBurst& b)
             m_assembler.lost();
             return false;
         }
+        // the colour code of the seizure precursor, before the first word: ours, with at most one
+        // bit error (553-A 3.6.3.2), else the message is another base station's
+        if (b.first)
+        {
+            const int own = m_system.config().si.dcc;
+            m_foreign = b.dcc != own;
+            if (m_foreign)
+            {
+                trace(false, b.dcc < 0 ? std::string("access without a readable colour code (DCC): ignored")
+                    : "access with DCC " + std::to_string(b.dcc) + ", not ours (" + std::to_string(own)
+                        + "): another base station's phone or its image, ignored");
+            }
+        }
+        if (m_foreign)
+        {
+            m_assembler.lost();
+            return false;
+        }
         // the signal of the message's bursts, from its first word on
         if (b.first)
         {

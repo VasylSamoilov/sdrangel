@@ -161,6 +161,8 @@ struct CellularNetworkSettings
         int system;
         const char *carriers;
         int sid;                // AMPS family: SID or AID (0: the default of the band)
+        int dcc;                // AMPS family: the colour codes; system B differs from A, so that
+        int scc;                // the two on one receiver refuse each other's phones (and images)
     };
     static const QList<Preset>& presets();
     // false: no preset of this key

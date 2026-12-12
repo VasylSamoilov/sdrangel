@@ -667,7 +667,16 @@ void AmpsSystem::satChanged(int channel, int scc)
         return;                     // the SAT does not count in a release
     }
 
-    if (scc >= 0 && t->state == State::MoAssignConfirm)
+    // the phone on the voice channel it was given transponds that channel's SAT (553-A: the SAT
+    // colour code detects the capture of a base station by an interfering mobile station);
+    // another SAT is another base station's phone, not ours
+    if (scc >= 0 && scc != c.config.scc && (t->state == State::MoAssignConfirm || t->state == State::MtAssignConfirm))
+    {
+        log(t->subscriber.number(m_config.variant) + ": SAT " + std::to_string(scc) + " on voice channel "
+            + std::to_string(c.config.channel) + ", not its SAT " + std::to_string(c.config.scc) + ": another base station's phone, ignored");
+        return;
+    }
+    if (scc == c.config.scc && t->state == State::MoAssignConfirm)
     {
         t->timer.stop();
         t->kind = TimerKind::None;
@@ -675,7 +684,7 @@ void AmpsSystem::satChanged(int channel, int scc)
         c.mode = AmpsMode::Audio;
         return;
     }
-    if (scc >= 0 && t->state == State::MtAssignConfirm)
+    if (scc == c.config.scc && t->state == State::MtAssignConfirm)
     {
         // the phone is on the voice channel: the alert order
         t->timer.stop();

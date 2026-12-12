@@ -114,6 +114,10 @@ private:
     // control
     ReverseReceiver m_reverse;
     ReccAssembler m_assembler;
+    // The message being received came with another digital colour code (or none decoded): it is
+    // a phone of another base station (553-A: the DCC detects "capture of a base station by an
+    // interfering mobile station"), or the image of one; its words are not taken.
+    bool m_foreign = false;
     FoccTransmitter m_focc;
     // voice
     SatDetector m_sat;

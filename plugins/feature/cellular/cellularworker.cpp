@@ -2688,6 +2688,15 @@ QStringList CellularWorker::neighbours(const Network& network) const
         if (other.get() == &network || !running(*other) || (other->rx != network.rx && other->tx != network.tx)) {
             continue;
         }
+        // AMPS family on one receiver: the colour codes tell their phones apart (a phone of the
+        // other, or its image in the receiver, is refused by the DCC and the SAT)
+        if (network.ampsStation && other->ampsStation && other->rx == network.rx
+            && network.ampsStation->config().dcc == other->ampsStation->config().dcc)
+        {
+            out.append(QString("network %1 has the same colour code (DCC %2) on this receiver: a phone of one, or its image in "
+                "the receiver, can be taken by the other; give each network its own DCC and SAT")
+                .arg(other->id).arg(network.ampsStation->config().dcc));
+        }
         for (const CarrierView& mine : carrierViews(network))
         {
             for (const CarrierView& theirs : carrierViews(*other))

@@ -194,6 +194,27 @@ static void testSatBeforeAssignment()
         && n.system.mode(kVc) == AmpsMode::Audio);
 }
 
+// A phone of another base station (or its image in the receiver) on the voice channel just
+// designated: its SAT is not the channel's and does not confirm it, also when it is there before
+// the designation is out; the channel's own SAT does.
+static void testForeignSat()
+{
+    Network n;
+    FoccMessage m;
+
+    n.system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+    n.system.nextFocc(kCc, m);              // the designation goes out (SAT 0)
+    n.system.satChanged(kVc, 1);            // another SAT there already
+    n.system.nextFocc(kCc, m);
+    CHECK(n.system.transactions().size() == 1 && n.system.transactions()[0].state == AmpsSystem::State::MoAssignConfirm);
+    CHECK(n.system.mode(kVc) == AmpsMode::Silence);
+    n.wait(0.5);
+    n.system.satChanged(kVc, 2);
+    CHECK(n.system.transactions()[0].state == AmpsSystem::State::MoAssignConfirm);
+    n.system.satChanged(kVc, 0);
+    CHECK(n.system.transactions()[0].state == AmpsSystem::State::Call && n.system.mode(kVc) == AmpsMode::Audio);
+}
+
 // No SAT on the voice channel within 5 s: our release on the FVC, again and again, the network told;
 // the phone's tone of 1 s confirms it
 static void testNoSat()
@@ -869,6 +890,7 @@ int main()
     testOrigination();
     testRefused();
     testSatBeforeAssignment();
+    testForeignSat();
     testNoSat();
     testNetworkRelease();
     testSatFade();

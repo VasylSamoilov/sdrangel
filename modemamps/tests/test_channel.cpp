@@ -680,8 +680,33 @@ static void testCombinedTacs()
     CHECK(system.mode(0) == AmpsMode::Control && system.transactions().empty());
 }
 
+// A phone of another base station (or its image in the receiver): its accesses carry another
+// digital colour code. Neither its registration nor its call is taken; ours is.
+static void testForeignColourCode()
+{
+    Bench b;
+
+    b.run(0.5);
+    b.phone.send(reccMessage(1, registrationWords()));
+    b.run(1.0);
+    CHECK(b.registrations == 0);
+    b.phone.send(reccMessage(2, originationWords()));
+    b.run(1.0);
+    CHECK(b.calls.empty());
+    // our DCC with one bit of its coded form wrong is still ours (553-A: 1 or no bit errors)
+    std::vector<uint8_t> oneError = reccMessage(0, registrationWords());
+    oneError[kReccDottingBits + kWordSyncBits + 3] ^= 1;
+    b.phone.send(oneError);
+    b.run(1.0);
+    CHECK(b.registrations == 1);
+    b.phone.send(reccMessage(0, registrationWords()));
+    b.run(1.0);
+    CHECK(b.registrations == 2);
+}
+
 int main()
 {
+    testForeignColourCode();
     testOffsetAtBurst();
     testCall();
     testCombinedTacs();
