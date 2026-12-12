@@ -269,6 +269,8 @@ public:
             double downlink = 0.0;      // Hz
             double uplink = 0.0;
             QString state;              // "off: reason" if it is not on the air
+            bool free = false;          // on the air with no phone on it: only its indication, or no carrier
+            bool carrierOff = false;    // free and its transmitter off until a call (a voice channel of AMPS)
             float rxLevel = -100.0f;    // dB of full scale
             double txFillMs = 0.0;
             quint64 underruns = 0;

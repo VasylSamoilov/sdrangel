@@ -59,17 +59,21 @@ static void testOrderNames()
     CHECK_TEXT(ampsOrderName(0x1c, 2, 1), "ORDER 28 ORDQ 2 MSG_TYPE 1");
     CHECK_TEXT(ampsOrderName(kOrderDisableDtmf, 0, 0), "Disable DTMF");
     CHECK_TEXT(ampsOrderName(kOrderProtocolCapability, 4, 0), "Protocol Capability Indicator");
-    CHECK_TEXT(ampsOrderName(kOrderProtocolCapability, 4, 1), "Protocol Capability Registration, Authentication Word C");
+    CHECK_TEXT(ampsOrderName(kOrderProtocolCapability, 4, 1), "Protocol Capability Registration - Authentication Word C included");
+    CHECK_TEXT(ampsOrderName(kOrderParameterUpdate, 1, 0), "Serial Number Request/Response");
+    CHECK_TEXT(ampsOrderName(kOrderRelease, 3, 0), "ORDER 3 ORDQ 3 MSG_TYPE 0");    // no such row in Table 3.7.1-1
+    CHECK_TEXT(ampsScmName(0x0a), "Class III, continuous, 25 MHz");
+    CHECK_TEXT(ampsScmName(0x04), "Class I, discontinuous, 20 MHz");
     CHECK_TEXT(ampsOrderName(0x17, 0, 0), "ORDER 23 ORDQ 0 MSG_TYPE 0");     // Message Encryption Mode: not ours
 }
 
 static void testFocc()
 {
-    CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::order(0, kMin1, kMin2, kOrderPage, 0, 0)), "Page to 2162177526");
+    CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::order(0, kMin1, kMin2, kOrderPage, 0, 0)), "Page: MIN 2162177526");
     CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::order(0, kMin1, kMin2, kOrderRegistration, 3, 0)),
-        "Autonomous Registration - Make whereabouts known to 2162177526");
+        "Autonomous Registration - Make whereabouts known: MIN 2162177526");
     CHECK_TEXT(describeFocc(AmpsVariant::Amps, FoccMessage::voiceChannel(0, kMin1, kMin2, 1, 4, 356)),
-        "Initial Voice Channel Designation to 2162177526: CHAN 356, SCC 1, VMAC 4");
+        "Initial voice channel designation: MIN 2162177526, CHAN 356, SCC 1 (6000 Hz), VMAC 4");
 }
 
 static void testRecc()
@@ -82,12 +86,12 @@ static void testRecc()
     m.hasEsn = true;
     m.esn = 0x8212345f;
     m.dialled = "555";
-    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Origination from 2162177526 to 555, ESN 0x8212345f, SCM 0x0a");
+    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Origination: MIN 2162177526, dialled 555, ESN 0x8212345f, SCM 0x0a (Class III, continuous, 25 MHz)");
 
     m.t = 0;
     m.dialled.clear();
     m.hasEsn = false;
-    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Page Response from 2162177526, SCM 0x0a");
+    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Page Response: MIN 2162177526, SCM 0x0a (Class III, continuous, 25 MHz)");
 
     m.t = 1;
     m.order = kOrderRegistration;
@@ -95,7 +99,7 @@ static void testRecc()
     m.hasPci = true;
     m.mspc = 1;
     m.mscap = 0;
-    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Autonomous Registration - Make whereabouts known from 2162177526, SCM 0x0a, MSPC 1, MSCAP 0");
+    CHECK_TEXT(describeRecc(AmpsVariant::Amps, m), "Autonomous Registration - Make whereabouts known: MIN 2162177526, SCM 0x0a (Class III, continuous, 25 MHz), MSPC 1, MSCAP 0");
 }
 
 static void testRvc()
@@ -103,7 +107,7 @@ static void testRvc()
     const uint64_t confirm = encodeWord(words::kRvcOrderConfirmation, {{"F", 1}, {"NAWC", 0}, {"T", 1}, {"ORDER", kOrderRelease}});
     CHECK_TEXT(describeRvc(confirm), "Order Confirmation: Release");
     const uint64_t digits = encodeWord(words::kRvcDigits, {{"F", 1}, {"T", 0}, {"DIGIT 1", 5}, {"DIGIT 2", 10}, {"DIGIT 3", 11}});
-    CHECK_TEXT(describeRvc(digits), "Called Address: 50*");
+    CHECK_TEXT(describeRvc(digits), "Called-Address: 50*");
 }
 
 static void testFvc()

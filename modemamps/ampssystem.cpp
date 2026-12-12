@@ -49,31 +49,33 @@ const char *AmpsSystem::stateName(State state)
 {
     switch (state)
     {
-    case State::RegisterAck: return "register ack";
-    case State::RegisterAckSend: return "register ack sending";
-    case State::Reorder: return "reorder";
-    case State::ReorderSend: return "reorder sending";
-    case State::MoAssign: return "MO assignment";
-    case State::MoAssignSend: return "MO assignment sending";
-    case State::MoAssignConfirm: return "MO assignment wait confirm";
-    case State::Page: return "page";
-    case State::PageSend: return "page sending";
-    case State::PageReply: return "page wait reply";
-    case State::Reject: return "reject";
-    case State::RejectSend: return "reject sending";
-    case State::MtAssign: return "MT assignment";
-    case State::MtAssignSend: return "MT assignment sending";
-    case State::MtAssignConfirm: return "MT assignment wait confirm";
-    case State::MtAlert: return "MT alert";
-    case State::MtAlertSend: return "MT alert sending";
-    case State::MtAlertConfirm: return "MT alert wait confirm";
-    case State::MtAnswerWait: return "MT answer wait";
-    case State::Call: return "call";
-    case State::Release: return "release";
-    case State::ReleaseSend: return "release sending";
-    case State::Handoff: return "handoff";
-    case State::Order: return "order";
-    case State::OrderSend: return "order sending";
+    // by the words of TIA/EIA-553-A 3.6 (the base station's call processing); a message waiting to
+    // go out and the message on the air are one step
+    case State::RegisterAck:
+    case State::RegisterAckSend: return "Order confirmation (registration)";
+    case State::Reorder:
+    case State::ReorderSend: return "Reorder";
+    case State::MoAssign:
+    case State::MoAssignSend: return "Initial voice channel designation (origination)";
+    case State::MoAssignConfirm: return "Initial voice channel confirmation (origination)";
+    case State::Page:
+    case State::PageSend: return "Page";
+    case State::PageReply: return "Page, awaiting Page Response";
+    case State::Reject:
+    case State::RejectSend: return "Release (page response)";
+    case State::MtAssign:
+    case State::MtAssignSend: return "Initial voice channel designation (page response)";
+    case State::MtAssignConfirm: return "Initial voice channel confirmation (page response)";
+    case State::MtAlert:
+    case State::MtAlertSend:
+    case State::MtAlertConfirm: return "Alerting: Waiting for order";
+    case State::MtAnswerWait: return "Alerting: Waiting for answer";
+    case State::Call: return "Conversation";
+    case State::Release:
+    case State::ReleaseSend: return "Release";
+    case State::Handoff: return "Conversation: Handoff";
+    case State::Order:
+    case State::OrderSend: return "Order";
     }
     return "";
 }
@@ -188,8 +190,12 @@ void AmpsSystem::goIdle(int channel)
 
 void AmpsSystem::setState(Transaction* transaction, State state)
 {
+    const char *before = stateName(transaction->state);
     transaction->state = state;
-    log(transaction->subscriber.number(m_config.variant) + ": " + stateName(state));
+    // the step by its name, once (a message waiting and then on the air is one step)
+    if (std::string(before) != stateName(state)) {
+        log(transaction->subscriber.number(m_config.variant) + ": " + stateName(state));
+    }
 }
 
 AmpsSystem::Transaction* AmpsSystem::transactionOf(uint32_t min1, uint16_t min2)

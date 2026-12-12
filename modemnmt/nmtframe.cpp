@@ -53,27 +53,27 @@ const FrameDef kFrames[] = {
     {MT::Frame6,    "JJJPJJJJJJJJJJJJ", Direction::MtxToXx, 0,  "6",    "Idle frame"},
     {MT::Frame7,    "NNNPYYCCCCCCCJJJ", Direction::MtxToMs, 8,  "7",    "Authentication request"},
     {MT::Frame8,    "NNNPYYMHHHHHHHWW", Direction::MtxToMs, 1,  "8",    "A-subscriber number"},
-    {MT::Frame10a,  "NNNPZXXXXXXTJJJJ", Direction::MsToMtx, 1,  "10a",  "Call acknowledgment from MS on calling channel and access on access channel (shortened frame)"},
+    {MT::Frame10a,  "NNNPZXXXXXXTJJJJ", Direction::MsToMtx, 1,  "10a",  "Call acknowledgement from MS on calling channel (shortened frame)"},
     {MT::Frame10b,  "NNNPZXXXXXXTYKKK", Direction::MsToMtx, 1,  "10b",  "Seizure from ordinary MS and identity on traffic channel"},
     {MT::Frame10c,  "NNNPZXXXXXXTYKKK", Direction::MsToMtx, 6,  "10c",  "Seizure and identity from called MS on traffic channel"},
     {MT::Frame10d,  "NNNPZXXXXXXTJJJJ", Direction::MsToMtx, 10, "10d",  "Call acknowledgement from MS on the alternative type of call on combined CC/TC (shortened frame)"},
     {MT::Frame11a,  "NNNPZXXXXXXTYKKK", Direction::MsToMtx, 14, "11a",  "Roaming updating seizure and identity on traffic channel"},
-    {MT::Frame11b,  "NNNPZXXXXXXTJJJJ", Direction::MsToMtx, 15, "11b",  "Seizure and call acknowledgment on calling channel from MS with priority (shortened frame)"},
+    {MT::Frame11b,  "NNNPZXXXXXXTJJJJ", Direction::MsToMtx, 15, "11b",  "Seizure and call acknowledgement on calling channel from MS with priority (shortened frame)"},
     {MT::Frame12,   "NNNPZXXXXXXTYKKK", Direction::MsToMtx, 11, "12",   "Seizure from coin-box on traffic channel"},
     {MT::Frame13a,  "NNNPZXXXXXXLLLLL", Direction::MsToMtx, 8,  "13a",  "Line signal"},
-    {MT::Frame13b,  "NNNPZXXXXXXLLLQQ", Direction::MsToMtx, 8,  "13b",  "Line signal: Answer acknowledgment from coin box"},
+    {MT::Frame13b,  "NNNPZXXXXXXLLLQQ", Direction::MsToMtx, 8,  "13b",  "Line signal: Answer acknowledgement from coin-box"},
     {MT::Frame14a,  "NNNPZXXXXXXSSSSS", Direction::MsToMtx, 7,  "14a",  "Digit signal (1st, 3rd, 5th ........digit)"},
     {MT::Frame14b,  "NNNPZXXXXXXSSSSS", Direction::MsToMtx, 7,  "14b",  "Digit signal (2nd, 4th, 6th ........digit)"},
     {MT::Frame15,   "JJJPJJJJJJJJJJJJ", Direction::XxToMtx, 0,  "15",   "Idle frame"},
-    {MT::Frame16,   "NNNPRRRRRRRRRRRR", Direction::MsToMtx, 12, "16",   "Signed response"},
+    {MT::Frame16,   "NNNPRRRRRRRRRRRR", Direction::MsToMtx, 12, "16",   "Authentication Response"},
     {MT::Frame20_1, "NNNPYYZJJJAfffff", Direction::MtxToBs, 15, "20",   "Channel activation order"},
     {MT::Frame20_2, "NNNPYYZJJJAJJJJJ", Direction::MtxToBs, 15, "20",   "Channel activation order"},
     {MT::Frame20_3, "NNNPYYZJJJAfffff", Direction::MtxToBs, 15, "20",   "Channel activation order"},
     {MT::Frame20_4, "NNNPYYZJJJAlllff", Direction::MtxToBs, 15, "20",   "Channel activation order"},
     {MT::Frame20_5, "NNNPYYZJJJAlllJJ", Direction::MtxToBs, 15, "20",   "Channel activation order"},
     {MT::Frame21b,  "NNNPYYZJJJVJJnnn", Direction::MtxToBs, 3,  "21b",  "Signal strength measurement order on data channel or idle or free marked traffic channel"},
-    {MT::Frame21c,  "NNNPYYZJJJVJJnnn", Direction::MtxToBs, 5,  "21c",  "Signal strength measurement order on traffic actually used"},
-    {MT::Frame22,   "NNNPYYZJJJVVVVVV", Direction::MtxToBs, 14, "22",   "Order management/maintenance order on idle channel or data channel"},
+    {MT::Frame21c,  "NNNPYYZJJJVJJnnn", Direction::MtxToBs, 5,  "21c",  "Signal strength measurement order on traffic channel actually used"},
+    {MT::Frame22,   "NNNPYYZJJJVVVVVV", Direction::MtxToBs, 14, "22",   "Other management/maintenance order on idle channel or data channel"},
     {MT::Frame25_1, "NNNPZJJAJJJJJJJJ", Direction::BsToMtx, 9,  "25",   "Channel status information"},
     {MT::Frame25_2, "NNNPZJJAJJJfllJJ", Direction::BsToMtx, 9,  "25",   "Channel status information"},
     {MT::Frame25_3, "NNNPZJJAJJJJllJJ", Direction::BsToMtx, 9,  "25",   "Channel status information"},
@@ -484,6 +484,34 @@ std::string describeFrame(const Frame& frame)
             }
         }
         i = j;
+    }
+
+    // a line signal by its name (NMT Doc 450-1 4.3.3.3 "Line signal number L(n) in frames 5 and
+    // 13"), when all its digits say the same
+    if (frame.mt == MessageType::Frame5a || frame.mt == MessageType::Frame13a)
+    {
+        static const char *const toMs[16] = {
+            "Answer to coin-box", nullptr, nullptr, "Proceed to send unencrypted digits", "Acknowledge MFT converter in",
+            "Switch compander in", "Address complete", "Switch compander out", nullptr, "Ringing order",
+            "Acknowledge MFT converter out", "Proceed to send encrypted digits", "Request to receive short message", "Clearing, call transfer activated",
+            nullptr, "Clearing, call transfer not activated"};
+        static const char *const fromMs[16] = {
+            nullptr, "Clearing, release guard", "Answer acknowledgement (coin-box)", nullptr, nullptr,
+            "Register recall", nullptr, "MFT converter out acknowledge", "MFT converter in", nullptr,
+            nullptr, nullptr, "Acknowledge SMS request", nullptr,
+            "Answer", nullptr};
+        const int count = frame.mt == MessageType::Frame5a ? 3 : 5;
+        const uint32_t signal = frame.lineSignal & 0xf;
+        bool same = true;
+
+        for (int k = 1; k < count; k++) {
+            same = same && ((frame.lineSignal >> (4 * k)) & 0xf) == signal;
+        }
+        if (same)
+        {
+            const char *name = (frame.mt == MessageType::Frame5a ? toMs : fromMs)[signal];
+            text += " (L(" + std::to_string(signal) + ") " + (name ? name : "Spare") + ")";
+        }
     }
 
     return text;

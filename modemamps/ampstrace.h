@@ -36,12 +36,17 @@ namespace modemamps
 // "Autonomous Registration - Power Down"; an unknown one by its numbers.
 MODEMAMPS_API std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType);
 
-// FOCC: "Page to 2162177526", "Initial Voice Channel Designation to 2162177526: CHAN 356, SCC 0,
-// VMAC 4"; the number as the system codes the MIN
+// Every line is "name of the message: its fields" (names of TIA/EIA-553-A, fields by the names of
+// the words).
+// FOCC: "Page: MIN 2162177526", "Initial voice channel designation: MIN 2162177526, CHAN 356,
+// SCC 0 (5970 Hz), VMAC 4"; the number as the system codes the MIN
 MODEMAMPS_API std::string describeFocc(AmpsVariant variant, const FoccMessage& message);
 
-// RECC: "Origination from 2162177526 to 555, ESN 0x..., SCM 0x...", "Page Response from ...",
-// "Autonomous Registration - Make whereabouts known from ..."
+// The station class mark in words (Table 2.3.3-1): "Class III, continuous, 25 MHz"
+MODEMAMPS_API std::string ampsScmName(uint8_t scm);
+
+// RECC: "Origination: MIN 2162177526, dialled 555, ESN 0x..., SCM 0x0a (Class III, continuous,
+// 25 MHz)", "Page Response: MIN ...", "Autonomous Registration - Make whereabouts known: MIN ..."
 MODEMAMPS_API std::string describeRecc(AmpsVariant variant, const ReccMessage& message);
 
 // RVC: "Order Confirmation: Release"; a called-address word by its digits

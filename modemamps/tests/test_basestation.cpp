@@ -178,7 +178,7 @@ static void testProcess()
 
     // the trace of the call: the designation on the control channel, the voice channel keyed and off
     const std::vector<std::string> expected = {
-        "0 > Initial Voice Channel Designation to 2162177526: CHAN 356, SCC 0, VMAC 4",
+        "0 > Initial voice channel designation: MIN 2162177526, CHAN 356, SCC 0 (5970 Hz), VMAC 4",
         "1 > keyed, SAT 5970 Hz",
         "1 > off"};
     CHECK(lines == expected);

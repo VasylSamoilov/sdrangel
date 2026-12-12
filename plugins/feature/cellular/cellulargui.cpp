@@ -129,7 +129,9 @@ enum LogColumn
     LogNetwork,
     LogKind,
     LogPhone,           // the phone the line is about
-    LogText,
+    LogChannel,         // of a frame: its channel by the standard's name and direction ("FOCC 353", "10 MS→MTX")
+    LogMessage,         // of a frame: the name of the message, order or frame
+    LogText,            // what happened; of a frame its fields
     LogColumns
 };
 
@@ -1590,7 +1592,16 @@ void CellularGUI::powerLevels(QComboBox *box, bool amps)
 
 QTableWidget *CellularGUI::makeLogTable(QWidget *parent)
 {
-    QTableWidget *table = makeTable(parent, {"Date", "Time", "Network", "Kind", "Phone", "What happened"});
+    QTableWidget *table = makeTable(parent, {"Date", "Time", "Network", "Kind", "Mobile", "Channel", "Message", "What happened"});
+    table->horizontalHeaderItem(LogPhone)->setToolTip("The mobile station the line is about: its number (AMPS: the MIN, "
+        "NMT: the mobile subscriber number). Click: its row in Mobiles");
+    table->horizontalHeaderItem(LogChannel)->setToolTip("Of a message on the air: its channel. AMPS: FOCC and RECC are the "
+        "forward (base station to mobile station) and reverse control channel, FVC and RVC the forward and reverse voice "
+        "channel (TIA/EIA-553-A). NMT: the channel number and the direction, MTX to MS or MS to MTX");
+    table->horizontalHeaderItem(LogMessage)->setToolTip("Of a message on the air: its name in the standard. AMPS: the order "
+        "(TIA/EIA-553-A Table 3.7.1-1) or message. NMT: the number and name of the frame (NMT Doc 450-1, 900-1 4.3.2)");
+    table->horizontalHeaderItem(LogText)->setToolTip("What happened; of a message on the air its fields by their names in the "
+        "standard, then what the receiver measured");
     // fixed widths: sizing 5000 rows to their contents on every line would be slow
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     table->horizontalHeader()->setStretchLastSection(true);
@@ -1600,6 +1611,8 @@ QTableWidget *CellularGUI::makeLogTable(QWidget *parent)
     table->setColumnWidth(LogNetwork, fm.horizontalAdvance("Network 10") + 12);
     table->setColumnWidth(LogKind, fm.horizontalAdvance("PHONE") + 16);
     table->setColumnWidth(LogPhone, fm.horizontalAdvance("2162177526") + 12);
+    table->setColumnWidth(LogChannel, fm.horizontalAdvance("100 MTX→MS") + 12);
+    table->setColumnWidth(LogMessage, fm.horizontalAdvance("Initial voice channel designation") + 12);
     table->verticalHeader()->setDefaultSectionSize(fm.height() + 4);
     table->setWordWrap(false);
     connect(table, &QTableWidget::cellClicked, this, [this, table](int row, int col) {
@@ -2583,8 +2596,10 @@ QString CellularGUI::liveText(const QString& number, int& network, QColor& colou
                     .arg(p.lastHeard.isValid() ? QString(", %1 dB%2, %3").arg(p.level, 0, 'f', 1)
                         .arg(p.power >= 0 ? QString(", power %1").arg(p.power) : QString())   // level in its frames
                         .arg(p.lastHeard.toString("HH:mm:ss")) : QString());
-                colour = state.contains("call") || state.contains("conversation") ? QColor(0x3f, 0xbf, 0x5f)
-                    : state.contains("ring") || state.contains("pag") || state.contains("sms") ? QColor(0xe0, 0xa0, 0x30)
+                // in a call green (AMPS "Conversation", NMT "speech"); being called or signalling amber
+                colour = state.contains("conversation", Qt::CaseInsensitive) || state.contains("speech") ? QColor(0x3f, 0xbf, 0x5f)
+                    : state.contains("ring") || state.contains("page", Qt::CaseInsensitive) || state.contains("Alerting")
+                        || state.contains("is called") || state.contains("short message") ? QColor(0xe0, 0xa0, 0x30)
                     : p.registered ? QColor(0x4a, 0x8a, 0xd0) : QColor(0x9a, 0x9a, 0x9a);
             }
         }
@@ -3297,6 +3312,8 @@ void CellularGUI::showCarriers()
             bar.colour = CellularChannelGrid::typeColourOf(c.type);
             bar.uplink = c.uplink;
             bar.state = c.state;
+            bar.free = c.free;
+            bar.carrierOff = c.carrierOff;
             bar.rxLevel = c.rxLevel;
             bar.phone = c.phone;
             bar.framesReceived = c.framesReceived;
@@ -3305,8 +3322,8 @@ void CellularGUI::showCarriers()
             if (row >= m_carriers->rowCount()) {
                 m_carriers->insertRow(row);
             }
-            // waiting: an idle AMPS voice channel, no carrier until a call (normal, not a fault)
-            const bool waiting = c.state == "idle (no call)";
+            // waiting: a free AMPS voice channel, no carrier until a call (normal, not a fault)
+            const bool waiting = c.carrierOff;
             const bool on = !c.state.startsWith("off") && !waiting;
             setCell(m_carriers, row, CarNetwork, n.m_name);
             setCell(m_carriers, row, CarChannel, QString::number(c.channel));
@@ -3540,8 +3557,95 @@ static QString logText(const QString& text, int repeat)
     return repeat > 1 ? QString("x%1 %2").arg(repeat).arg(text) : text;
 }
 
-// One line as the last row of the table: the kind as a coloured badge; the text as it came (it
-// may carry what a phone sent), whole in the tooltip.
+// A line of a message on the air, "ch 353 < Page Response: MIN 2162177526, ... (level -0.3 dB)", in
+// its parts: the channel, the direction, the name of the message and its fields. The name ends at
+// the ": " before the fields (of an NMT frame the one before its first "X=": a name may have a
+// colon), or where the measurements "(...)" or the count "again N times" begin.
+struct CellularLogFrame
+{
+    bool valid = false;
+    int channel = 0;
+    bool toPhone = false;
+    QString message;
+    QString fields;
+};
+
+static CellularLogFrame logFrame(const QString& text)
+{
+    static const QRegularExpression head("^ch (\\d+) ([<>]) (.*)$");
+    const QRegularExpressionMatch m = head.match(text);
+    CellularLogFrame f;
+
+    if (!m.hasMatch()) {
+        return f;
+    }
+    f.valid = true;
+    f.channel = m.captured(1).toInt();
+    f.toPhone = m.captured(2) == ">";
+    const QString rest = m.captured(3);
+    const int again = rest.indexOf(" again ");
+    const int equals = rest.indexOf('=');
+    const int colon = equals > 0 ? rest.lastIndexOf(": ", equals) : rest.indexOf(": ");
+    const int measured = rest.indexOf(" (");
+
+    if (colon > 0 && (measured < 0 || colon < measured))
+    {
+        f.message = rest.left(colon);
+        f.fields = rest.mid(colon + 2);
+    }
+    else if (again > 0)
+    {
+        f.message = rest.left(again);
+        f.fields = rest.mid(again + 1);
+    }
+    else if (measured > 0)
+    {
+        f.message = rest.left(measured);
+        f.fields = rest.mid(measured + 1);
+    }
+    else
+    {
+        f.message = rest;
+    }
+    return f;
+}
+
+// The channel of a message on the air by the names of its standard. AMPS, TACS, JTACS: the forward
+// or reverse control or voice channel (TIA/EIA-553-A 1.2) by the type the network gives the
+// channel; NMT: the number and the direction (NMT Doc 450-1 4.3.2.1, 4.3.2.2).
+QString CellularGUI::logChannel(int network, int channel, bool toPhone, QString *tip) const
+{
+    const CellularNetworkSettings *n = m_settings.network(network);
+
+    if (!n || !n->isAmpsFamily())
+    {
+        if (tip) {
+            *tip = toPhone ? "Direction MTX to MS" : "Direction MS to MTX";
+        }
+        return QString("%1 %2").arg(channel).arg(toPhone ? "MTX→MS" : "MS→MTX");
+    }
+    // the type of the channel in the carriers of the network: "353:cc, 356:vc:1"
+    QString type;
+    for (const QString& carrier : n->m_carriers.split(',', Qt::SkipEmptyParts))
+    {
+        const QStringList parts = carrier.trimmed().split(':');
+        if (parts.size() >= 2 && parts[0].trimmed().toInt() == channel) {
+            type = parts[1].trimmed().toLower();
+        }
+    }
+    const bool control = type.contains("cc") || type.contains("pc");
+    const bool voice = type.contains("vc");
+    const QString name = (control && voice) ? (toPhone ? "FOCC/FVC" : "RECC/RVC")
+        : control ? (toPhone ? "FOCC" : "RECC") : (toPhone ? "FVC" : "RVC");
+    if (tip)
+    {
+        *tip = QString("%1 %2 channel: %3").arg(toPhone ? "Forward" : "Reverse")
+            .arg((control && voice) ? "control and voice" : control ? "control" : "voice")
+            .arg(toPhone ? "base station to mobile station" : "mobile station to base station");
+    }
+    return QString("%1 %2").arg(name).arg(channel);
+}
+
 // the last row of a table counts the line again ("x3 ..."), with the time of the newest
 void CellularGUI::foldLogRow(QTableWidget *table, const LogLine& line)
 {
@@ -3549,11 +3653,16 @@ void CellularGUI::foldLogRow(QTableWidget *table, const LogLine& line)
     if (row < 0) {
         return;
     }
+    const CellularLogFrame frame = line.kind == Cellular::MsgReportLog::Frame ? logFrame(line.text) : CellularLogFrame();
     table->item(row, LogDate)->setText(line.when.date().toString());
     table->item(row, LogTime)->setText(line.when.time().toString());
-    table->item(row, LogText)->setText(logText(line.text, line.repeat));
+    table->item(row, LogText)->setText(logText(frame.valid ? frame.fields : line.text, line.repeat));
     table->item(row, LogText)->setToolTip(logText(line.text, line.repeat));
 }
+
+// One line as the last row of the table: the kind as a coloured badge; a message on the air in its
+// parts (channel, name, fields); the text as it came (it may carry what a phone sent), whole in
+// the tooltip.
 
 void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
 {
@@ -3567,13 +3676,31 @@ void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
     const int row = table->rowCount();
 
     table->insertRow(row);
+    const CellularLogFrame frame = kind == K::Frame ? logFrame(line.text) : CellularLogFrame();
+    QString channelTip;
+    const QString channel = frame.valid ? logChannel(line.network, frame.channel, frame.toPhone, &channelTip) : QString();
     const QString texts[] = {line.when.date().toString(), line.when.time().toString(),
         line.network ? networkName(line.network) : QString("tester"),
-        K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text),
-        logText(line.text, line.repeat)};
+        K::kindName(static_cast<K::Kind>(kind)), logPhone(line.text), channel, frame.message,
+        logText(frame.valid ? frame.fields : line.text, line.repeat)};
     for (int col = 0; col < LogColumns; col++)
     {
         QTableWidgetItem *item = new QTableWidgetItem(texts[col]);
+        if (col == LogChannel && frame.valid)
+        {
+            item->setToolTip(channelTip);
+            // what the mobile station sent stands out from what the network sent
+            if (!frame.toPhone) {
+                item->setForeground(QColor(0x7f, 0xc8, 0xe8));
+            }
+        }
+        if (col == LogMessage && frame.valid)
+        {
+            item->setToolTip(frame.message);
+            if (!frame.toPhone) {
+                item->setForeground(QColor(0x7f, 0xc8, 0xe8));
+            }
+        }
         if (col == LogKind && colours[kind].isValid())
         {
             item->setBackground(colours[kind]);
@@ -3582,7 +3709,7 @@ void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
         }
         if (col == LogText)
         {
-            item->setToolTip(texts[col]);
+            item->setToolTip(logText(line.text, line.repeat));
             // what went wrong in red (warnings) or amber (a call or message that failed), what
             // arrived in green; the rest as it is
             static const QRegularExpression failed("refused|failed|dropped|not delivered|did not answer|not taken|not sent|"

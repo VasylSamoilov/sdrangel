@@ -37,15 +37,9 @@ bool isOff(const QString& state)
     return state.startsWith("off");
 }
 
-// a channel that waits for a call with no carrier (an idle AMPS voice channel): no level to show
-bool isWaiting(const QString& state)
-{
-    return state == "idle (no call)";
-}
-
 bool isBusy(const CellularBandStrip::Carrier& c)
 {
-    return !isOff(c.state) && (!c.phone.isEmpty() || (!c.state.isEmpty() && !c.state.startsWith("idle")));
+    return !isOff(c.state) && (!c.phone.isEmpty() || !c.free);
 }
 
 } // namespace
@@ -233,7 +227,7 @@ void CellularBandStrip::paintEvent(QPaintEvent *)
             p.setBrush(Qt::NoBrush);
             p.drawRect(column.adjusted(0.5, 0.5, -0.5, -0.5));
         }
-        else if (isWaiting(c.state))
+        else if (c.carrierOff)      // a voice channel of AMPS that waits for a call: no level to show
         {
             p.setPen(QPen(QColor(0x80, 0x80, 0x80), 1.0, Qt::DotLine));
             p.setBrush(Qt::NoBrush);

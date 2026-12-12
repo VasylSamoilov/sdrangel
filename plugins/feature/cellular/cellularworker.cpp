@@ -110,7 +110,7 @@ QString stateName(NmtChannel::State state)
     case NmtChannel::State::RecallProceed: return "register recall";
     case NmtChannel::State::RecallDigits: return "register recall: digits";
     case NmtChannel::State::RecallEnd: return "register recall: end";
-    case NmtChannel::State::MtAutoanswer: return "B2 automatic answer";
+    case NmtChannel::State::MtAutoanswer: return "SMS call: MTX sends SMS mode order (automatic answer)";
     case NmtChannel::State::MwiClear: return "MTX clearing with message waiting";
     case NmtChannel::State::MwiInCall: return "message waiting indication";
     case NmtChannel::State::Sms: return "short message";
@@ -3275,6 +3275,21 @@ void CellularWorker::reportStatus(const Network& n)
         if (c.onAir && system && onAir < system->channelCount())
         {
             row.state = stateName(system->channel(onAir).state());
+            if (system->channel(onAir).state() == NmtChannel::State::Idle)
+            {
+                // a free channel sends the indication of its type (NMT Doc 450-1 4.2.1, 900-1 4.3.2.1)
+                row.free = true;
+                switch (c.config.type)
+                {
+                case ChannelType::Cc:
+                case ChannelType::Cca:
+                case ChannelType::Ccb: row.state = "calling channel indication"; break;
+                case ChannelType::Tc: row.state = "free traffic channel indication"; break;
+                case ChannelType::AcTc: row.state = "access channel indication"; break;
+                case ChannelType::CcTc: row.state = "combined CC/TC indication"; break;
+                case ChannelType::Test: row.state = "test channel indication"; break;
+                }
+            }
             row.framesReceived = system->channel(onAir).framesReceived();
             if (const modemnmt::NmtTransaction *t = system->channel(onAir).currentTransaction()) {
                 row.phone = numberText(t->subscriber);
@@ -3338,7 +3353,7 @@ void CellularWorker::reportStatus(const Network& n)
             case modemnmt::NmtTransaction::CcPhase::Deferred: step = "B2 MS is called (waiting for its battery saving group)"; break;
             case modemnmt::NmtTransaction::CcPhase::Page: step = "B2 MS is called (2a)"; break;
             case modemnmt::NmtTransaction::CcPhase::Order: step = "B5 MTX sends channel order (2b)"; break;
-            case modemnmt::NmtTransaction::CcPhase::Queue: step = "B5 queueing (2f), waiting for a free TC"; break;
+            case modemnmt::NmtTransaction::CcPhase::Queue: step = "B5 queuing information (2f), waiting for a free TC"; break;
             case modemnmt::NmtTransaction::CcPhase::None: break;
             }
             if (!step) {
@@ -3442,15 +3457,23 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
         if (c.onAir && system)
         {
             const int index = static_cast<int>(onAir);
-            // a voice channel has no carrier until a call is put on it: idle, not off (a fault)
-            row.state = system->mode(index) == modemamps::AmpsMode::Off ? QString("idle (no call)")
-                : QString(modemamps::ampsModeName(system->mode(index)));
+            // a voice channel has no carrier until a call is put on it (TIA/EIA-553-A 3.6.4: the
+            // transmitter is turned off after a call), not off as a fault; the control channel
+            // sends its overhead message train
+            const modemamps::AmpsMode mode = system->mode(index);
+            row.free = true;
+            row.carrierOff = mode == modemamps::AmpsMode::Off;
+            row.state = mode == modemamps::AmpsMode::Off ? QString("transmitter off")
+                : mode == modemamps::AmpsMode::Control ? QString("overhead messages")
+                : QString(modemamps::ampsModeName(mode));
             for (const modemamps::AmpsSystem::TransactionInfo& t : transactions)
             {
                 if (t.channel == index)
                 {
                     row.phone = QString::fromStdString(t.subscriber.number(system->config().variant));
                     row.state = modemamps::AmpsSystem::stateName(t.state);
+                    row.free = false;
+                    row.carrierOff = false;
                 }
             }
             row.rxLevel = onAir < n.levels.size() ? n.levels[onAir] : -100.0f;

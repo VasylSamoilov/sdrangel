@@ -497,7 +497,7 @@ static void testHandoff()
     phone.min2 = kMin2;
     CHECK(b.system.handoff(phone.number(AmpsVariant::Amps), 359) == AmpsSystem::OrderResult::Sent);
     b.run(0.3);
-    CHECK(std::find(sent.begin(), sent.end(), "Handoff: CHAN 359, SCC 1, VMAC 4") != sent.end());
+    CHECK(std::find(sent.begin(), sent.end(), "Handoff: CHAN 359, SCC 1 (6000 Hz), VMAC 4") != sent.end());
     CHECK(b.vc2Power > 0.0);                            // the new channel's SAT is on the air
     b.onVoice = false;
     b.onVoice2 = true;

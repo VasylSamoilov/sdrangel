@@ -87,9 +87,6 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
         if (ordq == 0) {
             return "Release";
         }
-        if (ordq == 3) {
-            return "Release Complete";
-        }
         break;
     case kOrderReorder:
         return "Reorder";
@@ -128,10 +125,10 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
         break;
     case kOrderParameterUpdate:
         if (ordq == 0) {
-            return "Parameter Update";
+            return "Parameter Update Order/Confirmation";
         }
         if (ordq == 1) {
-            return "Serial Number Request / Response";
+            return "Serial Number Request/Response";
         }
         break;
     case kOrderAlertWithInfo:
@@ -145,11 +142,11 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
             return "Protocol Capability Indicator";
         }
         if (ordq == 4 && msgType == 1) {
-            return "Protocol Capability Registration, Authentication Word C";
+            return "Protocol Capability Registration - Authentication Word C included";
         }
         break;
     case kOrderLocalControl:
-        return format("Local Control %u", msgType);
+        return format("Local Control (%u)", msgType);
     default:
         break;
     }
@@ -160,36 +157,42 @@ std::string describeFocc(AmpsVariant variant, const FoccMessage& m)
 {
     const uint32_t min1 = static_cast<uint32_t>(wordField(words::kAbbreviatedAddress, m.word1, "MIN1"));
     const uint16_t min2 = static_cast<uint16_t>(wordField(words::kExtendedAddressOrder, m.word2, "MIN2"));
-    const std::string to = " to " + number(variant, min1, min2);
+    const std::string min = ": MIN " + number(variant, min1, min2);
 
     if (wordField(words::kExtendedAddressOrder, m.word2, "SCC") == 3)
     {
         return ampsOrderName(static_cast<uint8_t>(wordField(words::kExtendedAddressOrder, m.word2, "ORDER")),
             static_cast<uint8_t>(wordField(words::kExtendedAddressOrder, m.word2, "ORDQ")),
-            static_cast<uint8_t>(wordField(words::kExtendedAddressOrder, m.word2, "LOCAL/MSG_TYPE"))) + to;
+            static_cast<uint8_t>(wordField(words::kExtendedAddressOrder, m.word2, "LOCAL/MSG_TYPE"))) + min;
     }
-    return "Initial Voice Channel Designation" + to + format(": CHAN %u, SCC %u, VMAC %u",
-        static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "CHAN")),
-        static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "SCC")),
-        static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "VMAC")));
+    const unsigned scc = static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "SCC"));
+    return "Initial voice channel designation" + min + format(", CHAN %u, SCC %u (%u Hz)",
+        static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "CHAN")), scc, 5970 + 30 * scc)
+        + format(", VMAC %u", static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "VMAC")));
+}
+
+std::string ampsScmName(uint8_t scm)
+{
+    static const char *const classes[] = {"Class I", "Class II", "Class III", "class reserved"};
+    return std::string(classes[scm & 3]) + ((scm & 4) ? ", discontinuous" : ", continuous") + ((scm & 8) ? ", 25 MHz" : ", 20 MHz");
 }
 
 std::string describeRecc(AmpsVariant variant, const ReccMessage& m)
 {
-    const std::string from = " from " + number(variant, m.min1, m.min2);
+    const std::string min = "MIN " + number(variant, m.min1, m.min2);
     std::string text;
 
     if (m.order == kOrderPage && m.ordq == 0 && m.msgType == 0) {
-        text = m.t == 1 ? "Origination" + from + " to " + m.dialled : "Page Response" + from;
+        text = m.t == 1 ? "Origination: " + min + ", dialled " + m.dialled : "Page Response: " + min;
     } else if (m.t == 0) {
-        text = "Order Confirmation: " + ampsOrderName(m.order, m.ordq, m.msgType) + from;     // T 0: the response to an order
+        text = "Order Confirmation: " + ampsOrderName(m.order, m.ordq, m.msgType) + ", " + min;     // T 0: the response to an order
     } else {
-        text = ampsOrderName(m.order, m.ordq, m.msgType) + from;
+        text = ampsOrderName(m.order, m.ordq, m.msgType) + ": " + min;
     }
     if (m.hasEsn) {
         text += format(", ESN 0x%08x", m.esn);
     }
-    text += format(", SCM 0x%02x", m.scm);
+    text += format(", SCM 0x%02x (", m.scm) + ampsScmName(m.scm) + ")";
     if (m.hasPci) {
         text += format(", MSPC %u, MSCAP %u", m.mspc, m.mscap);
     }
@@ -212,7 +215,7 @@ std::string describeRvc(uint64_t word)
             digits += d;
         }
     }
-    return "Called Address: " + digits;
+    return "Called-Address: " + digits;
 }
 
 bool FvcTrace::complete() const
@@ -242,9 +245,9 @@ std::string FvcTrace::describe(bool cut) const
 
     if (wordField(words::kFvcOrder, w1, "SCC") != 3)
     {
-        text = format("Handoff: CHAN %u, SCC %u, VMAC %u", static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "CHAN")),
-            static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "SCC")),
-            static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "VMAC")));
+        const unsigned scc = static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "SCC"));
+        text = format("Handoff: CHAN %u, SCC %u (%u Hz)", static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "CHAN")),
+            scc, 5970 + 30 * scc) + format(", VMAC %u", static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "VMAC")));
     }
     else
     {

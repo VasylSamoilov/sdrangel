@@ -203,6 +203,7 @@ private:
     QTableWidget *makeLogTable(QWidget *parent);
     void appendLogRow(QTableWidget *table, const LogLine& line);
     void foldLogRow(QTableWidget *table, const LogLine& line);
+    QString logChannel(int network, int channel, bool toPhone, QString *tip) const;
     void renderCallLog();
     bool logShown(const LogLine& line) const;
     void renderLog();

@@ -43,7 +43,9 @@ public:
         QString type;
         QColor colour;
         double uplink = 0.0;        // Hz
-        QString state;              // "idle", other states, or "off: ..."
+        QString state;              // what it does now, or "off: ..."
+        bool free = false;          // no phone on it: only its indication, or no carrier
+        bool carrierOff = false;    // free with its transmitter off until a call
         float rxLevel = -100.0f;    // dB of full scale
         QString phone;
         quint64 framesReceived = 0;
