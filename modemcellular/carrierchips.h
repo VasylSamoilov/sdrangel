@@ -151,8 +151,9 @@ protected:
             small.setPointSizeF(std::max(6.0, small.pointSizeF() - 1.5));
             p.setFont(small);
             p.setPen(idle ? pal.color(QPalette::Disabled, QPalette::WindowText) : pal.color(QPalette::WindowText));
-            p.drawText(meter.adjusted(0, -1, 0, 1), Qt::AlignLeft | Qt::AlignVCenter,
-                QFontMetrics(small).elidedText(m_view.stateText, Qt::ElideRight, meter.width()));
+            const QRect line(kPad, meter.top() - 1, width() - 2 * kPad, meter.height() + 2);
+            p.drawText(line, Qt::AlignLeft | Qt::AlignVCenter,
+                QFontMetrics(small).elidedText(m_view.stateText, Qt::ElideRight, line.width()));
             p.setFont(font());
         }
         // the receiver's level, -100..0 dB of full scale

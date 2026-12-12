@@ -3407,7 +3407,17 @@ void CellularWorker::chipStates(const Network& n, const Cellular::MsgReportStatu
             continue;
         }
         const int id = n.ampsStation ? n.ampsStation->carrierId(static_cast<size_t>(i)) : n.station->carrierId(static_cast<size_t>(i));
-        const std::string state = (row.phone.isEmpty() ? row.state : row.state + " " + row.phone).toStdString();
+        // a chip is narrow: a free channel in a word or two (the Carriers table has the whole name).
+        // AMPS: the control channel sends its overhead messages, a voice channel has its
+        // transmitter off; NMT: a calling channel calls, a traffic channel is marked free
+        QString brief = row.state;
+        if (row.free)
+        {
+            brief = row.carrierOff ? "TX off" : n.ampsStation ? "overhead"
+                : row.type == "TC" ? "free" : row.type == "CC/TC" ? "calling, free" : row.type == "AC/TC" ? "access, free"
+                : row.type == "test" ? "test" : "calling";
+        }
+        const std::string state = (row.phone.isEmpty() ? brief : brief + " " + row.phone).toStdString();
         std::string& kept = m_chipStates[id];
         changed = changed || kept != state;
         kept = state;
