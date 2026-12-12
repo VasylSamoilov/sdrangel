@@ -16,6 +16,7 @@
 ///////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "ampschannel.h"
 #include "phone.h"
@@ -171,6 +172,54 @@ struct Bench
     uint64_t m_callSamples = 0;
     uint32_t m_noise = 1;
 };
+
+// The offset of a message is the one while the phone sends it: a registration at +2000 Hz, then
+// (the phone's transmitter off) the receiver's own DC at -3000 Hz, in 100 ms blocks so that a
+// block ends well after the message. Each 100 ms the message may start anywhere in the block.
+static void testOffsetAtBurst()
+{
+    for (int start = 0; start < 5; start++)
+    {
+        modemcellular::SampleClock clock{kRate};
+        AmpsSystem system(clock, Bench::config());
+        AmpsChannel cc(system, 0, kRate);
+        std::vector<double> offsets;
+        cc.setTraceTap([&offsets](bool toPhone, const std::string& text) {
+            const size_t at = text.find(" Hz, spread");
+            if (toPhone || at == std::string::npos) {
+                return;
+            }
+            const size_t from = text.rfind(", ", at);
+            offsets.push_back(std::atof(text.substr(from + 2, at - from - 2).c_str()));
+        });
+        PhoneTx phone;
+        const int block = static_cast<int>(kRate / 10.0);
+        std::vector<float> in(static_cast<size_t>(block));
+        bool sent = false;
+        for (int b = 0; b < 30; b++)
+        {
+            // the message starts a fifth of a block later each run
+            if (b == 2 && !sent)
+            {
+                std::vector<float> lead(static_cast<size_t>(start * block / 5), -3000.0f);
+                cc.receive(lead.data(), static_cast<int>(lead.size()));
+                phone.send(reccMessage(0, registrationWords()));
+                sent = true;
+            }
+            const bool sending = phone.sending();
+            const int done = phone.render(in.data(), block);
+            for (int i = 0; i < block; i++) {
+                in[static_cast<size_t>(i)] += (sending && i < done) ? 2000.0f : -3000.0f;
+            }
+            cc.receive(in.data(), block);
+            clock.advance(block);
+            system.run();
+        }
+        std::printf("offset with the message starting %d/5 into a block: %s Hz\n", start,
+            offsets.empty() ? "none" : std::to_string(offsets.front()).c_str());
+        CHECK(offsets.size() == 1 && !offsets.empty() && std::fabs(offsets.front() - 2000.0) < 150.0);
+    }
+}
 
 // The whole of a phone's call through the channels: the overhead train, a registration and its
 // acknowledgement, an origination, the designation, the voice channel with SAT, speech, the
@@ -633,6 +682,7 @@ static void testCombinedTacs()
 
 int main()
 {
+    testOffsetAtBurst();
     testCall();
     testCombinedTacs();
     testReleaseNoMeter();
