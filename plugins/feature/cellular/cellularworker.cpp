@@ -1378,7 +1378,7 @@ void CellularWorker::setConsole(const CellularConsole& console)
         const QString input = m_console.m_microphone.isEmpty() || m_console.m_microphone == AudioDeviceManager::m_defaultDeviceName
             ? AudioDeviceInfo::defaultInputDevice().deviceName() : m_console.m_microphone;
         if (input.contains("monitor", Qt::CaseInsensitive)) {
-            log(0, QString("console: warning, the microphone %1 is the monitor of an audio output: the phone hears "
+            log(0, QString("warning: the microphone %1 of the console is the monitor of an audio output: the phone hears "
                 "itself as an echo (mute the microphone or choose a real input)").arg(input));
         }
     }
