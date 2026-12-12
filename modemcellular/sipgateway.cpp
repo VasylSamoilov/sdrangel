@@ -18,7 +18,9 @@
 #include "sipgateway.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -1281,7 +1283,98 @@ struct SipGateway::Impl
             impl.messageIn(msg);
             return true;
         }
+        if (pl_strcmp(&msg->met, "NOTIFY") == 0)
+        {
+            impl.notifyIn(msg);
+            return true;
+        }
         return false;
+    }
+
+    // ---- voice mail ----
+
+    // A notice of waiting messages (RFC 3842, Event: message-summary) the server sends unasked
+    // (Asterisk: an AOR with mailboxes, to its contact). The mailbox's number: the request URI's user
+    // (a trunk with "number from To": To's), else the Message-Account's. Answered at once; the owner
+    // gives it to the phone the dialplan takes the number to.
+    void notifyIn(const struct sip_msg *msg)
+    {
+        if (!allowed(msg->src))
+        {
+            event(0, "SIP: a notice from " + saText(msg->src, true) + " refused: not an allowed address");
+            sip_treply(nullptr, m_sip, msg, 403, "Forbidden");
+            return;
+        }
+        const struct sip_hdr *eventHeader = sip_msg_hdr(msg, SIP_HDR_EVENT);
+        if (!eventHeader || pl_strncasecmp(&eventHeader->val, "message-summary", 15) != 0)
+        {
+            sip_treply(nullptr, m_sip, msg, 489, "Bad Event");
+            return;
+        }
+        sip_treply(nullptr, m_sip, msg, 200, "OK");
+        const std::string body(reinterpret_cast<const char *>(mbuf_buf(msg->mb)), mbuf_get_left(msg->mb));
+        bool waiting = false;
+        int newCount = -1, oldCount = -1;
+        std::string account;
+        size_t at = 0;
+        while (at < body.size())
+        {
+            size_t end = body.find('\n', at);
+            if (end == std::string::npos) {
+                end = body.size();
+            }
+            std::string line = body.substr(at, end - at);
+            at = end + 1;
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            const size_t colon = line.find(':');
+            if (colon == std::string::npos) {
+                continue;
+            }
+            std::string name = line.substr(0, colon);
+            std::string value = line.substr(colon + 1);
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            value.erase(0, value.find_first_not_of(" \t"));
+            if (name == "messages-waiting")
+            {
+                waiting = value.compare(0, 3, "yes") == 0;
+            }
+            else if (name == "message-account")
+            {
+                // sip:3726136@host: the user
+                const size_t from = value.find(':') == std::string::npos ? 0 : value.find(':') + 1;
+                const size_t to = value.find('@', from);
+                account = value.substr(from, to == std::string::npos ? std::string::npos : to - from);
+            }
+            else if (name == "voice-message")
+            {
+                // "2/8 (0/2)": new/old (urgent new/old)
+                int n = 0, o = 0;
+                if (std::sscanf(value.c_str(), "%d/%d", &n, &o) == 2)
+                {
+                    newCount = n;
+                    oldCount = o;
+                }
+            }
+        }
+        std::string number = plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+        if (number.empty()) {
+            number = account;
+        }
+        if (number.empty())
+        {
+            event(0, "SIP: a voice mail notice without a number (no user in its request URI, no Message-Account)");
+            return;
+        }
+        const int count = newCount >= 0 ? newCount : (waiting ? 1 : 0);
+        event(0, "SIP: voice mail of " + number + ": " + (waiting ? "messages waiting" : "no messages waiting")
+            + (newCount >= 0 ? " (" + std::to_string(newCount) + " new, " + std::to_string(oldCount) + " old)" : std::string()));
+        toOwner([this, number, waiting, count]() {
+            if (m_mwiHandler) {
+                m_mwiHandler(number, waiting, count);
+            }
+        });
     }
 
     // ---- short messages ----
@@ -1650,6 +1743,7 @@ struct SipGateway::Impl
     int m_nextId = 1;
     // set before start, called in the owner's thread
     SipGateway::MessageHandler m_messageHandler;
+    SipGateway::VoiceMailHandler m_mwiHandler;
     std::chrono::steady_clock::time_point m_tickStart;
     uint64_t m_frames = 0;
 };
@@ -1719,6 +1813,11 @@ void SipGateway::pump(int network, int count)
 void SipGateway::setMessageHandler(MessageHandler handler)
 {
     m_impl->m_messageHandler = std::move(handler);
+}
+
+void SipGateway::setVoiceMailHandler(VoiceMailHandler handler)
+{
+    m_impl->m_mwiHandler = std::move(handler);
 }
 
 bool SipGateway::sendMessage(int network, const std::string& from, const std::string& to, const std::string& text)

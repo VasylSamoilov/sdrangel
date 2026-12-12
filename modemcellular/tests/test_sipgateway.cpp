@@ -23,6 +23,11 @@
 
 #include <algorithm>
 #include <atomic>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -324,6 +329,12 @@ int main()
         reason = "Accepted";
         return 202;
     });
+    std::vector<std::string> voiceMail;     // "number waiting|none count owner|foreign"
+    sipB.setVoiceMailHandler([&](const std::string& number, bool waiting, int count) {
+        std::lock_guard<std::mutex> l(logMutex);
+        voiceMail.push_back(number + (waiting ? " waiting " : " none ") + std::to_string(count)
+            + (std::this_thread::get_id() == bOwner ? " owner" : " foreign"));
+    });
     CHECK(sipB.start(sb, error));
 
     SipSettings sa;
@@ -464,6 +475,44 @@ int main()
         {
             CHECK(messages[0].from == "3111111" && messages[0].to == "3222222" && messages[0].text == text);
             CHECK(messages[0].ownerThread && messages[1].ownerThread && messages[2].ownerThread);
+        }
+    }
+
+    // 7: voice mail notices (NOTIFY message-summary) to B, written by hand on a plain UDP socket:
+    // the number from the request URI, the counts from Voice-Message; another event is refused (489)
+    {
+        auto notify = [&](const std::string& user, const std::string& event, const std::string& body, int cseq) {
+            const std::string request = "NOTIFY sip:" + user + "@127.0.0.1:" + std::to_string(portB) + " SIP/2.0\r\n"
+                "Via: SIP/2.0/UDP 127.0.0.1:35070;branch=z9hG4bK-vm" + std::to_string(cseq) + ";rport\r\n"
+                "Max-Forwards: 70\r\nFrom: <sip:vm@127.0.0.1>;tag=vm1\r\nTo: <sip:" + user + "@127.0.0.1>\r\n"
+                "Call-ID: vm-" + std::to_string(cseq) + "@127.0.0.1\r\nCSeq: " + std::to_string(cseq) + " NOTIFY\r\n"
+                "Event: " + event + "\r\nSubscription-State: active\r\nContent-Type: application/simple-message-summary\r\n"
+                "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+            const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+            sockaddr_in local{}, peer{};
+            local.sin_family = peer.sin_family = AF_INET;
+            local.sin_addr.s_addr = peer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            local.sin_port = htons(35070);
+            peer.sin_port = htons(static_cast<uint16_t>(portB));
+            bind(fd, reinterpret_cast<sockaddr *>(&local), sizeof(local));
+            sendto(fd, request.data(), request.size(), 0, reinterpret_cast<sockaddr *>(&peer), sizeof(peer));
+            timeval tv{2, 0};
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+            char reply[2048];
+            const ssize_t got = recv(fd, reply, sizeof(reply) - 1, 0);
+            close(fd);
+            return got > 12 ? std::string(reply, 12) : std::string();
+        };
+        CHECK(notify("3222222", "message-summary", "Messages-Waiting: yes\r\nMessage-Account: sip:*97@127.0.0.1\r\nVoice-Message: 2/8 (0/2)\r\n", 1)
+            == "SIP/2.0 200 ");
+        CHECK(notify("3222223", "message-summary", "Messages-Waiting: no\r\n", 2) == "SIP/2.0 200 ");
+        CHECK(notify("3222222", "presence", "", 3) == "SIP/2.0 489 ");
+        CHECK(waitFor([&]() { std::lock_guard<std::mutex> l(logMutex); return voiceMail.size() == 2; }, 3000));
+        std::lock_guard<std::mutex> l(logMutex);
+        if (voiceMail.size() == 2)
+        {
+            CHECK(voiceMail[0] == "3222222 waiting 2 owner");
+            CHECK(voiceMail[1] == "3222223 none 0 owner");
         }
     }
 

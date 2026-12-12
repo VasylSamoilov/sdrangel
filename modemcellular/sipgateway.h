@@ -123,6 +123,12 @@ public:
     // thread does not run.
     bool sendMessage(int network, const std::string& from, const std::string& to, const std::string& text);
 
+    // A notice of waiting voice mail (NOTIFY, Event: message-summary, RFC 3842) the server sends
+    // unasked for a number: whether messages wait and how many are new (1 when it does not say).
+    // Called in the owner's thread (in pump()); set before start().
+    using VoiceMailHandler = std::function<void(const std::string& number, bool waiting, int newMessages)>;
+    void setVoiceMailHandler(VoiceMailHandler handler);
+
     // "registered at host as user", "not registered: 403 Forbidden", "listening on 192.0.2.1:5060"
     std::string status() const;
     int callCount() const;

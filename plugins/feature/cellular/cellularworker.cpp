@@ -1371,6 +1371,9 @@ void CellularWorker::setSip(const CellularSip& sip)
     m_sipGateway->setMessageHandler([this](const std::string& from, const std::string& to, const std::string& text, std::string& reason) {
         return sipMessage(from, to, text, reason);
     });
+    m_sipGateway->setVoiceMailHandler([this](const std::string& number, bool waiting, int newMessages) {
+        sipVoiceMail(number, waiting, newMessages);
+    });
     std::string error;
     if (!m_sipGateway->start(s, error))
     {
@@ -1661,6 +1664,41 @@ int CellularWorker::sipMessage(const std::string& from, const std::string& to, c
         .arg(QString::fromStdString(to)), Cellular::MsgReportLog::Sms);
     reason = "Not Found";
     return 404;
+}
+
+// A notice of waiting voice mail by SIP for a number: to the phone of the first network whose
+// dialplan takes the number as a phone, as the tester's indicator action does it (postponed while
+// the phone cannot take it): NMT the voice mail indicator (only on: the phone switches it off
+// itself, the network cannot), AMPS the message waiting order with the count of new messages
+// (0 clears, at most 31).
+void CellularWorker::sipVoiceMail(const std::string& number, bool waiting, int newMessages)
+{
+    for (std::unique_ptr<Network>& np : m_networks)
+    {
+        Network& n = *np;
+        if (!n.cellular || !running(n)) {
+            continue;
+        }
+        const modemcellular::Dialplan::Result r = n.cellular->route(std::string(), number);
+        const size_t digits = n.ampsStation ? 10 : 7;
+        if (r.rule == 0 || r.target != modemcellular::DialRule::Target::Phone || r.dialled.size() != digits) {
+            continue;
+        }
+        const QString phone = QString::fromStdString(r.dialled);
+        if (n.ampsStation || waiting)
+        {
+            const int value = n.ampsStation ? std::min(31, std::max(0, waiting ? newMessages : 0)) : static_cast<int>(modemnmt::MwiVoice);
+            const std::unique_ptr<Cellular::MsgAction> mwi(Cellular::MsgAction::create(n.id, Cellular::MsgAction::Mwi, phone, QString(), value));
+            action(*mwi);
+        }
+        else
+        {
+            log(n.id, QString("voice mail of %1: no messages waiting (an NMT phone switches its indicator off itself)").arg(phone),
+                Cellular::MsgReportLog::Mwi);
+        }
+        return;
+    }
+    log(0, QString("voice mail of %1: no network has such a phone").arg(QString::fromStdString(number)), Cellular::MsgReportLog::Mwi);
 }
 
 void CellularWorker::reportConsole()
