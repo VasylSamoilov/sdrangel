@@ -225,6 +225,7 @@ const AmpsStation kStations[] = {
     {84, "Augusta", "GA"},
     {85, "Baton Rouge", "LA"},
     {86, "Syracuse", "NY"},
+    {88, "SNET", "CT"},
     {88, "Springfield", "MA"},
     {89, "Sharon", "PA"},
     {89, "Warren", "OH"},
