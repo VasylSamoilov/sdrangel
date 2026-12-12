@@ -58,11 +58,53 @@ static void testRates()
     CHECK(CarrierRadio::stageFactor(5000000.0) == 52);
     CHECK(CarrierRadio::stageFactor(48000.0) == 0 && !CarrierRadio::rateSupported(48000.0));
     CHECK(CarrierRadio::rateSupported(1000000.0) && CarrierRadio::rateSupported(96000.0));
-    // the centre for carriers: their middle, half a carrier aside when one is there (DC)
-    CHECK(CarrierRadio::centreFor({880.59e6, 880.68e6, 880.77e6, 880.86e6}, 15e3, 1.92e6) == 880.725e6);
-    CHECK(CarrierRadio::centreFor({880.59e6, 880.68e6, 880.77e6}, 15e3, 1.92e6) == 880.695e6);
-    CHECK(CarrierRadio::centreFor({463.0e6, 463.1e6}, 12.5e3, 0.0) == 463.05e6);
-    // no room to move aside: the middle all the same
+    // The centre for carriers: near their middle, but no carrier's mirror (2 x centre - f, the image
+    // of the device) within two half bands of a carrier, nor a carrier on the centre (DC); and
+    // the device still takes them all.
+    const auto clearOf = [](const std::vector<double>& fs, double half, double rate, double centre) {
+        for (double f : fs)
+        {
+            for (double g : fs)
+            {
+                if (std::fabs(2.0 * centre - f - g) < 2.0 * half) {
+                    return false;
+                }
+            }
+            if (rate > 0.0 && std::fabs(f - centre) + half > CarrierRadio::kUsableFraction * rate / 2.0) {
+                return false;
+            }
+        }
+        return true;
+    };
+    {
+        // AMPS system A and B on one receiver: their middle (834.99 MHz) makes 313/353 and 310/356
+        // mirror each other, and a phone of B is heard by A
+        const std::vector<double> ab = {834.12e6, 834.21e6, 834.30e6, 834.39e6, 835.59e6, 835.68e6, 835.77e6, 835.86e6};
+        const double c = CarrierRadio::centreFor(ab, 15e3, 2.4e6);
+        CHECK(clearOf(ab, 15e3, 2.4e6, c));
+        CHECK(std::fabs(c - 834.99e6) < 100e3);
+        std::printf("AMPS A and B at 2400 kS/s: centre %.4f MHz (the middle 834.9900 mirrors them)\n", c / 1e6);
+    }
+    {
+        // one network's carriers, evenly spaced: their middle mirrors them onto each other
+        const std::vector<double> four = {880.59e6, 880.68e6, 880.77e6, 880.86e6};
+        const double c = CarrierRadio::centreFor(four, 15e3, 1.92e6);
+        CHECK(clearOf(four, 15e3, 1.92e6, c));
+    }
+    {
+        // a carrier in the middle: aside
+        const std::vector<double> three = {880.59e6, 880.68e6, 880.77e6};
+        const double c = CarrierRadio::centreFor(three, 15e3, 1.92e6);
+        CHECK(clearOf(three, 15e3, 1.92e6, c));
+        CHECK(std::fabs(c - 880.68e6) == 15e3);     // half a channel aside, either side
+    }
+    {
+        // rate not known
+        const std::vector<double> two = {463.0e6, 463.1e6};
+        const double c = CarrierRadio::centreFor(two, 12.5e3, 0.0);
+        CHECK(clearOf(two, 12.5e3, 0.0, c));
+    }
+    // no room to move: the only centre that takes them
     CHECK(CarrierRadio::centreFor({100.0e6, 100.03e6, 100.06e6}, 15e3, 120e3) == 100.03e6);
     CHECK(CarrierRadio::centreFor({}, 15e3, 1e6) == 0.0);
     // the rate carriers need: span with their bands over the usable part, whole kS/s, at least 96 kS/s

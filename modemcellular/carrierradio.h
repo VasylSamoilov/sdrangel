@@ -66,8 +66,11 @@ public:
     // the rate after the whole factor divided by 96 kHz: 1 when no resampler is needed
     static double resampleRatio(double streamRate);
     // The centre of a stream that takes carriers at these frequencies (half: half the band of a
-    // carrier), not on one of them (it would sit on the DC of the device): their middle, half a
-    // carrier aside if one is there and the span allows it (rate 0: unknown, any side).
+    // carrier) nearest their middle where no carrier's mirror (2 x centre - f, the image of a
+    // quadrature receiver or transmitter) comes within two half bands of a carrier: carriers of
+    // two networks symmetric about the centre would hear each other's phones. This also keeps
+    // carriers off the DC of the device. No such centre: the one with the most room (rate 0:
+    // unknown, a band around the middle; a rate too low for the span: the middle).
     static double centreFor(const std::vector<double>& frequencies, double half, double rate);
     // the part of a stream its carriers may use (as the base stations take it), and the lowest
     // rate (whole kS/s, at least kMinRate) whose usable part takes carriers at these frequencies

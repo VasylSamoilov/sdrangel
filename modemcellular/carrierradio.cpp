@@ -158,29 +158,54 @@ double CarrierRadio::centreFor(const std::vector<double>& frequencies, double ha
     const double low = *std::min_element(frequencies.begin(), frequencies.end());
     const double high = *std::max_element(frequencies.begin(), frequencies.end());
     const double middle = (low + high) / 2.0;
-    const auto onCarrier = [&frequencies, half](double centre) {
+    // How far the mirrors are from the carriers: a quadrature receiver (and transmitter) puts a weak
+    // image of every signal at the opposite offset from the centre, 2 x centre - f. On a carrier
+    // it is received there (a phone of one network heard by another: the image of a strong phone
+    // decodes) or transmitted there. A carrier's own mirror is twice its distance to the centre,
+    // so this also keeps carriers off the DC of the device.
+    const auto clearance = [&frequencies](double centre) {
+        double nearest = 1e12;
         for (double f : frequencies)
         {
-            if (std::fabs(f - centre) < half) {
-                return true;
+            for (double g : frequencies) {
+                nearest = std::min(nearest, std::fabs(2.0 * centre - f - g));
             }
         }
-        return false;
+        return nearest;
     };
-    const auto takes = [low, high, half, rate](double centre) {
-        const double usable = kUsableFraction * rate / 2.0;
-        return rate <= 0.0 || (low - half >= centre - usable && high + half <= centre + usable);
-    };
-    if (!onCarrier(middle)) {
-        return middle;
-    }
-    for (double centre : {middle + half, middle - half})
+    const double usable = kUsableFraction * rate / 2.0;
+    // the centres that take the carriers (rate 0: unknown, a band around the middle)
+    double from = middle - 4.0 * half;
+    double to = middle + 4.0 * half;
+    if (rate > 0.0)
     {
-        if (!onCarrier(centre) && takes(centre)) {
-            return centre;
+        from = high + half - usable;
+        to = low - half + usable;
+        if (from > to) {
+            return middle;          // no centre takes them: the rate is the fix
         }
     }
-    return middle;
+    // the centre nearest the middle with every mirror two half bands from every carrier (outside
+    // its channel filter); else the one with the most room
+    const double step = half / 8.0;
+    double best = middle;
+    double bestRoom = -1.0;
+    double bestDistance = 1e12;
+    for (double centre = from; centre <= to + step / 2.0; centre += step)
+    {
+        const double room = clearance(centre);
+        const double distance = std::fabs(centre - middle);
+        const bool clear = room >= 2.0 * half;
+        const bool bestClear = bestRoom >= 2.0 * half;
+        if ((clear && (!bestClear || distance < bestDistance)) || (!clear && !bestClear && room > bestRoom))
+        {
+            best = centre;
+            bestRoom = room;
+            bestDistance = distance;
+        }
+    }
+    // to the Hz: a frequency the device shows as it was given
+    return std::round(best);
 }
 
 double CarrierRadio::rateFor(const std::vector<double>& frequencies, double half)
