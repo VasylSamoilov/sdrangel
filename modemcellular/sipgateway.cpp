@@ -36,6 +36,8 @@
 
 #include <re.h>
 
+#include "dsp/dv/dvdtmf.h"
+
 #include "cellularsystem.h"
 #include "mobileleg.h"
 
@@ -159,6 +161,7 @@ const char *causeText(Cause cause)
 // the speech that may wait between the SIP thread and the owner's: above it the oldest goes
 constexpr size_t kMaxWaiting = 4000;        // 500 ms
 constexpr size_t kPrime = 2 * kAudioFrameSamples;
+constexpr int kKeyEventFrames = 5;          // a key out as an event of 100 ms
 
 } // namespace
 
@@ -297,6 +300,14 @@ struct SipGateway::Impl
         std::map<int, sipaudio::Codec> rxCodecs;    // by payload type
         int eventPt = -1;
         int lastEvent = -1;
+        // touch tones in the network's speech (a phone's keys) go out as events too (RFC 4733),
+        // when the far end takes them: a PBX set to events does not listen for tones in the speech
+        bool eventOut = false;
+        DVDTMF::Detector keyDetector{8000};
+        std::deque<char> keysOut;
+        int keyEvent = -1;                  // the event going out, -1: none
+        int keyFrames = 0;                  // frames of it sent
+        uint32_t keyTimestamp = 0;          // of its start
         struct sa remote;
         struct sa described;                // the address in the far end's description
         bool latched = false;
@@ -962,6 +973,7 @@ struct SipGateway::Impl
         c.txPt = txPt;
         const struct sdp_format *e = sdp_media_rformat(c.sdpMedia, "telephone-event");
         c.eventPt = e ? std::atoi(e->id) : m_settings.eventPayloadType;
+        c.eventOut = e != nullptr;
         // the address it describes; a new one (the media moved: a bridge, a transfer) is taken
         // again even after the first packets fixed where they come from (behind a NAT)
         const struct sa *raddr = sdp_media_raddr(c.sdpMedia);
@@ -1124,7 +1136,54 @@ struct SipGateway::Impl
             rtp_send(c.rtp, &c.remote, false, c.marker, static_cast<uint8_t>(c.txPt), c.timestamp, 0, mb);
             mem_deref(mb);
             c.marker = false;
+            if (c.eventOut) {
+                sendKeys(c, out);
+            }
             c.timestamp += kAudioFrameSamples;
+        }
+    }
+
+    // The keys in a frame of the network's speech, out as events: each key (known when its tone
+    // ends) as an event of 100 ms, a packet per frame, the last one three times with the end bit.
+    void sendKeys(Call& c, const float *speech)
+    {
+        std::vector<DVDTMF::Detector::Key> keys;
+        c.keyDetector.process(speech, kAudioFrameSamples, keys);
+        for (const DVDTMF::Detector::Key& k : keys)
+        {
+            if (sipaudio::dtmfEvent(k.m_key) >= 0) {
+                c.keysOut.push_back(k.m_key);
+            }
+        }
+        if (c.keyEvent < 0)
+        {
+            if (c.keysOut.empty()) {
+                return;
+            }
+            c.keyEvent = sipaudio::dtmfEvent(c.keysOut.front());
+            c.keysOut.pop_front();
+            c.keyFrames = 0;
+            c.keyTimestamp = c.timestamp;
+        }
+        c.keyFrames++;
+        const bool last = c.keyFrames >= kKeyEventFrames;
+        const uint16_t duration = static_cast<uint16_t>(c.keyFrames * kAudioFrameSamples);
+        for (int i = 0; i < (last ? 3 : 1); i++)
+        {
+            struct mbuf *mb = mbuf_alloc(RTP_HEADER_SIZE + 4);
+            if (!mb) {
+                break;
+            }
+            mb->pos = RTP_HEADER_SIZE;
+            mbuf_write_u8(mb, static_cast<uint8_t>(c.keyEvent));
+            mbuf_write_u8(mb, static_cast<uint8_t>((last ? 0x80 : 0x00) | 10));     // end bit, volume -10 dBm0
+            mbuf_write_u16(mb, htons(duration));
+            mb->pos = RTP_HEADER_SIZE;
+            rtp_send(c.rtp, &c.remote, false, c.keyFrames == 1, static_cast<uint8_t>(c.eventPt), c.keyTimestamp, 0, mb);
+            mem_deref(mb);
+        }
+        if (last) {
+            c.keyEvent = -1;
         }
     }
 
