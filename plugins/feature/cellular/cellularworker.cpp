@@ -331,6 +331,24 @@ static bool indicationFrame(modemnmt::MessageType type)
         || type == MT::Frame4 || type == MT::Frame4b || type == MT::Frame30;
 }
 
+// A frame from a phone that this channel can take: a frame of the standard, with the number of
+// this channel in it if its type has one.
+static bool frameOfChannel(const modemnmt::NmtChannel& channel, const modemnmt::Frame& frame)
+{
+    if (frame.mt == modemnmt::MessageType::FrameUnknownMtx || frame.mt == modemnmt::MessageType::FrameUnknownBsMs) {
+        return false;
+    }
+    if (!std::strchr(modemnmt::frameDef(frame.mt).digits, 'N')) {
+        return true;
+    }
+
+    int number = 0;
+    int power = 0;
+
+    return modemnmt::decodeChannel(channel.config().system, frame.channelNo, number, power)
+        && (number % 1024) == (channel.config().channel % 1024);
+}
+
 // Every frame from the phones; the frames to the phones but the indications of the channel (pages
 // and orders of a calling channel are there), a frame sent again and again once with its count.
 void CellularWorker::traceFrame(Network& n, size_t index, bool toPhone, const modemnmt::Frame& frame, double quality, double level)
@@ -354,9 +372,32 @@ void CellularWorker::traceFrame(Network& n, size_t index, bool toPhone, const mo
 
     // each direction folds its own runs: the phone's idle frames do not break the network's run
     const bool nmt900 = n.config.system == modemnmt::System::Nmt900;
-    const std::string text = modemnmt::describeFrame(frame, nmt900);
     modemnmt::NmtTraceFold& fold = toPhone ? trace.out : trace.in;
     (toPhone ? trace.outAt : trace.inAt) = now;
+
+    // far below the strongest carrier of the receiver and no frame for this channel (no frame at
+    // all, or the channel number of another): a product of that carrier, which the channel ignores
+    const float below = (!toPhone && n.rx && index < n.levels.size()) ? n.rx->strongestLevel() - n.levels[index] : 0.0f;
+
+    if (below >= kProductRange && !frameOfChannel(channel, frame))
+    {
+        static const char * const kProduct = "product of a stronger carrier, no frame";
+
+        if (fold.repeat(kProduct)) {
+            return;
+        }
+        flushTrace(n, index, toPhone);
+        trace.inType = kProduct;
+        log(n.id, QString("ch %1 < %2: %3 dB below the strongest carrier of the receiver (quality %4, level %5 dB)")
+            .arg(number)
+            .arg(kProduct)
+            .arg(below, 0, 'f', 0)
+            .arg(quality, 0, 'f', 2)
+            .arg(20.0 * std::log10(std::max(level, 1e-6)), 0, 'f', 1), Cellular::MsgReportLog::Frame);
+        return;
+    }
+
+    const std::string text = modemnmt::describeFrame(frame, nmt900);
 
     if (fold.repeat(text)) {
         return;
@@ -2901,6 +2942,8 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
 void CellularWorker::processBatch(Radio& radio)
 {
     m_txOut.clear();
+    radio.strongest[radio.strongestAt] = m_rx.levels.empty() ? -100.0f : *std::max_element(m_rx.levels.begin(), m_rx.levels.end());
+    radio.strongestAt = (radio.strongestAt + 1) % radio.strongest.size();
 
     for (std::unique_ptr<Network>& network : m_networks)
     {

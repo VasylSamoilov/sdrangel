@@ -18,6 +18,8 @@
 #ifndef INCLUDE_FEATURE_CELLULARWORKER_H_
 #define INCLUDE_FEATURE_CELLULARWORKER_H_
 
+#include <algorithm>
+#include <array>
 #include <deque>
 #include <map>
 #include <memory>
@@ -174,6 +176,14 @@ private slots:
 
 private:
     static constexpr double kSpeakerFifoSeconds = 0.5;     // the FIFOs of the speakers (listen in, console)
+    // A strong carrier leaves weak copies of itself on the other carriers of its receiver. Measured
+    // with a phone near the antenna and two carriers 200 kHz apart: 47 dB below it on the other
+    // carrier and on its mirror about the phone, 66 dB on the channels between; with 10 dB less
+    // transmit gain 65 dB on all of them. The discriminator of an empty channel takes them, and
+    // the frame sync of the strong carrier is in them. What is received this far below the
+    // strongest carrier and is no frame for its channel is logged as such a product.
+    static constexpr float kProductRange = 30.0f;          // dB
+    static constexpr size_t kStrongestBlocks = 16;         // 160 ms: a frame is 138 ms
 
     struct Radio
     {
@@ -183,6 +193,12 @@ private:
         bool haveSpan = false;
         modemcellular::WireSpan span;
         modemcellular::WireTxStatus txStatus;
+        // a receiver: the level of its strongest carrier in each of the last blocks (the time of a
+        // frame and a little more), dB of full scale
+        std::array<float, kStrongestBlocks> strongest;
+        size_t strongestAt = 0;
+        Radio() { strongest.fill(-100.0f); }
+        float strongestLevel() const { return *std::max_element(strongest.begin(), strongest.end()); }
     };
 
     struct Network
