@@ -209,9 +209,12 @@ const char *const kIndicatorTip = "Messages waiting (frame 5c, NMT Doc 450-1 4.3
 // The indicators as a line of boxes and the send button; send gets the bits ticked (none: nothing sent).
 QWidget *indicatorRow(QWidget *parent, const std::function<void(int)>& send)
 {
+    // three boxes a line: the row fits a narrow window (360 px)
     QWidget *row = new QWidget(parent);
-    QHBoxLayout *layout = new QHBoxLayout(row);
+    QGridLayout *layout = new QGridLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->setHorizontalSpacing(6);
+    layout->setVerticalSpacing(1);
     QList<QCheckBox*> boxes;
     for (const Indicator& i : kIndicators)
     {
@@ -220,14 +223,14 @@ QWidget *indicatorRow(QWidget *parent, const std::function<void(int)>& send)
         box->setProperty("flag", i.flag);
         box->setToolTip(kIndicatorTip);
         box->setStyleSheet("QCheckBox:!checked { color: gray; }");
+        layout->addWidget(box, boxes.size() / 3, boxes.size() % 3);
         boxes.append(box);
-        layout->addWidget(box);
     }
     QToolButton *button = new QToolButton(row);
     button->setIcon(QIcon(":/bell_gradient.png"));
     button->setToolTip(QString("Send the indicators ticked. ") + kIndicatorTip);
-    layout->addWidget(button);
-    layout->addStretch(1);
+    layout->addWidget(button, 0, 3, 2, 1, Qt::AlignVCenter);
+    layout->setColumnStretch(4, 1);
     QObject::connect(button, &QToolButton::clicked, row, [boxes, send]() {
         int flags = 0;
         for (const QCheckBox *box : boxes) {
@@ -859,10 +862,7 @@ void CellularNetworkDialog::showBandwidth()
     // a channel is 25 kHz wide; any rate from 96 kS/s works
     const double span = std::max(downMax - downMin, upMax - upMin) + 25e3;
     const int needed = std::max(static_cast<int>(std::ceil(span / 0.75 / 1e3)) * 1000, 96000);
-    QString text = QString("Down %1 - %2 MHz, up %3 - %4 MHz: span %5 MHz, needs at least %6 kS/s.")
-        .arg(downMin / 1e6, 0, 'f', 4).arg(downMax / 1e6, 0, 'f', 4)
-        .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
-        .arg(span / 1e6, 0, 'f', 3).arg(needed / 1000);
+    QString text = spanRows(downMin, downMax, upMin, upMax, span, needed);
 
     std::vector<double> downs, ups;
     for (const modemnmt::NmtCarrierConfig& c : carriers)
@@ -874,9 +874,9 @@ void CellularNetworkDialog::showBandwidth()
             ups.push_back(f.uplink);
         }
     }
-    text += describeDevice("transmitter", m_txDeviceSet->currentData().toInt(), true, downs, 12.5e3, m_txCentre);
-    text += describeDevice("receiver", m_rxDeviceSet->currentData().toInt(), false, ups, 12.5e3, m_rxCentre);
-    m_bandwidth->setText(text);
+    text += describeDevice("Transmitter", m_txDeviceSet->currentData().toInt(), true, downs, 12.5e3, m_txCentre);
+    text += describeDevice("Receiver", m_rxDeviceSet->currentData().toInt(), false, ups, 12.5e3, m_rxCentre);
+    m_bandwidth->setText("<table cellspacing=\"0\" cellpadding=\"1\">" + text + "</table>");
     m_centreTx->setEnabled(m_txCentre > 0.0);
     m_centreRx->setEnabled(m_rxCentre > 0.0);
 }
@@ -889,9 +889,12 @@ QString CellularNetworkDialog::describeDevice(const char *name, int index, bool 
     double low, high, centre;
     int rate;
 
+    // a row of the table: the device, where it is, and in colour whether it takes the carriers
+    const QString row("<tr><td style=\"color:#a0a0a0;\">%1&nbsp;&nbsp;</td><td>%2</td></tr>");
+    const QString bad("<span style=\"color:#ff6060;\"><b>%1</b></span>");
     suggested = 0.0;
     if (!deviceSpan(index, tx, low, high, centre, rate)) {
-        return QString(" The %1: no device set %2.").arg(name).arg(index);
+        return row.arg(name).arg(bad.arg(QString("no device set %1").arg(index)));
     }
     if (frequencies.empty()) {
         return QString();
@@ -899,21 +902,32 @@ QString CellularNetworkDialog::describeDevice(const char *name, int index, bool 
     const double minHz = *std::min_element(frequencies.begin(), frequencies.end());
     const double maxHz = *std::max_element(frequencies.begin(), frequencies.end());
     const bool fits = minHz - half >= low && maxHz + half <= high;
-    QString s = QString(" The %1 (%2%3) at %4 MHz, %5 kS/s: %6").arg(name).arg(tx ? "T" : "R").arg(index)
+    QString s = QString("%1%2: %3 MHz, %4 kS/s &nbsp; %5").arg(tx ? "T" : "R").arg(index)
         .arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
-        .arg(fits ? "<span style=\"color:#5fd07f;\">fits</span>" : "<span style=\"color:#ff6060;\">does not fit</span>");
+        .arg(fits ? "<span style=\"color:#5fd07f;\"><b>fits</b></span>" : bad.arg("does not fit"));
     const double needed = modemcellular::CarrierRadio::rateFor(frequencies, half);
     if (!fits && rate > 0 && rate < needed)
     {
         // no centre takes them: the rate is the fix
-        s += QString(": its rate has to be at least %1 kS/s").arg(needed / 1e3, 0, 'f', 0);
+        s += QString("<br>its rate has to be at least %1 kS/s").arg(needed / 1e3, 0, 'f', 0);
     }
     else if (!fits)
     {
         suggested = modemcellular::CarrierRadio::centreFor(frequencies, half, rate);
-        s += QString(" (any centre that takes the carriers; Centre: %1 MHz)").arg(suggested / 1e6, 0, 'f', 4);
+        s += QString("<br>Centre puts it at %1 MHz (any centre that takes the carriers does)").arg(suggested / 1e6, 0, 'f', 4);
     }
-    return s + ".";
+    return row.arg(name).arg(s);
+}
+
+// The carriers' frequencies and what they need, as the first rows of the table
+QString CellularNetworkDialog::spanRows(double downMin, double downMax, double upMin, double upMax, double span, int needed)
+{
+    const QString row("<tr><td style=\"color:#a0a0a0;\">%1&nbsp;&nbsp;</td><td>%2</td></tr>");
+    auto range = [](double a, double b) {
+        return a == b ? QString("%1 MHz").arg(a / 1e6, 0, 'f', 4) : QString("%1 - %2 MHz").arg(a / 1e6, 0, 'f', 4).arg(b / 1e6, 0, 'f', 4);
+    };
+    return row.arg("Downlink").arg(range(downMin, downMax)) + row.arg("Uplink").arg(range(upMin, upMax))
+        + row.arg("Span").arg(QString("%1 MHz: at least %2 kS/s").arg(span / 1e6, 0, 'f', 3).arg(needed / 1000));
 }
 
 // The device of a network on the centre its check found: the dialog stays open meanwhile
@@ -972,10 +986,7 @@ void CellularNetworkDialog::showAmpsBandwidth()
     }
     const double span = std::max(downMax - downMin, upMax - upMin) + modemamps::AmpsBaseStation::carrierBandwidth(variant);
     const int needed = std::max(static_cast<int>(std::ceil(span / modemamps::AmpsBaseStation::kUsableBandwidth / 1e3)) * 1000, 96000);
-    QString text = QString("Down %1 - %2 MHz, up %3 - %4 MHz: span %5 MHz, needs at least %6 kS/s.")
-        .arg(downMin / 1e6, 0, 'f', 4).arg(downMax / 1e6, 0, 'f', 4)
-        .arg(upMin / 1e6, 0, 'f', 4).arg(upMax / 1e6, 0, 'f', 4)
-        .arg(span / 1e6, 0, 'f', 3).arg(needed / 1000);
+    QString text = spanRows(downMin, downMax, upMin, upMax, span, needed);
 
     const double half = modemamps::ampsAir(variant).passband;
     std::vector<double> downs, ups;
@@ -988,9 +999,9 @@ void CellularNetworkDialog::showAmpsBandwidth()
             ups.push_back(f.uplink);
         }
     }
-    text += describeDevice("transmitter", m_txDeviceSet->currentData().toInt(), true, downs, half, m_txCentre);
-    text += describeDevice("receiver", m_rxDeviceSet->currentData().toInt(), false, ups, half, m_rxCentre);
-    m_bandwidth->setText(text);
+    text += describeDevice("Transmitter", m_txDeviceSet->currentData().toInt(), true, downs, half, m_txCentre);
+    text += describeDevice("Receiver", m_rxDeviceSet->currentData().toInt(), false, ups, half, m_rxCentre);
+    m_bandwidth->setText("<table cellspacing=\"0\" cellpadding=\"1\">" + text + "</table>");
     m_centreTx->setEnabled(m_txCentre > 0.0);
     m_centreRx->setEnabled(m_rxCentre > 0.0);
 }
@@ -2060,6 +2071,7 @@ QWidget *CellularGUI::buildConsole()
 
     // messages to the number
     QFormLayout *form = new QFormLayout();
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     // the text over the window's width, the send key at its end
     m_consoleSmsRow = new QWidget(page);
     QHBoxLayout *smsRow = new QHBoxLayout(m_consoleSmsRow);
@@ -3494,8 +3506,21 @@ void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
             item->setForeground(QColor(0xe8, 0xe8, 0xe8));
             item->setTextAlignment(Qt::AlignCenter);
         }
-        if (col == LogText) {
+        if (col == LogText)
+        {
             item->setToolTip(texts[col]);
+            // what went wrong in red (warnings) or amber (a call or message that failed), what
+            // arrived in green; the rest as it is
+            static const QRegularExpression failed("refused|failed|dropped|not delivered|did not answer|not taken|not sent|"
+                "not acknowledged|no result|released: (?!normal)|\\b4[0-9]{2} |\\b5[0-9]{2} |lost\\b|reorder");
+            static const QRegularExpression arrived("delivered|answered|\\bregistered\\b|taken: 2|on the air with|confirmed");
+            if (kind == K::Warning) {
+                item->setForeground(QColor(0xff, 0x80, 0x80));
+            } else if (kind != K::Frame && failed.match(line.text).hasMatch()) {
+                item->setForeground(QColor(0xe8, 0xa8, 0x48));
+            } else if (kind != K::Frame && arrived.match(line.text).hasMatch()) {
+                item->setForeground(QColor(0x7f, 0xd0, 0x8f));
+            }
         }
         if (col == LogNetwork) {
             item->setData(Qt::UserRole, line.network);

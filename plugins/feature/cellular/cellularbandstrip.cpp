@@ -93,34 +93,69 @@ void CellularBandStrip::setData(const QList<QPair<double, double>>& spans, const
         m_frames[c.key] = c.framesReceived;
     }
 
-    // the frequencies shown: the spans and the carriers, with a little room
-    double low = 0.0, high = 0.0;
-    bool first = true;
-    auto take = [&](double f) {
-        low = first ? f : std::min(low, f);
-        high = first ? f : std::max(high, f);
-        first = false;
-    };
-    for (const QPair<double, double>& s : m_spans)
-    {
-        take(s.first);
-        take(s.second);
-    }
+    // the frequencies shown: the spans and the carriers, with a little room; what lies more than
+    // 5 MHz apart goes into pieces of its own (one axis from 453 to 835 MHz shows nothing)
+    QList<QPair<double, double>> ranges = m_spans;
     for (const Carrier& c : m_carriers) {
-        take(c.uplink);
+        ranges.append(qMakePair(c.uplink, c.uplink));
     }
-    const double room = std::max(25e3, 0.03 * (high - low));
-    m_low = low - room;
-    m_high = high + room;
+    std::sort(ranges.begin(), ranges.end());
+    m_segments.clear();
+    for (const QPair<double, double>& r : ranges)
+    {
+        if (!m_segments.isEmpty() && r.first - m_segments.last().second <= 5e6) {
+            m_segments.last().second = std::max(m_segments.last().second, r.second);
+        } else {
+            m_segments.append(r);
+        }
+    }
+    for (QPair<double, double>& s : m_segments)
+    {
+        const double room = std::max(25e3, 0.03 * (s.second - s.first));
+        s.first -= room;
+        s.second += room;
+    }
     update();
+}
+
+// The pixels of a piece: the width shared by the pieces' spans, each at least a part of it, 12 px
+// between two.
+void CellularBandStrip::segmentPixels(int i, double& left, double& right) const
+{
+    const int n = m_segments.size();
+    const double usable = width() - 2 * kSide - 12.0 * (n - 1);
+    double total = 0.0;
+    for (const QPair<double, double>& s : m_segments) {
+        total += s.second - s.first;
+    }
+    const double floor = 0.4 / n;      // of the width, whatever its span
+    double at = kSide;
+    for (int k = 0; k <= i; k++)
+    {
+        const double share = floor + (1.0 - 0.4) * (total > 0.0 ? (m_segments[k].second - m_segments[k].first) / total : 1.0 / n);
+        left = at;
+        right = at + share * usable;
+        at = right + 12.0;
+    }
 }
 
 double CellularBandStrip::x(double hz) const
 {
-    if (m_high <= m_low) {
+    if (m_segments.isEmpty()) {
         return width() / 2.0;
     }
-    return kSide + (hz - m_low) / (m_high - m_low) * (width() - 2 * kSide);
+    for (int i = 0; i < m_segments.size(); i++)
+    {
+        double left, right;
+        segmentPixels(i, left, right);
+        if (hz <= m_segments[i].second || i == m_segments.size() - 1)
+        {
+            const double span = m_segments[i].second - m_segments[i].first;
+            const double f = std::max(m_segments[i].first, std::min(m_segments[i].second, hz));
+            return span > 0.0 ? left + (f - m_segments[i].first) / span * (right - left) : (left + right) / 2.0;
+        }
+    }
+    return width() / 2.0;
 }
 
 int CellularBandStrip::carrierAt(const QPoint& pos) const
@@ -245,16 +280,30 @@ void CellularBandStrip::paintEvent(QPaintEvent *)
         }
     }
 
-    // the frequency axis: a round step for about one label per 80 pixels
-    const double span = m_high - m_low;
-    if (span > 0.0)
+    // the frequency axis of each piece: a round step for about one label per 80 pixels, no label
+    // over the one before; a break mark between two pieces
+    double textEnd = -1e9;
+    for (int i = 0; i < m_segments.size(); i++)
     {
-        const double steps[] = {1e3, 2.5e3, 5e3, 10e3, 25e3, 50e3, 100e3, 250e3, 500e3, 1e6, 2.5e6, 5e6};
+        double left, right;
+        segmentPixels(i, left, right);
+        const double low = m_segments[i].first, high = m_segments[i].second;
+        const double span = high - low;
+        if (i > 0)
+        {
+            p.setPen(QColor(0x70, 0x70, 0x70));
+            p.drawLine(QPointF(left - 8.0, height() - kBottom + 1), QPointF(left - 4.0, height() - 2));
+            p.drawLine(QPointF(left - 5.0, height() - kBottom + 1), QPointF(left - 1.0, height() - 2));
+        }
+        if (span <= 0.0) {
+            continue;
+        }
+        const double steps[] = {1e3, 2.5e3, 5e3, 10e3, 25e3, 50e3, 100e3, 250e3, 500e3, 1e6, 2.5e6, 5e6, 10e6, 25e6, 50e6, 100e6};
         double step = steps[0];
         for (double s : steps)
         {
             step = s;
-            if (span / s <= std::max(1.0, width() / 80.0)) {
+            if (span / s <= std::max(1.0, (right - left) / 80.0)) {
                 break;
             }
         }
@@ -265,12 +314,16 @@ void CellularBandStrip::paintEvent(QPaintEvent *)
             decimals++;
         }
         p.setPen(QColor(0xaa, 0xaa, 0xaa));
-        for (double f = std::ceil(m_low / step) * step; f <= m_high; f += step)
+        for (double f = std::ceil(low / step) * step; f <= high; f += step)
         {
             const QString text = QString::number(f / 1e6, 'f', decimals);
             const double tw = p.fontMetrics().horizontalAdvance(text);
             const double tx = std::max(0.0, std::min(width() - tw, x(f) - tw / 2.0));
+            if (tx < textEnd + 6.0) {
+                continue;
+            }
             p.drawText(QPointF(tx, height() - 3), text);
+            textEnd = tx + tw;
         }
     }
 }

@@ -81,6 +81,7 @@ private:
     // AMPS shows its own fields, NMT its own (the rows of the other system are hidden)
     void showSystem();
     void showAmpsBandwidth();
+    static QString spanRows(double downMin, double downMax, double upMin, double upMax, double span, int needed);
     QString describeDevice(const char *name, int index, bool tx, const std::vector<double>& frequencies, double half,
         double& suggested) const;
     void centreDevice(bool tx);

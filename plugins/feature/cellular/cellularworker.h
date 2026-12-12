@@ -227,7 +227,8 @@ private:
         std::vector<std::shared_ptr<CellularMusicInput>> retiredInputs;    // of rules changed since, still in a call
         modemcellular::CallRouter::EndpointFactory farEnd;  // the far end of test calls: the last echo or music rule
         bool music = false;                     // that far end is music, else echo
-        std::map<std::string, QDateTime> ampsHeard;     // AMPS family: when each phone last registered
+        std::map<std::string, QDateTime> ampsHeard;     // AMPS family: when each phone was last heard (a message of it)
+        std::map<std::string, std::pair<float, int>> ampsLevel;     // and at which level (dB), on which channel
         std::map<std::string, QString> ampsSignal;      // AMPS family: the signal of its last message
         // AMPS: the tester's orders the phone was busy for (paged, being assigned), in their order
         struct PendingAmpsOrder
@@ -430,6 +431,8 @@ private:
     // short messages the centre keeps for a phone (by its number) until the phone fetches them
     std::map<std::string, std::deque<modemnmt::SmsDeliver>> m_held;
     std::map<int, std::deque<Network::QueuedSms>> m_parkedSms;  // by network id: its queue while it restarts
+    std::map<int, std::set<QString>> m_warned;  // by network: the warnings logged since it was last on the air
+    std::mutex m_warnedMutex;
     modemcellular::CarrierBatch m_rx;
     std::map<Radio*, modemcellular::CarrierBatch> m_txOut;
 };

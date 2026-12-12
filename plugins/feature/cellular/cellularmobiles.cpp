@@ -94,10 +94,13 @@ void CellularMobileDelegate::paint(QPainter *painter, const QStyleOptionViewItem
     painter->setFont(bold);
     painter->setPen(selected ? option.palette.highlightedText().color() : option.palette.text().color());
     const int textLeft = r.left() + d + 6;
-    painter->drawText(QRect(textLeft, r.top(), r.right() - textLeft, fm.height()), Qt::AlignLeft | Qt::AlignVCenter, title);
+    // the number is always whole: a long name is cut for it
+    const int numberWidth = subtitle.isEmpty() ? 0 : fm.horizontalAdvance(subtitle) + 6;
+    const QString shown = QFontMetrics(bold).elidedText(title, Qt::ElideRight, std::max(20, r.right() - textLeft - numberWidth));
+    painter->drawText(QRect(textLeft, r.top(), r.right() - textLeft, fm.height()), Qt::AlignLeft | Qt::AlignVCenter, shown);
     if (!subtitle.isEmpty())
     {
-        const int titleWidth = QFontMetrics(bold).horizontalAdvance(title) + 6;
+        const int titleWidth = QFontMetrics(bold).horizontalAdvance(shown) + 6;
         painter->setFont(option.font);
         painter->drawText(QRect(textLeft + titleWidth, r.top(), r.right() - textLeft - titleWidth, fm.height()),
             Qt::AlignLeft | Qt::AlignVCenter, subtitle);
@@ -126,7 +129,13 @@ QSize CellularMobileDelegate::sizeHint(const QStyleOptionViewItem& option, const
     const int d = fm.height() * 2 / 3;
     const int chipsHeight = layoutChips(index.data(CellularMobileRole::Chips).toStringList(), column - 8 - d - 6, fm, nullptr);
 
-    return QSize(fm.horizontalAdvance(index.data(CellularMobileRole::Title).toString()) + 60,
+    // the name (bold) and the number, up to 230 px: the State column keeps its room in a narrow window
+    QFont bold = option.font;
+    bold.setBold(true);
+    const QString number = index.data(CellularMobileRole::Subtitle).toString();
+    const int line = QFontMetrics(bold).horizontalAdvance(index.data(CellularMobileRole::Title).toString())
+        + (number.isEmpty() ? 0 : fm.horizontalAdvance(number) + 6) + d + 20;
+    return QSize(std::min(230, line),
         fm.height() + (chipsHeight ? chipsHeight + 3 : 0) + 6);
 }
 

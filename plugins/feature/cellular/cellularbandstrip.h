@@ -71,8 +71,10 @@ private:
 
     QList<QPair<double, double>> m_spans;
     QList<Carrier> m_carriers;
-    double m_low = 0.0;             // the frequencies shown
-    double m_high = 0.0;
+    // the frequencies shown, in pieces: bands far apart (NMT-450 and AMPS) each get their own piece
+    // of the axis, with a break between them
+    QList<QPair<double, double>> m_segments;
+    void segmentPixels(int i, double& left, double& right) const;
     QHash<int, quint64> m_frames;   // frames of each carrier at the last report
     QHash<int, qint64> m_flashAt;   // ms of the clock at the last flash
     QElapsedTimer m_clock;

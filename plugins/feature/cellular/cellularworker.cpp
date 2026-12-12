@@ -292,7 +292,30 @@ void CellularWorker::log(int network, const QString& text, Cellular::MsgReportLo
             kind = K::Power;
         } else if (first == "error:" || first == "warning:") {
             kind = K::Warning;
+        } else if (text.startsWith("the network is off") || first == "started" || first == "started," || first == "stopped"
+            || text.contains(" s on the air, ")) {
+            kind = K::Network;
+        } else {
+            // what a system says of a phone: "2162177526: register ack", "2162177526: call"
+            static const QRegularExpression ofPhone("^[0-9]{7,10}: ");
+            if (ofPhone.match(text).hasMatch()) {
+                kind = text.contains("regist") ? K::Phone : text.contains("Message Waiting") ? K::Mwi : K::Call;
+            }
         }
+    }
+    // why a network is off is said once: the same line again (each try to bind it) is left out until
+    // the network is on the air or stopped
+    if (kind == K::Warning || text.startsWith("the network is off"))
+    {
+        std::lock_guard<std::mutex> lock(m_warnedMutex);    // lines come from the SIP thread too
+        if (!m_warned[network].insert(text).second) {
+            return;
+        }
+    }
+    else if (kind == K::Network && (text.startsWith("on the air") || text == "stopped"))
+    {
+        std::lock_guard<std::mutex> lock(m_warnedMutex);
+        m_warned.erase(network);
     }
     qInfo().noquote() << QString("CellularWorker: network %1: %2").arg(network).arg(text);
     if (m_reports) {
@@ -2822,6 +2845,17 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
             .arg(deviationHz / 1e3, 0, 'f', 1).arg(100.0 * deviationHz / standardDeviation, 0, 'f', 0)
             .arg(offsetHz >= 0.0 ? "+" : "").arg(offsetHz, 0, 'f', 0).arg(100.0 * spread, 0, 'f', 0)
             .arg(QTime::currentTime().toString());
+        // heard now, at the level of the control channel (the first of the network)
+        const std::vector<modemamps::AmpsChannelConfig>& channels = signalNetwork->ampsStation->system()->config().channels;
+        for (size_t i = 0; i < channels.size() && i < signalNetwork->levels.size(); i++)
+        {
+            if (channels[i].type != modemamps::AmpsChannelType::Voice)
+            {
+                signalNetwork->ampsLevel[s.number(variant)] = {signalNetwork->levels[i], channels[i].channel};
+                break;
+            }
+        }
+        signalNetwork->ampsHeard[s.number(variant)] = QDateTime::currentDateTime();
     });
     system.setFlashHandler([this, id, variant, &n](const modemamps::AmpsSubscriber& s, const std::string& digits) {
         // call waiting: a flash takes the waiting call holding the current one, or swaps them
@@ -3443,8 +3477,15 @@ void CellularWorker::reportAmpsStatus(const Network& n, Cellular::MsgReportStatu
             }
             phone.esn = s.esn;
             const auto heard = n.ampsHeard.find(s.number(variant));
-            if (phone.state.isEmpty() && heard != n.ampsHeard.end()) {
+            if (phone.state.isEmpty() && heard != n.ampsHeard.end())
+            {
                 phone.lastHeard = heard->second;
+                const auto level = n.ampsLevel.find(s.number(variant));
+                if (level != n.ampsLevel.end())
+                {
+                    phone.level = level->second.first;
+                    phone.channel = level->second.second;
+                }
             }
             const auto signal = n.ampsSignal.find(s.number(variant));
             if (signal != n.ampsSignal.end()) {
