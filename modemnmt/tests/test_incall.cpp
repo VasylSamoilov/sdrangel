@@ -353,6 +353,20 @@ static void testRecallTimeouts()
         CHECK(s.recall == "9");
         CHECK(s.a->dspMode() == DspMode::Audio);                // the dial tone ended
     }
+
+    // the phone clears in the recall before a digit: no recall end (it is no "R alone")
+    {
+        Station s;
+
+        phoneSends(*s.a, lineSignalFrame(*s.a, s.phone, 0x55555), 1);
+        for (int i = 0; i < 8; i++) {
+            moreFrames(*s.a);
+        }
+        CHECK(s.a->state() == State::RecallDigits);
+        phoneSends(*s.a, lineSignalFrame(*s.a, s.phone, 0x11111), 1);
+        CHECK(s.calls.cleared == 1);
+        CHECK(s.recallEnds == 0);
+    }
 }
 
 static void testWatchdogs()
@@ -769,9 +783,10 @@ static void testEndsInEveryState()
             }
             CHECK(s.a->dspMode() == DspMode::Frame);
             CHECK(isLineSignal(pull(*s.a), 15));
-            // a power change or recall that was going on was reported once
+            // a power change or recall that was going on was reported once (a recall cut before a
+            // digit not: it is no "R alone")
             CHECK(s.powers.size() == (step == 3 ? 1u : 0u));
-            CHECK(s.recallEnds == ((step >= 4) ? 1 : 0));
+            CHECK(s.recallEnds == ((step >= 5) ? 1 : 0));
             s.wait(5.5);
             CHECK(s.system.transactionCount() == 0);
             CHECK(s.a->state() == State::Idle);

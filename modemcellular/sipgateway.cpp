@@ -298,6 +298,7 @@ struct SipGateway::Impl
         int eventPt = -1;
         int lastEvent = -1;
         struct sa remote;
+        struct sa described;                // the address in the far end's description
         bool latched = false;
         uint32_t timestamp = 0;
         bool marker = true;
@@ -307,7 +308,12 @@ struct SipGateway::Impl
         std::shared_ptr<Speech> speech;
     };
 
-    explicit Impl(SipGateway::EventHandler& events) : m_events(events) {}
+    // the timers are cancelled when a start fails before they are set up: initialised here
+    explicit Impl(SipGateway::EventHandler& events) : m_events(events)
+    {
+        tmr_init(&m_tick);
+        tmr_init(&m_guard);
+    }
 
     // ---- any thread ----
 
@@ -923,10 +929,14 @@ struct SipGateway::Impl
 
     // after the far end's description: the codec to send (ours first, as the far end has it, with
     // its payload type), the payload types to receive, the touch tone events, its address
+    // The far end's description (an offer, an answer, a new offer in the call): the codecs both
+    // have, ours first. A description with none changes nothing (the call goes on as it was).
     bool negotiate(Call& c)
     {
-        c.rxCodecs.clear();
+        std::map<int, sipaudio::Codec> rx;
         bool chosen = false;
+        sipaudio::Codec txCodec = c.txCodec;
+        int txPt = c.txPt;
         for (sipaudio::Codec codec : m_settings.codecs)
         {
             const struct sdp_format *f = sdp_media_rformat(c.sdpMedia, sipaudio::codecName(codec));
@@ -934,23 +944,36 @@ struct SipGateway::Impl
                 continue;
             }
             const int pt = std::atoi(f->id);
-            c.rxCodecs[pt] = codec;
+            rx[pt] = codec;
             const int ours = codec == sipaudio::Codec::L16 ? m_settings.l16PayloadType : sipaudio::staticPayloadType(codec);
-            c.rxCodecs[ours] = codec;
+            rx[ours] = codec;
             if (!chosen)
             {
-                c.txCodec = codec;
-                c.txPt = pt;
+                txCodec = codec;
+                txPt = pt;
                 chosen = true;
             }
         }
+        if (!chosen) {
+            return false;
+        }
+        c.rxCodecs = rx;
+        c.txCodec = txCodec;
+        c.txPt = txPt;
         const struct sdp_format *e = sdp_media_rformat(c.sdpMedia, "telephone-event");
         c.eventPt = e ? std::atoi(e->id) : m_settings.eventPayloadType;
+        // the address it describes; a new one (the media moved: a bridge, a transfer) is taken
+        // again even after the first packets fixed where they come from (behind a NAT)
         const struct sa *raddr = sdp_media_raddr(c.sdpMedia);
-        if (raddr && sa_isset(raddr, SA_ALL) && !c.latched) {
+        if (raddr && sa_isset(raddr, SA_ALL) && (!c.latched || !sa_cmp(raddr, &c.described, SA_ALL)))
+        {
             c.remote = *raddr;
+            c.latched = false;
         }
-        return chosen;
+        if (raddr) {
+            c.described = *raddr;
+        }
+        return true;
     }
 
     bool openMedia(Call& c)
@@ -1310,6 +1333,17 @@ struct SipGateway::Impl
         if (!eventHeader || pl_strncasecmp(&eventHeader->val, "message-summary", 15) != 0)
         {
             sip_treply(nullptr, m_sip, msg, 489, "Bad Event");
+            return;
+        }
+        // no network on the air: nobody to tell (the work for the owner would wait without end)
+        bool networks;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            networks = !m_networks.empty();
+        }
+        if (m_stopping || !networks)
+        {
+            sip_treply(nullptr, m_sip, msg, 503, "Service Unavailable");
             return;
         }
         sip_treply(nullptr, m_sip, msg, 200, "OK");

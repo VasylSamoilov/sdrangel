@@ -257,6 +257,7 @@ private:
             QString what;                       // for the log: "SMS by SIP from 615 to 3726136"
             qint64 expires = 0;                 // ms since the epoch
             qint64 next = 0;                    // when it may go (again)
+            qint64 sentAt = 0;                  // when it went (in flight)
             int attempts = 0;
             bool inFlight = false;
         };
@@ -428,6 +429,7 @@ private:
     void flushTones(bool all);
     // short messages the centre keeps for a phone (by its number) until the phone fetches them
     std::map<std::string, std::deque<modemnmt::SmsDeliver>> m_held;
+    std::map<int, std::deque<Network::QueuedSms>> m_parkedSms;  // by network id: its queue while it restarts
     modemcellular::CarrierBatch m_rx;
     std::map<Radio*, modemcellular::CarrierBatch> m_txOut;
 };

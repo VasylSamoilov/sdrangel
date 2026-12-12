@@ -122,6 +122,8 @@ private:
     QComboBox *m_smsCodepage;               // "vendor/model/codepage" of protocol nmt in the data
     QSpinBox *m_smsRetry;                   // s
     QSpinBox *m_smsKeep;                    // min
+    int m_smsKeepS = 0;                     // the stored value, seconds, and the minutes shown for it
+    int m_smsKeepShown = 0;
     QComboBox *m_rxDeviceSet;               // item data: the index of the device set
     QComboBox *m_txDeviceSet;
 };

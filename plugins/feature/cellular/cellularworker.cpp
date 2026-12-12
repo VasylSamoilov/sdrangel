@@ -535,8 +535,11 @@ void CellularWorker::setHandlers(Network& n)
         const QString to = QString::fromStdString(dialled);
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         n.callInfo[number] = {QString("call to %1 (%2)").arg(to).arg(type.section(',', 0, 0)), now};
-        if (type.startsWith("phone")) {
-            n.callInfo[dialled] = {QString("call from %1 (phone)").arg(QString::fromStdString(number)), now};
+        // the called phone by its number as the rule makes it (a rule may strip or add digits)
+        if (type.startsWith("phone") && n.cellular)
+        {
+            const modemcellular::Dialplan::Result r = n.cellular->route(number, dialled);
+            n.callInfo[r.dialled.empty() ? dialled : r.dialled] = {QString("call from %1 (phone)").arg(QString::fromStdString(number)), now};
         }
         log(n.id, QString("%1 calls %2: %3").arg(QString::fromStdString(number)).arg(to).arg(type), Cellular::MsgReportLog::Call);
         if (m_reports) {
@@ -1419,8 +1422,9 @@ void CellularWorker::setSip(const CellularSip& sip)
     s.registerSeconds = m_sip.m_registerSeconds;
     s.localAddress = m_sip.m_localAddress.trimmed().toStdString();
     s.localPort = m_sip.m_localPort;
-    s.rtpPortMin = m_sip.m_rtpPortMin;
-    s.rtpPortMax = std::max(m_sip.m_rtpPortMin, m_sip.m_rtpPortMax);
+    // the stack takes a port pair from the range: at least two ports, the first even
+    s.rtpPortMin = m_sip.m_rtpPortMin & ~1;
+    s.rtpPortMax = std::max(s.rtpPortMin + 2, m_sip.m_rtpPortMax);
     for (const QString& a : m_sip.m_allowed.split(QRegularExpression("[\\s,;]+"), Qt::SkipEmptyParts)) {
         s.allowed.push_back(a.toStdString());
     }
@@ -1700,7 +1704,8 @@ int CellularWorker::sipMessage(const std::string& from, const std::string& to, c
     for (std::unique_ptr<Network>& np : m_networks)
     {
         Network& n = *np;
-        if (!n.station || !n.cellular) {
+        // a network on the air only: one that is off has no system (its dialplan's checks use it)
+        if (!n.station || !n.cellular || !running(n)) {
             continue;
         }
         const modemcellular::Dialplan::Result r = n.cellular->route(from, to);
@@ -1846,6 +1851,9 @@ void CellularWorker::sendPostponed(Network& n)
     }
 }
 
+// A message in flight gets its result within this (page, channel, the relay layer's answer, release)
+static constexpr qint64 kSmsResultMax = 120000;
+
 // A short message to an NMT phone: into the network's queue, kept for smsKeepS; out at once if the
 // phone can take it now (else when it can: see sendQueuedSms)
 void CellularWorker::queueSms(Network& n, const std::string& number, const modemnmt::SmsDeliver& message, const QString& what)
@@ -1868,7 +1876,7 @@ void CellularWorker::queueSms(Network& n, const std::string& number, const modem
 // flight and its time has come, goes (a phone that cannot take it now is tried again in 5 s)
 void CellularWorker::sendQueuedSms(Network& n)
 {
-    if (!n.station || n.smsQueue.empty()) {
+    if (!n.station || n.smsQueue.empty() || !running(n)) {
         return;
     }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -1877,6 +1885,13 @@ void CellularWorker::sendQueuedSms(Network& n)
     {
         Network::QueuedSms& q = *it;
         const bool first = seen.insert(q.number).second;
+        // a result that never came (the call's transaction gone some other way): tried again
+        if (q.inFlight && now - q.sentAt > kSmsResultMax)
+        {
+            log(n.id, q.what + QString(": no result in %1 s, tried again").arg(kSmsResultMax / 1000), Cellular::MsgReportLog::Sms);
+            q.inFlight = false;
+            q.next = now;
+        }
         if (!q.inFlight && now >= q.expires)
         {
             log(n.id, QString("%1: dropped: not delivered in %2 (%3 attempt(s))").arg(q.what)
@@ -1890,6 +1905,7 @@ void CellularWorker::sendQueuedSms(Network& n)
             if (n.station->system()->sendSms(q.number[0], q.number.substr(1), q.message))
             {
                 q.inFlight = true;
+                q.sentAt = now;
                 q.attempts++;
                 smsRecord(n, false, QString::fromStdString(q.number), QString::fromStdString(q.message.originator), sentDcs(q.message),
                     CellularSmsText::codesOf(q.message.text));
@@ -2441,6 +2457,14 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
     n.rx = radioFor(add.m_rxChannel, add.m_rxPipe, false);
     n.tx = radioFor(add.m_txChannel, add.m_txPipe, true);
     log(id, "started", Cellular::MsgReportLog::Network);
+    // the queued short messages of before its restart go on
+    auto parked = m_parkedSms.find(id);
+    if (parked != m_parkedSms.end())
+    {
+        n.smsQueue = std::move(parked->second);
+        m_parkedSms.erase(parked);
+        log(id, QString("%1 queued short message(s) of before the restart go on").arg(n.smsQueue.size()), Cellular::MsgReportLog::Sms);
+    }
     tryBind(n);
     if (!running(n)) {
         reportStatus(n);
@@ -2472,6 +2496,10 @@ void CellularWorker::remove(int id, bool retryOthers)
         n.station.reset();
         n.ampsStation.reset();
         log(id, "stopped", Cellular::MsgReportLog::Network);
+        // its queued short messages wait for it to start again (a change of its settings restarts it)
+        if (!n.smsQueue.empty()) {
+            m_parkedSms[id] = std::move(n.smsQueue);
+        }
         m_networks.erase(it);
         if (rx) {
             updateTuning(*rx);
@@ -2515,6 +2543,16 @@ void CellularWorker::unbind(Network& n)
     n.console.reset();
     n.bridge.reset();
     n.ampsBridge.reset();
+    // the results of messages in flight cannot come any more: they go again when it is back
+    for (Network::QueuedSms& q : n.smsQueue)
+    {
+        q.inFlight = false;
+        q.next = 0;
+    }
+    // the dialplan's SMS centre check uses the system that goes now
+    if (n.cellular) {
+        n.cellular->setSmsCentreCheck(nullptr);
+    }
     if (n.station && n.station->running()) {
         n.station->bind({}, {});
     }
@@ -3125,6 +3163,10 @@ void CellularWorker::reportSpeech(Network& n, bool logLine)
             const modemnmt::NmtTransaction *t = system->channel(i).currentTransaction();
             onChannel = onChannel || (t && modemnmt::NmtCellularBridge::numberOf(t->subscriber) == it->first);
         }
+        // a phone still paged on the calling channel (battery saving, queueing for a traffic channel)
+        system->forEachTransaction([&onChannel, &it](const modemnmt::NmtTransaction& t) {
+            onChannel = onChannel || modemnmt::NmtCellularBridge::numberOf(t.subscriber) == it->first;
+        });
         if (!onChannel && now - it->second.since > 5000) {
             it = n.callInfo.erase(it);
         } else {

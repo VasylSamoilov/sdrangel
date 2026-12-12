@@ -1446,12 +1446,14 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
             const RadioPagingCharset::Codepage *c = &CellularSmsText::codepage(key);
             n.m_smsCodepage = (c == RadioPagingCharset::defaultFor("nmt")) ? QString() : CellularSmsText::keyText(c->key());
         }
+        // the ranges of the dialog: retry 5 s to 1 h, kept up to 7 days and at least the retry
         if (given("smsRetry")) {
-            n.m_smsRetryS = std::max(5, item->getSmsRetry());
+            n.m_smsRetryS = std::min(3600, std::max(5, item->getSmsRetry()));
         }
         if (given("smsKeep")) {
-            n.m_smsKeepS = std::max(n.m_smsRetryS, item->getSmsKeep());
+            n.m_smsKeepS = std::min(7 * 24 * 3600, item->getSmsKeep());
         }
+        n.m_smsKeepS = std::max(n.m_smsRetryS, n.m_smsKeepS);
         if (given("callWaiting")) {
             n.m_callWaiting = item->getCallWaiting() != 0;
         }

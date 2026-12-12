@@ -126,6 +126,7 @@ struct CallRouter::Call
     bool recalling = false;     // the phone hung up with this call held: it is called again for it
     CallRef phoneRef = 0;       // recalling: the phone's new reference
     std::unique_ptr<Timer> recallTimer;     // the phone is called again after its link has cleared
+    MobileLeg* recallLeg = nullptr;         // the phone's leg it calls then (detach ends the call)
 };
 
 // The phone is called again for its other call this long after its link ended (its radio clears first).
@@ -336,6 +337,24 @@ std::vector<std::string> CallRouter::detach(MobileLeg& leg)
         }
     }
 
+    // a call the phone of this leg was to be called again for: its far end is released
+    for (;;)
+    {
+        auto it = std::find_if(m_calls.begin(), m_calls.end(),
+            [&leg](const std::unique_ptr<Call>& c) { return c->recallTimer && c->recallLeg == &leg; });
+        if (it == m_calls.end()) {
+            break;
+        }
+        Call& c = **it;
+        const bool phoneA = c.legA == &leg;
+        MobileLeg* far = phoneA ? c.legB : c.legA;
+        const CallRef farRef = phoneA ? c.refB : c.refA;
+        std::unique_ptr<Call> ended = takeCall(c.refA);
+        if (far && far != &leg) {
+            notify(Notification::Type::Release, far, farRef, Cause::OutOfOrder);
+        }
+    }
+
     for (;;)
     {
         auto it = std::find_if(m_calls.begin(), m_calls.end(),
@@ -456,8 +475,12 @@ CallRef CallRouter::waitableLine(MobileLeg* leg, const std::string& number) cons
         } else if (c->legA == leg && c->numberA == number) {
             side = c->refA;
         }
-        if (side) {
-            return m_lines.count(side) ? 0 : side;
+        if (side)
+        {
+            // one second call per call: not when the other end already has one waiting or held on it
+            const bool taken = std::any_of(m_lines.begin(), m_lines.end(),
+                [&c](const std::pair<const CallRef, std::unique_ptr<Line>>& l) { return l.second->first == c->refA; });
+            return (taken || m_lines.count(side)) ? 0 : side;
         }
     }
     return 0;
@@ -993,11 +1016,16 @@ bool CallRouter::waitingAction(const std::string& number, WaitingAction action)
     case WaitingAction::Swap:
         if (other->waiting)
         {
-            // the waiting call is taken: its caller is answered, the first call is held
+            // the waiting call is taken: its caller is answered (after its "proceeding"), the
+            // first call is held
             other->waiting = false;
             other->waitTimer.reset();
             line.tone.setTone(Tone::Off);
-            farAnswer(other->refA);
+            if (other->proceeded) {
+                farAnswer(other->refA);
+            } else {
+                other->answerPending = true;
+            }
             line.otherActive = true;
         }
         else
@@ -1028,7 +1056,11 @@ bool CallRouter::waitingAction(const std::string& number, WaitingAction action)
             {
                 other->waiting = false;
                 other->waitTimer.reset();
-                farAnswer(other->refA);
+                if (other->proceeded) {
+                    farAnswer(other->refA);
+                } else {
+                    other->answerPending = true;
+                }
             }
             std::unique_ptr<Call> gone = takeCall(first->refA);
             if (gone->refA == lineRef)
@@ -1094,6 +1126,7 @@ void CallRouter::scheduleRecall(Call* call, MobileLeg* leg, const std::string& n
     if (!call->line) {
         call->recalling = true;
     }
+    call->recallLeg = leg;
     call->recallTimer.reset(new Timer(m_timers, [this, refA, leg, number, oldRef] {
         if (Call* c = findByA(refA)) {
             recallPhone(c, leg, number, oldRef);

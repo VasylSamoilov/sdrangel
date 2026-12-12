@@ -2511,7 +2511,8 @@ void NmtChannel::abortInCall(State previous)
 
     if (previous == State::PowerChange) {
         m_host->powerChanged(*transaction, m_newPower, false);
-    } else if (previous == State::RecallProceed || previous == State::RecallDigits) {
+    } else if ((previous == State::RecallProceed || previous == State::RecallDigits) && !m_recallDigits.empty()) {
+        // a recall cut by the end of the call without a digit is no "R alone": nothing to tell
         m_host->recallEnded(*transaction, m_recallDigits);
     }
 }

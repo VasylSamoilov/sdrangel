@@ -473,6 +473,9 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     }
     m_smsRetry->setValue(settings.m_smsRetryS);
     m_smsKeep->setValue(std::max(1, (settings.m_smsKeepS + 59) / 60));
+    // what was shown goes back as it was (seconds) unless it is changed
+    m_smsKeepS = settings.m_smsKeepS;
+    m_smsKeepShown = m_smsKeep->value();
     fillDeviceSets(m_rxDeviceSet, false, settings.m_rxDeviceSetIndex);
     fillDeviceSets(m_txDeviceSet, true, settings.m_txDeviceSetIndex);
     showSystem();
@@ -1039,7 +1042,7 @@ void CellularNetworkDialog::read(CellularNetworkSettings& s) const
     s.m_smscNumber = m_smsc->text();
     s.m_smsCodepage = m_smsCodepage->currentIndex() > 0 ? m_smsCodepage->currentData().toString() : QString();
     s.m_smsRetryS = m_smsRetry->value();
-    s.m_smsKeepS = std::max(s.m_smsRetryS, m_smsKeep->value() * 60);
+    s.m_smsKeepS = std::max(s.m_smsRetryS, m_smsKeep->value() == m_smsKeepShown ? m_smsKeepS : m_smsKeep->value() * 60);
     // a network that changes between NMT and the AMPS family keeps its rules, unless they are the
     // defaults of the system it had (then it gets those of its new one: AMPS has no SMS centre)
     const bool nmt = !s.isAmpsFamily();
