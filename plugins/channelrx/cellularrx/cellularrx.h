@@ -19,6 +19,7 @@
 #ifndef INCLUDE_CELLULARRX_H
 #define INCLUDE_CELLULARRX_H
 
+#include <atomic>
 #include <map>
 
 #include <QMutex>
@@ -93,6 +94,7 @@ private:
     CellularRxBaseband *m_basebandSink;
     CellularRxSettings m_settings;
     int m_basebandSampleRate;
+    std::atomic<bool> m_running{false};     // the device runs: the span says its rate, else 0
     qint64 m_centerFrequency;
     std::map<int, QString> m_networkNames;
     std::map<int, QString> m_carrierTypes;

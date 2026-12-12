@@ -84,6 +84,7 @@ void CellularRx::start()
     m_basebandSink->startWork();
     m_thread.start();
     m_basebandSink->setSampleRate(m_basebandSampleRate);
+    m_running = true;
     sendSpan();
 }
 
@@ -93,6 +94,10 @@ void CellularRx::stop()
     m_basebandSink->stopWork();
     m_thread.quit();
     m_thread.wait();
+    // the networks on this channel wait for the device (a device that does not run reports a rate
+    // too, which is not the rate it will run at)
+    m_running = false;
+    sendSpan();
 }
 
 bool CellularRx::handleMessage(const Message& cmd)
@@ -226,7 +231,7 @@ void CellularRx::sendSpan()
 
     modemcellular::WireSpan span;
     span.centre = static_cast<double>(m_centerFrequency);
-    span.sampleRate = static_cast<double>(m_basebandSampleRate);
+    span.sampleRate = m_running ? static_cast<double>(m_basebandSampleRate) : 0.0;
     const std::vector<uint8_t> wire = modemcellular::encodeSpan(span);
     const QByteArray bytes(reinterpret_cast<const char*>(wire.data()), static_cast<int>(wire.size()));
 

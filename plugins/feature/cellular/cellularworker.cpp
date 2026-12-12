@@ -305,7 +305,7 @@ void CellularWorker::log(int network, const QString& text, Cellular::MsgReportLo
     }
     // why a network is off is said once: the same line again (each try to bind it) is left out until
     // the network is on the air or stopped
-    if (kind == K::Warning || text.startsWith("the network is off"))
+    if (kind == K::Warning || text.startsWith("the network is off") || text.startsWith("waiting for "))
     {
         std::lock_guard<std::mutex> lock(m_warnedMutex);    // lines come from the SIP thread too
         if (!m_warned[network].insert(text).second) {
@@ -353,7 +353,8 @@ void CellularWorker::traceFrame(Network& n, size_t index, bool toPhone, const mo
     }
 
     // each direction folds its own runs: the phone's idle frames do not break the network's run
-    const std::string text = modemnmt::describeFrame(frame);
+    const bool nmt900 = n.config.system == modemnmt::System::Nmt900;
+    const std::string text = modemnmt::describeFrame(frame, nmt900);
     modemnmt::NmtTraceFold& fold = toPhone ? trace.out : trace.in;
     (toPhone ? trace.outAt : trace.inAt) = now;
 
@@ -361,7 +362,7 @@ void CellularWorker::traceFrame(Network& n, size_t index, bool toPhone, const mo
         return;
     }
     flushTrace(n, index, toPhone);
-    (toPhone ? trace.outType : trace.inType) = QString::fromLatin1(modemnmt::frameDef(frame.mt).number);
+    (toPhone ? trace.outType : trace.inType) = QString::fromStdString(modemnmt::frameTitle(frame.mt, nmt900));
     if (toPhone)
     {
         log(n.id, QString("ch %1 > %2").arg(number).arg(QString::fromStdString(text)), Cellular::MsgReportLog::Frame);

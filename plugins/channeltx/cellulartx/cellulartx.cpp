@@ -158,21 +158,28 @@ void CellularTx::setDeviceAPI(DeviceAPI *deviceAPI)
 void CellularTx::start()
 {
     qDebug("CellularTx::start");
-    QMutexLocker mutexLocker(&m_mutex);
+    {
+        QMutexLocker mutexLocker(&m_mutex);
 
-    // the queues start afresh with the device (nothing was queued while it did not run)
-    for (const std::unique_ptr<modemcellular::CarrierQueue>& q : m_queues) {
-        q->reset();
+        // the queues start afresh with the device (nothing was queued while it did not run)
+        for (const std::unique_ptr<modemcellular::CarrierQueue>& q : m_queues) {
+            q->reset();
+        }
+        m_running = true;
     }
-    m_running = true;
+    sendSpan();
 }
 
 void CellularTx::stop()
 {
     qDebug("CellularTx::stop");
-    QMutexLocker mutexLocker(&m_mutex);
-
-    m_running = false;
+    {
+        QMutexLocker mutexLocker(&m_mutex);
+        m_running = false;
+    }
+    // the networks on this channel wait for the device (a device that does not run reports a rate
+    // too, which is not the rate it will run at)
+    sendSpan();
 }
 
 // in the thread of the device
@@ -453,7 +460,10 @@ void CellularTx::sendSpan()
     modemcellular::WireSpan span;
 
     span.centre = static_cast<double>(m_centerFrequency);
-    span.sampleRate = static_cast<double>(m_basebandSampleRate);
+    {
+        QMutexLocker mutexLocker(&m_mutex);
+        span.sampleRate = m_running ? static_cast<double>(m_basebandSampleRate) : 0.0;
+    }
     sendToController(modemcellular::encodeSpan(span));
 }
 
