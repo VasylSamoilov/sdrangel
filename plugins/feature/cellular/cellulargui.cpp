@@ -533,6 +533,8 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
         onPlanChanged();
         onTextChanged();
     });
+    // another country: Y1 follows it (a test value was for the country before)
+    connect(m_country, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { m_y1->setValue(-1); });
     connect(m_country, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &CellularNetworkDialog::onPlanChanged);
     connect(m_rxDeviceSet, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &CellularNetworkDialog::onPlanChanged);
     connect(m_txDeviceSet, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &CellularNetworkDialog::onPlanChanged);

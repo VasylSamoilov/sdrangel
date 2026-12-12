@@ -189,7 +189,7 @@ For AMPS, TACS and JTACS (TACS and JTACS are AMPS with their own channel plan an
 For NMT:
 
 * Country: the frequency plan (channel numbers and frequencies) and the country digit of the traffic area. Countries that were not tried with a phone are marked untested.
-* Country digit Y1: the lowest value is the digit of the country, shown with its name (DK 5, SE 6, NO 7, FI 8 ...): it is sent as the first digit of the traffic area. A value 0..15 (NMT-900 0..7) makes a test network with that digit on the frequency plan of the country. A phone takes only calling channels with the Y1 of its country selector, so test networks with different Y1 at the same time show which one a phone is set to.
+* Country digit Y1: the lowest value is the digit of the country, shown with its name (DK 5, SE 6, NO 7, FI 8 ...): it is sent as the first digit of the traffic area. A value 0..15 (NMT-900 0..7) makes a test network with that digit on the frequency plan of the country. Picking another country sets Y1 back to the digit of that country. A phone takes only calling channels with the Y1 of its country selector, so test networks with different Y1 at the same time show which one a phone is set to.
 * Traffic area: the second digit of the traffic area (1 to 9, up to 15 in some countries). Phones that were registered in another area register again.
 * Area number: 1 to 4 keeps the phones of that area, none takes every phone.
 * Phone power (max): the highest power level the phones may send with, in the power bits of every frame: 3 high (15 W, handheld 7 W), 2 medium (10 dB less), 1 or 0 low (20 dB less); 1 by default. A phone that receives the network strongly in a call goes lower by itself; the Test tab can order another level in a call.
