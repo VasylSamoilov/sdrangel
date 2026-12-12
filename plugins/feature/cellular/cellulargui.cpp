@@ -1211,7 +1211,8 @@ void CellularGUI::resizeEvent(QResizeEvent *event)
         m_phones->setColumnHidden(MobileSpeech, narrow);
         m_phones->horizontalHeader()->setSectionResizeMode(MobileName, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
         showMobiles();
-        m_phones->resizeRowsToContents();
+        // the rows fit once the columns have their new widths
+        QTimer::singleShot(0, m_phones, [this]() { m_phones->resizeRowsToContents(); });
     }
     fitHeight();
 }
@@ -3672,7 +3673,8 @@ static CellularLogFrame logFrame(const QString& text)
     const int again = rest.indexOf(" again ");
     const int equals = rest.indexOf('=');
     const int colon = equals > 0 ? rest.lastIndexOf(": ", equals) : rest.indexOf(": ");
-    const int measured = rest.indexOf(" (");
+    // the measurements follow the fields: a "(" before the colon is of the name ("10a ... (shortened frame)")
+    const int measured = rest.indexOf(" (", colon > 0 ? colon : 0);
 
     if (colon > 0 && (measured < 0 || colon < measured))
     {
