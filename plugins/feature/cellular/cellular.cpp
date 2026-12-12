@@ -538,6 +538,8 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     msg->m_dialplan = network.m_dialplan;
     msg->m_callLimitS = network.m_callLimitS;
     msg->m_smsCodepage = network.m_smsCodepage;
+    msg->m_smsRetryS = network.m_smsRetryS;
+    msg->m_smsKeepS = network.m_smsKeepS;
     msg->m_rxChannel = rx;
     msg->m_rxPipe = usePipe(rx);
     msg->m_txChannel = tx;
@@ -1248,6 +1250,8 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
         item->setSendClock(n.m_sendClock ? 1 : 0);
         *item->getSmscNumber() = n.m_smscNumber;
         *item->getSmsCodepage() = n.m_smsCodepage;
+        item->setSmsRetry(n.m_smsRetryS);
+        item->setSmsKeep(n.m_smsKeepS);
         QList<SWGSDRangel::SWGCellularDialRule*> *rules = new QList<SWGSDRangel::SWGCellularDialRule*>();
         for (const CellularDialRule& r : n.m_dialplan) {
             rules->append(dialRuleToApi(r));
@@ -1439,6 +1443,12 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
             const RadioPagingCharset::Key key = CellularSmsText::keyOf(*item->getSmsCodepage());
             const RadioPagingCharset::Codepage *c = &CellularSmsText::codepage(key);
             n.m_smsCodepage = (c == RadioPagingCharset::defaultFor("nmt")) ? QString() : CellularSmsText::keyText(c->key());
+        }
+        if (given("smsRetry")) {
+            n.m_smsRetryS = std::max(5, item->getSmsRetry());
+        }
+        if (given("smsKeep")) {
+            n.m_smsKeepS = std::max(n.m_smsRetryS, item->getSmsKeep());
         }
         if (given("dialplan") && item->getDialplan())
         {

@@ -297,6 +297,8 @@ public:
             QString smsCentre;          // the numbers it sent messages or asked for them on, with the traffic area
             int held = 0;               // short messages the centre keeps for it
             int pendingMwi = 0;         // indicators postponed until it is free (flags)
+            int queued = 0;             // short messages in the queue for it (not delivered yet)
+            bool memoryFull = false;    // it refused a message for its memory, has not said it has room
             CellularCallSpeech lastCall;    // its last call that ended since the start (call 0: none)
         };
 

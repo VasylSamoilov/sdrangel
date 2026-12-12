@@ -21,6 +21,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -79,6 +80,8 @@ public:
         QList<CellularDialRule> m_dialplan;
         int m_callLimitS = 0;
         QString m_smsCodepage;                  // CellularSmsText key of the SMS sent, empty: GSM default
+        int m_smsRetryS = 60;                   // a message the phone did not take: tried again after
+        int m_smsKeepS = 24 * 3600;             // and kept so long
         ChannelAPI *m_rxChannel = nullptr;
         MessageQueue *m_rxPipe = nullptr;       // what the receiver sends us
         ChannelAPI *m_txChannel = nullptr;
@@ -243,6 +246,23 @@ private:
             QDateTime since;
         };
         std::map<std::string, PendingMwi> pendingMwi;
+        // NMT: the short messages to the phones, in order: one in flight per phone; one the phone did not
+        // take (no answer to the page, no channel, not acknowledged, its memory full) is tried again
+        // after smsRetryS, a busy phone's soon, until smsKeepS is over
+        struct QueuedSms
+        {
+            std::string number;
+            modemnmt::SmsDeliver message;
+            QString what;                       // for the log: "SMS by SIP from 615 to 3726136"
+            qint64 expires = 0;                 // ms since the epoch
+            qint64 next = 0;                    // when it may go (again)
+            int attempts = 0;
+            bool inFlight = false;
+        };
+        std::deque<QueuedSms> smsQueue;
+        int smsRetryS = 60;
+        int smsKeepS = 24 * 3600;
+        std::set<std::string> smsMemoryFull;    // phones that refused a message for their memory
         // per carrier on air: the call its speech was last reported for, and whether it was on
         struct SpeechSeen
         {
@@ -306,6 +326,9 @@ private:
     void smsRecord(const Network& n, bool fromPhone, const QString& phone, const QString& other, uint8_t dcs,
         const std::vector<uint8_t>& codes);
     void sendPostponed(Network& network);
+    // NMT short messages: into the queue (and out at once if the phone can take it); what is due goes
+    void queueSms(Network& n, const std::string& number, const modemnmt::SmsDeliver& message, const QString& what);
+    void sendQueuedSms(Network& n);
     void ampsAction(Network& n, const Cellular::MsgAction& msg, const QString& what);
     void speechFromPhone(int id, const QString& number, const float *samples, int count);
     void speechToPhone(int id, const QString& number, const float *samples, int count);

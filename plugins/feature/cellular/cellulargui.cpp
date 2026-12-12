@@ -413,7 +413,18 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
         "default alphabet, or an NMT Character Set for the letters it has (8-bit, its DCS). A character without a code "
         "refuses the message. Received messages are shown with the set their DCS names");
     form->addRow("SMS codepage", m_smsCodepage);
-    m_nmtRows.append({m_smsc, m_smsCodepage});
+    m_smsRetry = new QSpinBox(page);
+    m_smsRetry->setRange(5, 3600);
+    m_smsRetry->setSuffix(" s");
+    m_smsRetry->setToolTip("A short message the phone did not take (no answer to the page, no channel, not acknowledged, "
+        "its memory full) is tried again after so long; a busy phone in 5 s, a phone heard again or saying it has room at once");
+    form->addRow("SMS retry every", m_smsRetry);
+    m_smsKeep = new QSpinBox(page);
+    m_smsKeep->setRange(1, 7 * 24 * 60);
+    m_smsKeep->setSuffix(" min");
+    m_smsKeep->setToolTip("How long a short message stays in the queue (its time to live), then it is dropped");
+    form->addRow("SMS kept for", m_smsKeep);
+    m_nmtRows.append({m_smsc, m_smsCodepage, m_smsRetry, m_smsKeep});
     m_rxDeviceSet = new QComboBox(page);
     m_rxDeviceSet->setToolTip("The receiving device set with the Cellular Rx channel that receives the phones; networks may share it");
     m_centreRx = new QPushButton("Centre", page);
@@ -453,6 +464,8 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
         const QString key = CellularSmsText::keyText(CellularSmsText::codepage(CellularSmsText::keyOf(settings.m_smsCodepage)).key());
         m_smsCodepage->setCurrentIndex(std::max(0, m_smsCodepage->findData(key)));
     }
+    m_smsRetry->setValue(settings.m_smsRetryS);
+    m_smsKeep->setValue(std::max(1, (settings.m_smsKeepS + 59) / 60));
     fillDeviceSets(m_rxDeviceSet, false, settings.m_rxDeviceSetIndex);
     fillDeviceSets(m_txDeviceSet, true, settings.m_txDeviceSetIndex);
     showSystem();
@@ -1017,6 +1030,8 @@ void CellularNetworkDialog::read(CellularNetworkSettings& s) const
     s.m_sendClock = m_clock->isChecked();
     s.m_smscNumber = m_smsc->text();
     s.m_smsCodepage = m_smsCodepage->currentIndex() > 0 ? m_smsCodepage->currentData().toString() : QString();
+    s.m_smsRetryS = m_smsRetry->value();
+    s.m_smsKeepS = std::max(s.m_smsRetryS, m_smsKeep->value() * 60);
     // a network that changes between NMT and the AMPS family keeps its rules, unless they are the
     // defaults of the system it had (then it gets those of its new one: AMPS has no SMS centre)
     const bool nmt = !s.isAmpsFamily();
@@ -2577,6 +2592,12 @@ void CellularGUI::showMobiles()
                 }
                 if (p.pendingMwi) {
                     chips << QString("indicator waits|#4a3b6b");
+                }
+                if (p.queued > 0) {
+                    chips << QString("%1 SMS queued|#4a3b6b").arg(p.queued);
+                }
+                if (p.memoryFull) {
+                    chips << QString("SMS memory full|#7a2b2b");
                 }
             }
         }

@@ -365,6 +365,18 @@ static const char* serviceEndName(modemnmt::NmtServiceEnd result)
     return "?";
 }
 
+// why a phone refused a short message, in words (the RP cause of its RP-ERROR, GSM 04.11 8.2.5.4)
+static QString rpCauseText(uint8_t cause)
+{
+    switch (cause)
+    {
+    case modemnmt::SmsCauseMemoryFull: return QString("its memory for messages is full (RP cause %1)").arg(cause);
+    case modemnmt::SmsCauseProtocolError: return QString("a protocol error (RP cause %1)").arg(cause);
+    case 0: return QString();
+    default: return QString("RP cause %1").arg(cause);
+    }
+}
+
 static QString numberText(const modemnmt::NmtSubscriber& subscriber)
 {
     return QString::fromStdString(modemnmt::NmtCellularBridge::numberOf(subscriber));
@@ -554,9 +566,36 @@ void CellularWorker::setHandlers(Network& n)
 #endif
             return 0;
         },
-        [this, id](const modemnmt::NmtSubscriber& subscriber, modemnmt::NmtServiceEnd result, uint8_t cause) {
-            log(id, QString("SMS to %1: %2%3").arg(numberText(subscriber)).arg(serviceEndName(result))
-                .arg(cause ? QString(" (RP cause %1)").arg(cause) : QString()), Cellular::MsgReportLog::Sms);
+        [this, id, &n](const modemnmt::NmtSubscriber& subscriber, modemnmt::NmtServiceEnd result, uint8_t cause) {
+            const std::string number = numberText(subscriber).toStdString();
+            const QString why = cause ? ": " + rpCauseText(cause) : QString();
+            const bool memoryFull = result == modemnmt::NmtServiceEnd::Rejected && cause == modemnmt::SmsCauseMemoryFull;
+            if (memoryFull) {
+                n.smsMemoryFull.insert(number);
+            } else if (result == modemnmt::NmtServiceEnd::Ok) {
+                n.smsMemoryFull.erase(number);
+            }
+            auto it = std::find_if(n.smsQueue.begin(), n.smsQueue.end(),
+                [&number](const Network::QueuedSms& q) { return q.inFlight && q.number == number; });
+            if (it == n.smsQueue.end())
+            {
+                log(id, QString("SMS to %1: %2%3").arg(numberText(subscriber)).arg(serviceEndName(result)).arg(why), Cellular::MsgReportLog::Sms);
+                return;
+            }
+            // delivered, or refused for good: out of the queue; else it waits for its next try
+            const bool retry = memoryFull || (result != modemnmt::NmtServiceEnd::Ok && result != modemnmt::NmtServiceEnd::Rejected);
+            if (!retry)
+            {
+                log(id, QString("%1: %2%3%4").arg(it->what).arg(serviceEndName(result)).arg(why)
+                    .arg(result == modemnmt::NmtServiceEnd::Ok ? QString(it->attempts > 1 ? " (attempt %1)" : "").arg(it->attempts)
+                        : QString(", dropped")), Cellular::MsgReportLog::Sms);
+                n.smsQueue.erase(it);
+                return;
+            }
+            it->inFlight = false;
+            it->next = QDateTime::currentMSecsSinceEpoch() + 1000LL * n.smsRetryS;
+            log(id, QString("%1: %2%3; tried again in %4 s (kept until %5)").arg(it->what).arg(serviceEndName(result)).arg(why)
+                .arg(n.smsRetryS).arg(QDateTime::fromMSecsSinceEpoch(it->expires).toString("HH:mm:ss")), Cellular::MsgReportLog::Sms);
         });
     system.setSmsRequestHandler([this, &n, learnCentre](const modemnmt::NmtSubscriber& subscriber, modemnmt::SmsRpKind kind,
             modemnmt::SmsDeliver& message) {
@@ -565,7 +604,20 @@ void CellularWorker::setHandlers(Network& n)
 
         if (kind != modemnmt::SmsRpKind::ReadyToReceive)
         {
-            log(n.id, QString("%1 called the SMS centre: it has memory for messages again").arg(who), Cellular::MsgReportLog::Sms);
+            // its queued messages go now (one after the other)
+            const std::string number = who.toStdString();
+            n.smsMemoryFull.erase(number);
+            int waiting = 0;
+            for (Network::QueuedSms& q : n.smsQueue)
+            {
+                if (q.number == number && !q.inFlight)
+                {
+                    q.next = 0;
+                    waiting++;
+                }
+            }
+            log(n.id, QString("%1 called the SMS centre: it has memory for messages again%2").arg(who)
+                .arg(waiting ? QString(", its %1 queued message(s) go now").arg(waiting) : QString()), Cellular::MsgReportLog::Sms);
             return false;
         }
         auto it = m_held.find(who.toStdString());
@@ -734,13 +786,15 @@ void CellularWorker::action(const Cellular::MsgAction& msg)
             log(n.id, what + QString(": refused: '%1' has no code in the SMS codepage of the network").arg(bad));
             return;
         }
-        ok = system.sendSms(country, digits, message);
-        if (ok) {
-            smsRecord(n, false, msg.getNumber(), QString::fromStdString(message.originator), sentDcs(message),
-                CellularSmsText::codesOf(message.text));
+        std::vector<uint8_t> coded;
+        if (!modemnmt::smsBuildDeliver(message, 0, coded))
+        {
+            log(n.id, what + ": refused: the text cannot be coded (more than 160 characters)");
+            return;
         }
-        refused = "the phone is busy, the calling channels have no room, or the text cannot be coded";
-        break;
+        // the queue tries it until the phone takes it or its time is over
+        queueSms(n, number, message, what);
+        return;
     }
     case Cellular::MsgAction::Hold:
     {
@@ -1597,12 +1651,14 @@ void CellularWorker::consoleAction(const Cellular::MsgAction& msg)
                 .arg(msg.getNumber()).arg(bad), Cellular::MsgReportLog::Sms);
             return;
         }
-        const bool ok = n->station->system()->sendSms(number[0], number.substr(1), message);
-        if (ok) {
-            smsRecord(*n, false, msg.getNumber(), m_console.m_number, sentDcs(message), CellularSmsText::codesOf(message.text));
+        std::vector<uint8_t> coded;
+        if (!modemnmt::smsBuildDeliver(message, 0, coded))
+        {
+            log(n->id, QString("console SMS to %1: refused: the text cannot be coded (more than 160 characters)").arg(msg.getNumber()),
+                Cellular::MsgReportLog::Sms);
+            return;
         }
-        log(n->id, QString("console SMS to %1 from %2: %3").arg(msg.getNumber()).arg(m_console.m_number)
-            .arg(ok ? "\"" + msg.getText() + "\" on its way" : "refused (the phone is busy or unknown)"), Cellular::MsgReportLog::Sms);
+        queueSms(*n, number, message, QString("console SMS to %1 from %2 (\"%3\")").arg(msg.getNumber()).arg(m_console.m_number).arg(msg.getText()));
         return;
     }
     default:
@@ -1648,15 +1704,8 @@ int CellularWorker::sipMessage(const std::string& from, const std::string& to, c
             reason = "Not Acceptable Here";
             return 488;
         }
-        if (!n.station->system()->sendSms(r.dialled[0], r.dialled.substr(1), message))
-        {
-            log(n.id, what + ": refused (the phone is busy, or the calling channels have no room)", Cellular::MsgReportLog::Sms);
-            reason = "Busy Here";
-            return 486;
-        }
-        smsRecord(n, false, QString::fromStdString(r.dialled), QString::fromStdString(originator), sentDcs(message),
-            CellularSmsText::codesOf(message.text));
-        log(n.id, what + ": \"" + body + "\" on its way", Cellular::MsgReportLog::Sms);
+        // taken: the queue tries it until the phone takes it or its time is over
+        queueSms(n, r.dialled, message, what + " (\"" + body + "\")");
         reason = "Accepted";
         return 202;
     }
@@ -1774,6 +1823,64 @@ void CellularWorker::sendPostponed(Network& n)
     }
 }
 
+// A short message to an NMT phone: into the network's queue, kept for smsKeepS; out at once if the
+// phone can take it now (else when it can: see sendQueuedSms)
+void CellularWorker::queueSms(Network& n, const std::string& number, const modemnmt::SmsDeliver& message, const QString& what)
+{
+    Network::QueuedSms q;
+    q.number = number;
+    q.message = message;
+    q.what = what;
+    q.expires = QDateTime::currentMSecsSinceEpoch() + 1000LL * n.smsKeepS;
+    n.smsQueue.push_back(q);
+    sendQueuedSms(n);
+    // only what is over its time leaves the queue there: the last is this one
+    if (!n.smsQueue.back().inFlight) {
+        log(n.id, what + QString(": queued (the phone is busy, has a message before it, or the calling channels have no room; kept until %1)")
+            .arg(QDateTime::fromMSecsSinceEpoch(q.expires).toString("HH:mm:ss")), Cellular::MsgReportLog::Sms);
+    }
+}
+
+// The queue: what is over its time goes with a line; for each phone the first message, if none is in
+// flight and its time has come, goes (a phone that cannot take it now is tried again in 5 s)
+void CellularWorker::sendQueuedSms(Network& n)
+{
+    if (!n.station || n.smsQueue.empty()) {
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    std::set<std::string> seen;
+    for (auto it = n.smsQueue.begin(); it != n.smsQueue.end();)
+    {
+        Network::QueuedSms& q = *it;
+        const bool first = seen.insert(q.number).second;
+        if (!q.inFlight && now >= q.expires)
+        {
+            log(n.id, QString("%1: dropped: not delivered in %2 (%3 attempt(s))").arg(q.what)
+                .arg(n.smsKeepS >= 3600 ? QString("%1 h").arg(n.smsKeepS / 3600.0, 0, 'g', 3) : QString("%1 s").arg(n.smsKeepS))
+                .arg(q.attempts), Cellular::MsgReportLog::Sms);
+            it = n.smsQueue.erase(it);
+            continue;
+        }
+        if (first && !q.inFlight && now >= q.next)
+        {
+            if (n.station->system()->sendSms(q.number[0], q.number.substr(1), q.message))
+            {
+                q.inFlight = true;
+                q.attempts++;
+                smsRecord(n, false, QString::fromStdString(q.number), QString::fromStdString(q.message.originator), sentDcs(q.message),
+                    CellularSmsText::codesOf(q.message.text));
+                log(n.id, q.what + (q.attempts == 1 ? QString(": started") : QString(": attempt %1").arg(q.attempts)), Cellular::MsgReportLog::Sms);
+            }
+            else
+            {
+                q.next = now + 5000;
+            }
+        }
+        ++it;
+    }
+}
+
 // Digits of an identity: 1..9 and 10 for the digit 0 (NMT Doc 450-1 4.3.3).
 static bool identityDigits(uint64_t value, int digits)
 {
@@ -1804,6 +1911,18 @@ void CellularWorker::notePhone(Network& n, size_t index, const modemnmt::Frame& 
 
     const std::string id = modemnmt::valueToDigits(frame.msCountry, 1) + modemnmt::valueToDigits(frame.msNumber, 6);
     Cellular::MsgReportStatus::Phone& phone = n.phones[id];
+
+    // a phone heard again (first, or after 10 s): its queued messages go now, unless its memory is full
+    // (that waits for the phone to say it has room, or for the next try)
+    if ((phone.number.isEmpty() || phone.lastHeard.msecsTo(QDateTime::currentDateTime()) > 10000) && n.smsMemoryFull.count(id) == 0)
+    {
+        for (Network::QueuedSms& q : n.smsQueue)
+        {
+            if (q.number == id && !q.inFlight) {
+                q.next = 0;
+            }
+        }
+    }
 
     if (phone.number.isEmpty())
     {
@@ -2225,6 +2344,8 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
     n.name = add.m_name;
     n.config = add.m_config;
     n.smsCodepage = add.m_smsCodepage;
+    n.smsRetryS = std::max(5, add.m_smsRetryS);
+    n.smsKeepS = std::max(n.smsRetryS, add.m_smsKeepS);
 
     if (add.m_ampsFamily)
     {
@@ -2709,9 +2830,13 @@ void CellularWorker::processBatch(Radio& radio)
             m_sipGateway->pump(n.id, static_cast<int>(m_rx.length * modemcellular::kAudioSampleRate / modemnmt::NmtBaseStation::kAudioRate));
         }
 #endif
-        if (n.station) {
-            sendPostponed(n);           // NMT's short messages and indicators
-        } else {
+        if (n.station)
+        {
+            sendPostponed(n);           // NMT's indicators
+            sendQueuedSms(n);           // and short messages
+        }
+        else
+        {
             sendPostponedAmps(n);       // AMPS's orders to a phone that was busy
         }
         flushQuietTraces(n);
@@ -3112,6 +3237,10 @@ void CellularWorker::reportStatus(const Network& n)
             const auto info = n.callInfo.find(number);
             phone.state = QString("calling channel: %1%2").arg(info != n.callInfo.end() ? info->second.text + ": " : QString()).arg(step);
         });
+        // a phone with messages in the queue is listed too (not heard yet, gone)
+        for (const Network::QueuedSms& q : n.smsQueue) {
+            phones[q.number].number = QString::fromStdString(q.number);
+        }
         for (auto& p : phones)
         {
             Cellular::MsgReportStatus::Phone& phone = p.second;
@@ -3126,6 +3255,9 @@ void CellularWorker::reportStatus(const Network& n)
             phone.held = held != m_held.end() ? static_cast<int>(held->second.size()) : 0;
             const auto pending = n.pendingMwi.find(p.first);
             phone.pendingMwi = pending != n.pendingMwi.end() ? pending->second.flags : 0;
+            phone.queued = static_cast<int>(std::count_if(n.smsQueue.begin(), n.smsQueue.end(),
+                [&p](const Network::QueuedSms& q) { return q.number == p.first; }));
+            phone.memoryFull = n.smsMemoryFull.count(p.first) > 0;
             msg->m_phones.append(phone);
         }
     }

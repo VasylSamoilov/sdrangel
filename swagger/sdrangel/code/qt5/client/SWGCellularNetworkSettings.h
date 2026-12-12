@@ -101,6 +101,12 @@ public:
     QString* getSmsCodepage();
     void setSmsCodepage(QString* sms_codepage);
 
+    qint32 getSmsRetry();
+    void setSmsRetry(qint32 sms_retry);
+
+    qint32 getSmsKeep();
+    void setSmsKeep(qint32 sms_keep);
+
     QList<SWGCellularDialRule*>* getDialplan();
     void setDialplan(QList<SWGCellularDialRule*>* dialplan);
 
@@ -173,6 +179,12 @@ private:
 
     QString* sms_codepage;
     bool m_sms_codepage_isSet;
+
+    qint32 sms_retry;
+    bool m_sms_retry_isSet;
+
+    qint32 sms_keep;
+    bool m_sms_keep_isSet;
 
     QList<SWGCellularDialRule*>* dialplan;
     bool m_dialplan_isSet;

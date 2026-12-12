@@ -66,6 +66,10 @@ SWGCellularNetworkSettings::SWGCellularNetworkSettings() {
     m_smsc_number_isSet = false;
     sms_codepage = nullptr;
     m_sms_codepage_isSet = false;
+    sms_retry = 0;
+    m_sms_retry_isSet = false;
+    sms_keep = 0;
+    m_sms_keep_isSet = false;
     dialplan = nullptr;
     m_dialplan_isSet = false;
     call_limit = 0;
@@ -120,6 +124,10 @@ SWGCellularNetworkSettings::init() {
     m_smsc_number_isSet = false;
     sms_codepage = new QString("");
     m_sms_codepage_isSet = false;
+    sms_retry = 0;
+    m_sms_retry_isSet = false;
+    sms_keep = 0;
+    m_sms_keep_isSet = false;
     dialplan = new QList<SWGCellularDialRule*>();
     m_dialplan_isSet = false;
     call_limit = 0;
@@ -161,6 +169,8 @@ SWGCellularNetworkSettings::cleanup() {
     if(sms_codepage != nullptr) { 
         delete sms_codepage;
     }
+
+
     if(dialplan != nullptr) { 
         auto arr = dialplan;
         for(auto o: *arr) { 
@@ -221,6 +231,10 @@ SWGCellularNetworkSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&smsc_number, pJson["smscNumber"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&sms_codepage, pJson["smsCodepage"], "QString", "QString");
+    
+    ::SWGSDRangel::setValue(&sms_retry, pJson["smsRetry"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&sms_keep, pJson["smsKeep"], "qint32", "");
     
     
     ::SWGSDRangel::setValue(&dialplan, pJson["dialplan"], "QList", "SWGCellularDialRule");
@@ -302,6 +316,12 @@ SWGCellularNetworkSettings::asJsonObject() {
     }
     if(sms_codepage != nullptr && *sms_codepage != QString("")){
         toJsonValue(QString("smsCodepage"), sms_codepage, obj, QString("QString"));
+    }
+    if(m_sms_retry_isSet){
+        obj->insert("smsRetry", QJsonValue(sms_retry));
+    }
+    if(m_sms_keep_isSet){
+        obj->insert("smsKeep", QJsonValue(sms_keep));
     }
     if(dialplan && dialplan->size() > 0){
         toJsonArray((QList<void*>*)dialplan, obj, "dialplan", "SWGCellularDialRule");
@@ -509,6 +529,26 @@ SWGCellularNetworkSettings::setSmsCodepage(QString* sms_codepage) {
     this->m_sms_codepage_isSet = true;
 }
 
+qint32
+SWGCellularNetworkSettings::getSmsRetry() {
+    return sms_retry;
+}
+void
+SWGCellularNetworkSettings::setSmsRetry(qint32 sms_retry) {
+    this->sms_retry = sms_retry;
+    this->m_sms_retry_isSet = true;
+}
+
+qint32
+SWGCellularNetworkSettings::getSmsKeep() {
+    return sms_keep;
+}
+void
+SWGCellularNetworkSettings::setSmsKeep(qint32 sms_keep) {
+    this->sms_keep = sms_keep;
+    this->m_sms_keep_isSet = true;
+}
+
 QList<SWGCellularDialRule*>*
 SWGCellularNetworkSettings::getDialplan() {
     return dialplan;
@@ -609,6 +649,12 @@ SWGCellularNetworkSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(sms_codepage && *sms_codepage != QString("")){
+            isObjectUpdated = true; break;
+        }
+        if(m_sms_retry_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_sms_keep_isSet){
             isObjectUpdated = true; break;
         }
         if(dialplan && (dialplan->size() > 0)){

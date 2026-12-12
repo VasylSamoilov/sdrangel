@@ -5724,6 +5724,14 @@ margin-bottom: 20px;
       "type" : "string",
       "description" : "NMT: the character set of the short messages to the phones, as vendor/model/codepage of the paging codepages of protocol nmt (generic/generic/cyrillic, nokia/generic/cyrillic, generic/generic/baltic, generic/generic/central, generic/generic/western, generic/generic/thai); empty for the GSM default alphabet. A message with a character the set has not is refused."
     },
+    "smsRetry" : {
+      "type" : "integer",
+      "description" : "NMT: seconds after which a short message the phone did not take (no answer to the page, no channel, not acknowledged, its memory full) is tried again (at least 5; a busy phone is tried again in 5 s, a phone heard again or saying it has room at once)."
+    },
+    "smsKeep" : {
+      "type" : "integer",
+      "description" : "NMT: seconds a short message stays in the queue (its time to live), then it is dropped (at least smsRetry)."
+    },
     "dialplan" : {
       "type" : "array",
       "description" : "The rules of the network's dialplan, in order: the first that matches a dialled number takes the call; a number no rule takes is refused as unknown. Given, it replaces all rules. Changing them does not restart the network.",

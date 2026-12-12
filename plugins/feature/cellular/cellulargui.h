@@ -119,6 +119,8 @@ private:
     QCheckBox *m_clock;
     QLineEdit *m_smsc;
     QComboBox *m_smsCodepage;               // "vendor/model/codepage" of protocol nmt in the data
+    QSpinBox *m_smsRetry;                   // s
+    QSpinBox *m_smsKeep;                    // min
     QComboBox *m_rxDeviceSet;               // item data: the index of the device set
     QComboBox *m_txDeviceSet;
 };
