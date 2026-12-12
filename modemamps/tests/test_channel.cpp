@@ -71,17 +71,18 @@ struct Bench
     double vc2Power = 0.0;
     double t = 0.0;
 
-    static AmpsSystemConfig config()
+    static AmpsSystemConfig config(int dcc = 0)
     {
         AmpsSystemConfig c;
         c.si.sid = 54;
+        c.si.dcc = static_cast<uint8_t>(dcc);
         c.channels = {{353, AmpsChannelType::ControlPaging, 0}, {356, AmpsChannelType::Voice, 0},
             {359, AmpsChannelType::Voice, 1}};
         return c;
     }
 
-    Bench() :
-        system(clock, config()),
+    explicit Bench(int dcc = 0) :
+        system(clock, config(dcc)),
         cc(system, 0, kRate),
         vc(system, 1, kRate),
         vc2(system, 2, kRate)
@@ -702,6 +703,19 @@ static void testForeignColourCode()
     b.phone.send(reccMessage(0, registrationWords()));
     b.run(1.0);
     CHECK(b.registrations == 2);
+
+    // a network on DCC 1 (the B presets): its own phones taken, those on DCC 0 not
+    Bench one(1);
+    one.run(0.5);
+    one.phone.send(reccMessage(0, registrationWords()));
+    one.run(1.0);
+    CHECK(one.registrations == 0);
+    one.phone.send(reccMessage(1, registrationWords()));
+    one.run(1.0);
+    CHECK(one.registrations == 1);
+    one.phone.send(reccMessage(1, originationWords()));
+    one.run(1.0);
+    CHECK(one.calls.size() == 1);
 }
 
 int main()

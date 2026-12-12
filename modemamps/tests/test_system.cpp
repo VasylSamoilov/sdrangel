@@ -250,6 +250,20 @@ static void testForeignSat()
     CHECK(n.system.transactions()[0].state == AmpsSystem::State::MoAssignConfirm);
     n.system.satChanged(kVc, 0);
     CHECK(n.system.transactions()[0].state == AmpsSystem::State::Call && n.system.mode(kVc) == AmpsMode::Audio);
+
+    // a voice channel on SAT 1 (the B presets): designated with SAT 1, confirmed by SAT 1 only
+    AmpsSystemConfig c = Network::config();
+    c.channels[1].scc = 1;
+    modemcellular::SampleClock clock(48000.0);
+    AmpsSystem system(clock, c);
+    system.setCallHandler([](const AmpsSubscriber&, const std::string&) { return true; });
+    system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+    CHECK(system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "SCC") == 1);
+    system.nextFocc(kCc, m);
+    system.satChanged(kVc, 0);
+    CHECK(system.transactions()[0].state == AmpsSystem::State::MoAssignConfirm);
+    system.satChanged(kVc, 1);
+    CHECK(system.transactions()[0].state == AmpsSystem::State::Call);
 }
 
 // No SAT on the voice channel within 5 s: our release on the FVC, again and again, the network told;
