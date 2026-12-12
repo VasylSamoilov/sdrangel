@@ -27,6 +27,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QRegularExpressionValidator>
 #include <QSpinBox>
 #include <QStandardItemModel>
@@ -61,12 +62,14 @@ QLabel *label(QWidget *parent, const QString& text)
     return new QLabel(text, parent);
 }
 
-void disableItem(QComboBox *box, int index, const QString& tip)
+// an entry the system does not have: not shown (its index stays, the indexes are the rule's values)
+void hideItem(QComboBox *box, int index)
 {
-    if (QStandardItemModel *model = qobject_cast<QStandardItemModel*>(box->model()))
-    {
+    if (QListView *view = qobject_cast<QListView*>(box->view())) {
+        view->setRowHidden(index, true);
+    }
+    if (QStandardItemModel *model = qobject_cast<QStandardItemModel*>(box->model())) {
         model->item(index)->setEnabled(false);
-        model->item(index)->setToolTip(tip);
     }
 }
 
@@ -318,8 +321,14 @@ CellularRuleDialog::CellularRuleDialog(const CellularDialRule& rule, bool amps, 
     form->addRow("Cause", m_causeRow);
     if (m_amps)
     {
-        disableItem(m_match, CellularDialRule::MatchSmsCentre, "NMT only: AMPS has no short messages");
-        disableItem(m_target, CellularDialRule::TargetSmsCentre, "NMT only: AMPS has no short messages");
+        // AMPS, TACS and JTACS have no short messages: no SMS centre to match or to go to
+        hideItem(m_match, CellularDialRule::MatchSmsCentre);
+        hideItem(m_target, CellularDialRule::TargetSmsCentre);
+        m_match->setToolTip("Which dialled numbers the rule takes. A phone of this network: one registered here, or a "
+            "number of 10 digits, which is paged");
+        m_target->setToolTip("Where the call goes, with the dialled number as rewritten: the phone of that number on "
+            "this network (paged if it is not registered), the console, echo or music, refused with the tone of a "
+            "cause, or out by the SIP connection (the SIP button; a call that came by SIP is not sent back)");
     }
 
     // the echo

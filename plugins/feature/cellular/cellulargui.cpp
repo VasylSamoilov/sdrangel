@@ -3136,6 +3136,12 @@ void CellularGUI::showNumbers()
     m_callLimit->setEnabled(n != nullptr);
     m_callLimit->setValue(n ? n->m_callLimitS : 0);
     m_doApplySettings = apply;
+    // AMPS, TACS and JTACS have no short messages
+    if (m_testCaller)
+    {
+        m_testCaller->setToolTip(n && n->isAmpsFamily() ? QString("The calling phone")
+            : QString("The calling phone (its own SMS centre from the book counts for the SMS centre rule)"));
+    }
 
     const int rows = n ? n->m_dialplan.size() : 0;
     m_rules->setRowCount(rows);
