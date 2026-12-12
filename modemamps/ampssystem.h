@@ -257,7 +257,7 @@ public:
     };
     std::vector<TransactionInfo> transactions() const;
     static const char *stateName(State state);
-    // the phones that registered (and did not power down since), by number
+    // the phones that registered, or registered by a call (R 1, 553-A 2.6.3.8), and did not power down since, by number
     size_t registeredCount() const { return m_registered.size(); }
     void forEachRegistered(const std::function<void(const AmpsSubscriber&)>& function) const
     {
@@ -288,6 +288,7 @@ private:
     void assignVoiceChannel(Transaction* transaction);
     void release(Transaction* transaction, bool tellNetwork);
     void callFailed(Transaction* transaction, modemcellular::Cause cause);
+    void registeredByAccess(const AmpsSubscriber& subscriber);
     void phoneReleased(Transaction* transaction);
     // message: the words of a longer one (flash with info), else the order word is made
     void askCalledAddress(Transaction* transaction);

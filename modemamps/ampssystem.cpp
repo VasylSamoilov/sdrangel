@@ -499,6 +499,27 @@ void AmpsSystem::assignVoiceChannel(Transaction* t)
     }
 }
 
+// A phone that took the initial voice channel designation of its origination or page response
+// registers by it when its R is 1 (553-A 2.6.3.8, the "success" of the autonomous registration
+// update 2.6.3.11). R is REGH at home and REGR roaming, which only the phone knows: counted when
+// both are 1.
+void AmpsSystem::registeredByAccess(const AmpsSubscriber& subscriber)
+{
+    if (!m_config.si.regh || !m_config.si.regr) {
+        return;
+    }
+    const std::string number = subscriber.number(m_config.variant);
+    const bool known = m_registered.count(number) != 0;
+    m_registered[number] = subscriber;
+    if (!known)
+    {
+        log(number + ": registered by its call (R 1)");
+        if (m_registrationHandler) {
+            m_registrationHandler(subscriber, false);
+        }
+    }
+}
+
 void AmpsSystem::callFailed(Transaction* t, modemcellular::Cause cause)
 {
     if (t->mt)
@@ -680,6 +701,7 @@ void AmpsSystem::satChanged(int channel, int scc)
     {
         t->timer.stop();
         t->kind = TimerKind::None;
+        registeredByAccess(t->subscriber);
         setState(t, State::Call);
         c.mode = AmpsMode::Audio;
         return;
@@ -689,6 +711,7 @@ void AmpsSystem::satChanged(int channel, int scc)
         // the phone is on the voice channel: the alert order
         t->timer.stop();
         t->kind = TimerKind::None;
+        registeredByAccess(t->subscriber);
         t->alertTry = 1;
         setState(t, State::MtAlert);
         c.mode = AmpsMode::Frame;

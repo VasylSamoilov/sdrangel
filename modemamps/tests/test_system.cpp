@@ -194,6 +194,43 @@ static void testSatBeforeAssignment()
         && n.system.mode(kVc) == AmpsMode::Audio);
 }
 
+// A phone that calls and takes its voice channel registered by it (R 1: REGH and REGR); its power
+// down takes it off. With REGR 0 the network cannot know the phone's R: not counted. A call that
+// does not reach the voice channel does not count.
+static void testRegisteredByCall()
+{
+    {
+        Network n;
+        connect(n);
+        CHECK(n.system.registeredCount() == 1 && n.registrations == 1);
+        n.system.receivedRecc(kCc, [] { ReccMessage m = phone(1, kOrderRegistration, 0, ""); m.msgType = 1; m.ordq = 3; return m; }());
+        CHECK(n.system.registeredCount() == 0);
+    }
+    {
+        AmpsSystemConfig c = Network::config();
+        c.si.regr = 0;
+        modemcellular::SampleClock clock(48000.0);
+        AmpsSystem system(clock, c);
+        system.setCallHandler([](const AmpsSubscriber&, const std::string&) { return true; });
+        FoccMessage m;
+        system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+        system.nextFocc(kCc, m);
+        system.nextFocc(kCc, m);
+        system.satChanged(kVc, 0);
+        CHECK(system.transactions().size() == 1 && system.transactions()[0].state == AmpsSystem::State::Call);
+        CHECK(system.registeredCount() == 0);
+    }
+    {
+        Network n;
+        FoccMessage m;
+        n.system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+        n.system.nextFocc(kCc, m);
+        n.system.nextFocc(kCc, m);
+        n.wait(12.0);                       // no SAT: released
+        CHECK(n.system.registeredCount() == 0 && n.registrations == 0);
+    }
+}
+
 // A phone of another base station (or its image in the receiver) on the voice channel just
 // designated: its SAT is not the channel's and does not confirm it, also when it is there before
 // the designation is out; the channel's own SAT does.
@@ -891,6 +928,7 @@ int main()
     testRefused();
     testSatBeforeAssignment();
     testForeignSat();
+    testRegisteredByCall();
     testNoSat();
     testNetworkRelease();
     testSatFade();
