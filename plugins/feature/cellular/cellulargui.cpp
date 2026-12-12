@@ -598,7 +598,44 @@ void CellularNetworkDialog::showSidPlace()
         }
     }
     m_sidPlace->setText(text);
-    m_sidPlace->setVisible(!text.isEmpty());
+    setRowShown(m_sidPlace, !text.isEmpty() && ampsFamily());
+}
+
+void CellularNetworkDialog::setRowShown(QWidget *field, bool shown)
+{
+    const auto it = m_formRows.find(field);
+
+    if (it == m_formRows.end() || it->index < 0)    // not a row of its own
+    {
+        field->setVisible(shown);
+        return;
+    }
+    if (it->in == shown) {
+        return;
+    }
+    if (shown)
+    {
+        int at = it->index;
+        for (const FormRow& other : m_formRows) {
+            at -= (!other.in && other.index >= 0 && other.index < it->index) ? 1 : 0;
+        }
+        if (it->label) {
+            m_form->insertRow(at, it->label, field);
+        } else {
+            m_form->insertRow(at, field);
+        }
+    }
+    else
+    {
+        const QFormLayout::TakeRowResult taken = m_form->takeRow(field);
+        delete taken.labelItem;
+        delete taken.fieldItem;
+    }
+    it->in = shown;
+    field->setVisible(shown);
+    if (it->label) {
+        it->label->setVisible(shown);
+    }
 }
 
 void CellularNetworkDialog::showSystem()
@@ -606,9 +643,6 @@ void CellularNetworkDialog::showSystem()
     const bool isAmps = ampsFamily();
     const modemamps::AmpsVariant variant = ampsVariant();
 
-    if (QLabel *label = qobject_cast<QLabel*>(m_form->labelForField(m_sid))) {
-        label->setText(variant == modemamps::AmpsVariant::Amps ? "SID" : "AID");
-    }
     // AMPS sends SID 0 as it is; TACS and JTACS take a default for 0
     m_sid->setSpecialValueText(variant == modemamps::AmpsVariant::Tacs ? "default (band A 2051, band B 3600)"
         : variant == modemamps::AmpsVariant::Jtacs ? "default (1)" : "");
@@ -616,19 +650,26 @@ void CellularNetworkDialog::showSystem()
         ? "The power level the phones send with 0..7, 4 dB apart, 0 the strongest"
         : "The power level the phones send with 0..7, 0 the strongest (the steps of TACS not checked against its standard)");
 
-    for (QWidget *w : m_nmtRows)
+    if (m_formRows.isEmpty())
     {
-        w->setVisible(!isAmps);
-        if (QWidget *label = m_form->labelForField(w)) {
-            label->setVisible(!isAmps);
+        // the first time all rows are in the form: their places
+        for (QWidget *w : m_nmtRows + m_ampsRows)
+        {
+            FormRow row;
+            QFormLayout::ItemRole role;
+            m_form->getWidgetPosition(w, &row.index, &role);
+            row.label = m_form->labelForField(w);
+            m_formRows.insert(w, row);
         }
     }
-    for (QWidget *w : m_ampsRows)
-    {
-        w->setVisible(isAmps);
-        if (QWidget *label = m_form->labelForField(w)) {
-            label->setVisible(isAmps);
-        }
+    for (QWidget *w : m_nmtRows) {
+        setRowShown(w, !isAmps);
+    }
+    for (QWidget *w : m_ampsRows) {
+        setRowShown(w, isAmps);
+    }
+    if (QLabel *label = qobject_cast<QLabel*>(m_formRows.value(m_sid).label)) {
+        label->setText(variant == modemamps::AmpsVariant::Amps ? "SID" : "AID");
     }
     showSidPlace();
     // the grid and its legend: the types of the system
@@ -1161,6 +1202,17 @@ void CellularGUI::fitHeight()
 void CellularGUI::resizeEvent(QResizeEvent *event)
 {
     FeatureGUI::resizeEvent(event);
+    // a narrow window: the Mobiles tab is one column, the state of a phone a chip under its name
+    // (the Call section has the state in full and the speech of the selected phone)
+    const bool narrow = width() < kNarrowWidth;
+    if (m_phones && m_phones->isColumnHidden(MobileState) != narrow)
+    {
+        m_phones->setColumnHidden(MobileState, narrow);
+        m_phones->setColumnHidden(MobileSpeech, narrow);
+        m_phones->horizontalHeader()->setSectionResizeMode(MobileName, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+        showMobiles();
+        m_phones->resizeRowsToContents();
+    }
     fitHeight();
 }
 
@@ -2682,6 +2734,10 @@ void CellularGUI::showMobiles()
         const QString state = liveText(k.number, network, colour, line, r);
         const QString name = r ? QString::fromStdString(r->value(modemnmt::NmtPhoneRecord::Name)) : QString();
         QStringList chips;
+        // a narrow window has no State column: the state is the first chip, in its colour
+        if (m_phones->isColumnHidden(MobileState)) {
+            chips << QString("%1|%2").arg(state).arg(colour.darker(180).name());
+        }
         if (r)
         {
             if (!r->areas.empty()) {

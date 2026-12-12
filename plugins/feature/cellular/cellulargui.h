@@ -91,6 +91,16 @@ private:
     QFormLayout *m_form;
     QList<QWidget*> m_nmtRows;              // the fields only NMT has
     QList<QWidget*> m_ampsRows;             // and AMPS
+    // A row that is not shown is taken out of the form and put back at its place: a hidden row
+    // keeps its spacing in the form, and the rows of the other system left a gap.
+    struct FormRow
+    {
+        QWidget *label = nullptr;
+        int index = -1;                     // its row with all rows in the form
+        bool in = true;
+    };
+    QMap<QWidget*, FormRow> m_formRows;     // the rows of one system, by their field
+    void setRowShown(QWidget *field, bool shown);
     QSpinBox *m_sid;
     QLabel *m_sidPlace;
     QSpinBox *m_dcc;
@@ -230,7 +240,8 @@ private:
     QString m_sipStatus;        // the connection's last state ("registered at ..."), from the log
     QTabWidget *m_tabs;
     // Mobiles
-    QTableWidget *m_phones;
+    QTableWidget *m_phones = nullptr;
+    static constexpr int kNarrowWidth = 520;    // below it the Mobiles tab is one column
     modemnmt::NmtPhoneBook m_book;              // a copy of the feature's, for presets and the table
     QMap<QString, CellularSpeechSeen> m_speech; // the call meters, by number: the last report of its call
     // the Call section: the followed call drawn large, its phone's radio line and log
