@@ -1574,8 +1574,9 @@ void CellularWorker::consoleAction(const Cellular::MsgAction& msg)
 
 // A short message by SIP for a number: to the phone of the first NMT network whose dialplan takes
 // the number as a phone, from the caller as the rule gives it, in the network's SMS codepage. A
-// character the codepage has not: refused (488); no such phone 404; a phone that cannot take it now
-// (busy, no room on the calling channels) 486.
+// character the codepage has not, more than 160 characters, a sender without digits: refused (488);
+// no such phone 404; a phone that cannot take it now (busy, no room on the calling channels) 486,
+// as the tester's own message (one attempt).
 int CellularWorker::sipMessage(const std::string& from, const std::string& to, const std::string& text, std::string& reason)
 {
     const QString body = QString::fromUtf8(text.data(), static_cast<int>(text.size()));
@@ -1596,6 +1597,16 @@ int CellularWorker::sipMessage(const std::string& from, const std::string& to, c
         if (!bad.isEmpty())
         {
             log(n.id, what + QString(": refused: '%1' has no code in the SMS codepage of the network").arg(bad), Cellular::MsgReportLog::Sms);
+            reason = "Not Acceptable Here";
+            return 488;
+        }
+        // what a short message cannot carry: more than 160 characters, a sender without digits (a name)
+        std::vector<uint8_t> coded;
+        if (!modemnmt::smsBuildDeliver(message, 0, coded))
+        {
+            const bool tooLong = CellularSmsText::codesOf(message.text).size() > 160;
+            log(n.id, what + (tooLong ? ": refused: longer than the 160 characters of a short message"
+                : ": refused: the sender has no number a short message can carry"), Cellular::MsgReportLog::Sms);
             reason = "Not Acceptable Here";
             return 488;
         }
