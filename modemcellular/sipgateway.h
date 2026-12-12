@@ -110,6 +110,19 @@ public:
     // samples (8 kHz) of speech go each way for each SIP call of this network.
     void pump(int network, int count);
 
+    // A short message that came by SIP (MESSAGE, text/plain, UTF-8) from a number for a number: the
+    // owner delivers it (a phone of a network, in the phone's character set) and says how, as the
+    // SIP status of the answer and its reason: 202 taken, 404 no such phone, 488 a character the
+    // phone's set has not (the message is refused), 503 not now. Called in the owner's thread (in
+    // pump()); set before start(). Without a handler messages are refused (503).
+    using MessageHandler = std::function<int(const std::string& from, const std::string& to, const std::string& text,
+        std::string& reason)>;
+    void setMessageHandler(MessageHandler handler);
+    // A short message of a network's phone out by SIP: from its number (an account sends as itself)
+    // to a number at the server, the text in UTF-8. The result comes as an event. False if the SIP
+    // thread does not run.
+    bool sendMessage(int network, const std::string& from, const std::string& to, const std::string& text);
+
     // "registered at host as user", "not registered: 403 Forbidden", "listening on 192.0.2.1:5060"
     std::string status() const;
     int callCount() const;

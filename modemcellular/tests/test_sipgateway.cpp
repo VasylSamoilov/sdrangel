@@ -19,8 +19,9 @@
 // of A dials a phone of B by a rule to SIP. The two ends differ (codec order, payload types) so
 // each must send with the other's. The call rings, is answered, carries a tone each way (level,
 // frequency, no gap for 10 s), and ends from either side; a busy phone and an unknown number come
-// back at once with their causes; two calls at once.
+// back at once with their causes; two calls at once; short messages (MESSAGE) with their answers.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -302,6 +303,27 @@ int main()
     sb.l16PayloadType = 96;
     sb.eventPayloadType = 101;
     std::string error;
+    // B's owner takes short messages: for 3222222 if its set has every character (no heart), else 488;
+    // another number 404. The thread is the network's (pump), as the worker's
+    struct Received { std::string from, to, text; bool ownerThread; };
+    std::vector<Received> messages;
+    std::thread::id bOwner;
+    sipB.setMessageHandler([&](const std::string& from, const std::string& to, const std::string& text, std::string& reason) {
+        std::lock_guard<std::mutex> l(logMutex);
+        messages.push_back({from, to, text, std::this_thread::get_id() == bOwner});
+        if (to != "3222222")
+        {
+            reason = "Not Found";
+            return 404;
+        }
+        if (text.find("\xE2\x99\xA5") != std::string::npos)
+        {
+            reason = "Not Acceptable Here";
+            return 488;
+        }
+        reason = "Accepted";
+        return 202;
+    });
     CHECK(sipB.start(sb, error));
 
     SipSettings sa;
@@ -418,6 +440,32 @@ int main()
     CHECK(waitFor([&]() { std::lock_guard<std::mutex> l(b2.mutex); return b2.ringing; }, 3000));
     a1.hangUp();
     CHECK(waitFor([&]() { std::lock_guard<std::mutex> l(b2.mutex); return b2.ref == 0 && !b2.ringing; }, 3000));
+
+    // 6: short messages A -> B: taken (Cyrillic in UTF-8), refused for a character, an unknown number;
+    // each answer reaches A's log; the text arrives as sent
+    {
+        std::lock_guard<std::mutex> l(logMutex);
+        bOwner = b1.owner;
+    }
+    const std::string text = "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD1\x96\xD1\x82, SIP";      // "Привіт, SIP"
+    CHECK(sipA.sendMessage(1, "3111111", "3222222", text));
+    CHECK(sipA.sendMessage(1, "3111111", "3222222", "I \xE2\x99\xA5 NMT"));
+    CHECK(sipA.sendMessage(1, "3111111", "3999999", "nobody"));
+    auto logged = [&](const std::string& what) {
+        std::lock_guard<std::mutex> l(logMutex);
+        return std::any_of(logA.begin(), logA.end(), [&what](const std::string& t) { return t.find(what) != std::string::npos; });
+    };
+    CHECK(waitFor([&]() { return logged("3111111 -> 3222222: taken: 202") && logged("3111111 -> 3222222: not taken: 488")
+        && logged("3111111 -> 3999999: not taken: 404"); }, 3000));
+    {
+        std::lock_guard<std::mutex> l(logMutex);
+        CHECK(messages.size() == 3);
+        if (messages.size() == 3)
+        {
+            CHECK(messages[0].from == "3111111" && messages[0].to == "3222222" && messages[0].text == text);
+            CHECK(messages[0].ownerThread && messages[1].ownerThread && messages[2].ownerThread);
+        }
+    }
 
     // the router called the phones only in their networks' threads
     const int foreign = a1.foreign + a2.foreign + b1.foreign + b2.foreign;

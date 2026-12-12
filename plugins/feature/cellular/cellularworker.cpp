@@ -536,9 +536,22 @@ void CellularWorker::setHandlers(Network& n)
             learnCentre(subscriber);
             smsRecord(n, true, numberText(subscriber), QString::fromStdString(message.destination), message.dcs, message.codes);
             // the text with the codepage of its DCS (GSM, or the NMT Character Set of an 8-bit message)
+            const QString text = CellularSmsText::decode(message.dcs, message.codes);
             log(id, QString("SMS from %1 to %2: %3").arg(numberText(subscriber))
-                .arg(QString::fromStdString(message.destination)).arg(CellularSmsText::decode(message.dcs, message.codes)),
+                .arg(QString::fromStdString(message.destination)).arg(text),
                 Cellular::MsgReportLog::Sms);
+#ifdef CELLULAR_SIP
+            // a number the network's dialplan sends to SIP: the message goes on there, in UTF-8 (the
+            // centre takes it either way: the result of SIP is in the log)
+            if (m_sipGateway && n.cellular)
+            {
+                const std::string caller = numberText(subscriber).toStdString();
+                const modemcellular::Dialplan::Result r = n.cellular->route(caller, message.destination);
+                if (r.rule > 0 && r.target == modemcellular::DialRule::Target::Sip) {
+                    m_sipGateway->sendMessage(id, r.caller.empty() ? caller : r.caller, r.dialled, text.toUtf8().toStdString());
+                }
+            }
+#endif
             return 0;
         },
         [this, id](const modemnmt::NmtSubscriber& subscriber, modemnmt::NmtServiceEnd result, uint8_t cause) {
@@ -1319,6 +1332,10 @@ void CellularWorker::setSip(const CellularSip& sip)
     m_sipGateway->setEventHandler([this](int network, const std::string& text) {
         log(network, QString::fromStdString(text), Cellular::MsgReportLog::Network);
     });
+    // in the pump of a network: the worker's thread
+    m_sipGateway->setMessageHandler([this](const std::string& from, const std::string& to, const std::string& text, std::string& reason) {
+        return sipMessage(from, to, text, reason);
+    });
     std::string error;
     if (!m_sipGateway->start(s, error))
     {
@@ -1553,6 +1570,51 @@ void CellularWorker::consoleAction(const Cellular::MsgAction& msg)
     default:
         return;
     }
+}
+
+// A short message by SIP for a number: to the phone of the first NMT network whose dialplan takes
+// the number as a phone, from the caller as the rule gives it, in the network's SMS codepage. A
+// character the codepage has not: refused (488); no such phone 404; a phone that cannot take it now
+// (busy, no room on the calling channels) 486.
+int CellularWorker::sipMessage(const std::string& from, const std::string& to, const std::string& text, std::string& reason)
+{
+    const QString body = QString::fromUtf8(text.data(), static_cast<int>(text.size()));
+    for (std::unique_ptr<Network>& np : m_networks)
+    {
+        Network& n = *np;
+        if (!n.station || !n.cellular) {
+            continue;
+        }
+        const modemcellular::Dialplan::Result r = n.cellular->route(from, to);
+        if (r.rule == 0 || r.target != modemcellular::DialRule::Target::Phone || r.dialled.size() != 7) {
+            continue;
+        }
+        const std::string originator = r.caller.empty() ? from : r.caller;
+        const QString what = QString("SMS by SIP from %1 to %2").arg(QString::fromStdString(originator)).arg(QString::fromStdString(r.dialled));
+        QString bad;
+        const modemnmt::SmsDeliver message = deliverMessage(n.smsCodepage, originator, body, bad);
+        if (!bad.isEmpty())
+        {
+            log(n.id, what + QString(": refused: '%1' has no code in the SMS codepage of the network").arg(bad), Cellular::MsgReportLog::Sms);
+            reason = "Not Acceptable Here";
+            return 488;
+        }
+        if (!n.station->system()->sendSms(r.dialled[0], r.dialled.substr(1), message))
+        {
+            log(n.id, what + ": refused (the phone is busy, or the calling channels have no room)", Cellular::MsgReportLog::Sms);
+            reason = "Busy Here";
+            return 486;
+        }
+        smsRecord(n, false, QString::fromStdString(r.dialled), QString::fromStdString(originator), sentDcs(message),
+            CellularSmsText::codesOf(message.text));
+        log(n.id, what + ": \"" + body + "\" on its way", Cellular::MsgReportLog::Sms);
+        reason = "Accepted";
+        return 202;
+    }
+    log(0, QString("SMS by SIP from %1 to %2: refused: no network has such a phone").arg(QString::fromStdString(from))
+        .arg(QString::fromStdString(to)), Cellular::MsgReportLog::Sms);
+    reason = "Not Found";
+    return 404;
 }
 
 void CellularWorker::reportConsole()

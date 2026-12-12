@@ -344,6 +344,8 @@ private:
     void setSip(const CellularSip& sip);
     void attachSip(Network& n);
     void retireSip();
+    // a short message by SIP for a number: the SIP status of the answer (in the worker's thread)
+    int sipMessage(const std::string& from, const std::string& to, const std::string& text, std::string& reason);
     CellularSip m_sip;
 #ifdef CELLULAR_SIP
     std::unique_ptr<modemcellular::SipGateway> m_sipGateway;

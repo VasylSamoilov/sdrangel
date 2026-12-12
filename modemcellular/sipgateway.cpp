@@ -173,6 +173,8 @@ struct SipGateway::Impl
             Release,
             Failed,
             SetupDone,      // the owner placed an incoming call in a network (or could not)
+            Message,        // a short message of a network's phone out by SIP
+            MessageDone,    // the owner's answer to a message that came in
             RemoveNetwork,
             Stop
         };
@@ -182,8 +184,33 @@ struct SipGateway::Impl
         std::string caller;
         std::string dialled;
         Cause cause = Cause::Normal;
-        int call = 0;       // SetupDone: the SIP call
+        int call = 0;       // SetupDone: the SIP call; MessageDone: the message
         bool ok = false;    // SetupDone
+        std::string text;   // Message: the text (UTF-8); MessageDone: the reason of the answer
+        int code = 0;       // MessageDone: the SIP status of the answer
+    };
+
+    // a short message that came in, until the owner's answer goes out: its server transaction
+    // (holds the request, takes its repeats)
+    struct InMessage
+    {
+        const struct sip_msg *msg = nullptr;
+        struct sip_strans *st = nullptr;
+        std::string peer;                   // for the log: "615 -> 3726136"
+    };
+
+    // a short message going out, until its final answer
+    struct OutMessage
+    {
+        Impl *impl = nullptr;
+        int id = 0;
+        int network = 0;
+        std::string peer;
+        std::string body;
+        struct sip_dialog *dlg = nullptr;
+        struct sip_auth *auth = nullptr;
+        struct sip_request *req = nullptr;
+        struct sip_loopstate ls{};
     };
 
     // The speech of a call between the SIP thread (RTP) and the owner's thread (pump: the router)
@@ -628,6 +655,12 @@ struct SipGateway::Impl
         case Command::SetupDone:
             setupDone(command);
             break;
+        case Command::Message:
+            messageOut(command);
+            break;
+        case Command::MessageDone:
+            messageAnswer(command.call, command.code, command.text);
+            break;
         case Command::Alerting:
         case Command::Answer:
         case Command::Release:
@@ -834,6 +867,18 @@ struct SipGateway::Impl
             }
         }
         freeDead();
+        // messages: those waiting for the owner are refused, those going out are given up
+        std::vector<int> waiting;
+        for (const auto& m : m_inMessages) {
+            waiting.push_back(m.first);
+        }
+        for (int id : waiting) {
+            messageAnswer(id, 503, "Service Unavailable");
+        }
+        for (auto& m : m_outMessages) {
+            freeOut(*m.second);
+        }
+        m_outMessages.clear();
         // unregister (the destructor sends it): the BYEs and the REGISTER go out at once; their
         // answers are waited for at most 0.5 s
         m_reg = static_cast<struct sipreg *>(mem_deref(m_reg));
@@ -1231,7 +1276,181 @@ struct SipGateway::Impl
             sip_treply(nullptr, impl.m_sip, msg, 200, "OK");
             return true;
         }
+        if (pl_strcmp(&msg->met, "MESSAGE") == 0)
+        {
+            impl.messageIn(msg);
+            return true;
+        }
         return false;
+    }
+
+    // ---- short messages ----
+
+    // A MESSAGE (RFC 3428) for a number: text/plain in UTF-8 (or US-ASCII, its subset). The owner
+    // delivers it (its handler: a phone of a network, the text in the phone's character set); the
+    // answer waits for it, the server transaction takes the request's repeats meanwhile.
+    void messageIn(const struct sip_msg *msg)
+    {
+        if (!allowed(msg->src))
+        {
+            event(0, "SIP: a message from " + saText(msg->src, true) + " refused: not an allowed address");
+            sip_treply(nullptr, m_sip, msg, 403, "Forbidden");
+            return;
+        }
+        bool networks;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            networks = !m_networks.empty();
+        }
+        if (m_stopping || !networks || !m_messageHandler)
+        {
+            sip_treply(nullptr, m_sip, msg, 503, "Service Unavailable");
+            return;
+        }
+        const bool account = m_settings.mode == SipSettings::Mode::Account;
+        const std::string number = account ? (m_settings.incomingNumber.empty() ? m_settings.user : m_settings.incomingNumber)
+            : plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+        const std::string from = plText(msg->from.uri.user);
+        const std::string peer = (from.empty() ? std::string("?") : from) + " -> " + number;
+        if (number.empty())
+        {
+            sip_treply(nullptr, m_sip, msg, 404, "Not Found");
+            return;
+        }
+        struct pl charset;
+        const bool text = msg_ctype_cmp(&msg->ctyp, "text", "plain");
+        const bool utf8 = msg_param_decode(&msg->ctyp.params, "charset", &charset) != 0
+            || pl_strcasecmp(&charset, "utf-8") == 0 || pl_strcasecmp(&charset, "us-ascii") == 0;
+        if (!text || !utf8)
+        {
+            // "is typing" notices (RFC 3994) are refused without a line in the log
+            if (!msg_ctype_cmp(&msg->ctyp, "application", "im-iscomposing+xml")) {
+                event(0, "SIP: message " + peer + " refused: not plain text in UTF-8");
+            }
+            sip_replyf(m_sip, msg, 415, "Unsupported Media Type", "Accept: text/plain\r\nContent-Length: 0\r\n\r\n");
+            return;
+        }
+        const std::string body(reinterpret_cast<const char *>(mbuf_buf(msg->mb)), mbuf_get_left(msg->mb));
+        InMessage m;
+        if (sip_strans_alloc(&m.st, m_sip, msg, nullptr, nullptr) != 0)
+        {
+            sip_treply(nullptr, m_sip, msg, 500, "Server Internal Error");
+            return;
+        }
+        m.msg = msg;                        // the transaction holds it
+        m.peer = peer;
+        const int id = m_nextId++;
+        m_inMessages[id] = m;
+        toOwner([this, id, from, number, body]() {
+            Command done;
+            done.kind = Command::MessageDone;
+            done.call = id;
+            done.code = 503;
+            done.text = "Service Unavailable";
+            if (m_messageHandler) {
+                done.code = m_messageHandler(from, number, body, done.text);
+            }
+            post(done);
+        });
+    }
+
+    // the owner's answer to a message that came in
+    void messageAnswer(int id, int code, const std::string& reason)
+    {
+        const auto it = m_inMessages.find(id);
+        if (it == m_inMessages.end()) {
+            return;
+        }
+        InMessage m = it->second;
+        m_inMessages.erase(it);
+        event(0, "SIP: message " + m.peer + ": " + std::to_string(code) + " " + reason);
+        // a final answer: the transaction keeps itself for the request's repeats, then goes
+        if (sip_treplyf(&m.st, nullptr, m_sip, m.msg, false, static_cast<uint16_t>(code), reason.c_str(), nullptr) != 0) {
+            mem_deref(m.st);
+        }
+    }
+
+    // a phone's message out: to the number at the server, from the phone's number (an account: as
+    // itself), text/plain in UTF-8; a challenge of the server is answered as for calls
+    void messageOut(const Command& command)
+    {
+        const std::string peer = (command.caller.empty() ? std::string("?") : command.caller) + " -> " + command.dialled;
+        if (m_stopping || !m_haveServer || command.dialled.empty())
+        {
+            event(command.network, "SIP: message " + peer + ": not sent: no server");
+            return;
+        }
+        const bool account = m_settings.mode == SipSettings::Mode::Account;
+        const std::string to = "sip:" + command.dialled + "@" + m_settings.server;
+        const std::string user = account ? m_settings.user : (command.caller.empty() ? std::string("anonymous") : command.caller);
+        const std::string domain = account ? m_settings.server : saText(m_laddr, false);
+        const std::string from = "sip:" + user + "@" + domain;
+        std::unique_ptr<OutMessage> m(new OutMessage());
+        m->impl = this;
+        m->id = m_nextId++;
+        m->network = command.network;
+        m->peer = peer;
+        m->body = command.text;
+        int err = sip_dialog_alloc(&m->dlg, to.c_str(), to.c_str(), nullptr, from.c_str(), nullptr, 0);
+        err |= sip_auth_alloc(&m->auth, onAuth, this, false);
+        if (err == 0) {
+            err = sendOut(*m);
+        }
+        if (err != 0)
+        {
+            char e[64];
+            event(command.network, "SIP: message " + peer + ": not sent: " + str_error(err, e, sizeof(e)));
+            freeOut(*m);
+            return;
+        }
+        event(command.network, "SIP: message " + peer + ": sent to " + to);
+        m_outMessages[m->id] = std::move(m);
+    }
+
+    int sendOut(OutMessage& m)
+    {
+        return sip_drequestf(&m.req, m_sip, true, "MESSAGE", m.dlg, 0, m.auth, nullptr, onMessageResponse, &m,
+            "Content-Type: text/plain;charset=UTF-8\r\nContent-Length: %zu\r\n\r\n%s", m.body.size(), m.body.c_str());
+    }
+
+    static void freeOut(OutMessage& m)
+    {
+        m.req = static_cast<struct sip_request *>(mem_deref(m.req));
+        m.auth = static_cast<struct sip_auth *>(mem_deref(m.auth));
+        m.dlg = static_cast<struct sip_dialog *>(mem_deref(m.dlg));
+    }
+
+    static void onMessageResponse(int err, const struct sip_msg *msg, void *arg)
+    {
+        OutMessage& m = *static_cast<OutMessage *>(arg);
+        Impl& impl = *m.impl;
+        if (!err && msg && msg->scode < 200) {
+            return;
+        }
+        // the request is over (its transaction gone): sendOut() may make a new one
+        m.req = nullptr;
+        if (!err && msg && (msg->scode == 401 || msg->scode == 407) && !sip_request_loops(&m.ls, msg->scode)
+            && sip_auth_authenticate(m.auth, msg) == 0 && impl.sendOut(m) == 0) {
+            return;
+        }
+        std::string result;
+        if (err)
+        {
+            char e[64];
+            result = std::string("not delivered: ") + str_error(err, e, sizeof(e));
+        }
+        else if (msg->scode < 300)
+        {
+            result = "taken: " + std::to_string(msg->scode) + " " + plText(msg->reason);
+        }
+        else
+        {
+            result = "not taken: " + std::to_string(msg->scode) + " " + plText(msg->reason);
+        }
+        impl.event(m.network, "SIP: message " + m.peer + ": " + result);
+        const int id = m.id;
+        freeOut(m);
+        impl.m_outMessages.erase(id);
     }
 
     // calls are taken from the addresses given, else from the server only (an account's registrar
@@ -1426,7 +1645,11 @@ struct SipGateway::Impl
     std::map<int, std::unique_ptr<Call>> m_calls;
     std::vector<int> m_dead;
     std::vector<Command> m_pending;     // the router's word on calls being placed
+    std::map<int, InMessage> m_inMessages;
+    std::map<int, std::unique_ptr<OutMessage>> m_outMessages;
     int m_nextId = 1;
+    // set before start, called in the owner's thread
+    SipGateway::MessageHandler m_messageHandler;
     std::chrono::steady_clock::time_point m_tickStart;
     uint64_t m_frames = 0;
 };
@@ -1491,6 +1714,22 @@ void SipGateway::stop()
 void SipGateway::pump(int network, int count)
 {
     m_impl->pump(network, count);
+}
+
+void SipGateway::setMessageHandler(MessageHandler handler)
+{
+    m_impl->m_messageHandler = std::move(handler);
+}
+
+bool SipGateway::sendMessage(int network, const std::string& from, const std::string& to, const std::string& text)
+{
+    Impl::Command c;
+    c.kind = Impl::Command::Message;
+    c.network = network;
+    c.caller = from;
+    c.dialled = to;
+    c.text = text;
+    return m_impl->post(c);
 }
 
 void SipGateway::addNetwork(int id, CellularSystem& system)
