@@ -2306,6 +2306,11 @@ void CellularWorker::sendNames(Radio& radio)
             }
         }
     }
+    for (int id : names.carriers)
+    {
+        const auto state = m_chipStates.find(id);
+        names.states.push_back(state != m_chipStates.end() ? state->second : std::string());
+    }
     sendTo(radio.channel, modemcellular::encodeNames(names));
 }
 
@@ -3234,6 +3239,7 @@ void CellularWorker::reportStatus(const Network& n)
     if (n.ampsStation)
     {
         reportAmpsStatus(n, msg);
+        chipStates(n, *msg);
         m_reports->push(msg);
         return;
     }
@@ -3369,7 +3375,33 @@ void CellularWorker::reportStatus(const Network& n)
         }
     }
 
+    chipStates(n, *msg);
     m_reports->push(msg);
+}
+
+// What each carrier on the air does now (as the Carriers table says it, with the phone), for the chips of
+// the Cellular Rx and Tx channels: sent to them when one changed.
+void CellularWorker::chipStates(const Network& n, const Cellular::MsgReportStatus& msg)
+{
+    bool changed = false;
+
+    for (int i = 0; i < msg.m_carriers.size(); i++)
+    {
+        const Cellular::MsgReportStatus::Carrier& row = msg.m_carriers[i];
+        if (row.state.startsWith("off")) {
+            continue;
+        }
+        const int id = n.ampsStation ? n.ampsStation->carrierId(static_cast<size_t>(i)) : n.station->carrierId(static_cast<size_t>(i));
+        const std::string state = (row.phone.isEmpty() ? row.state : row.state + " " + row.phone).toStdString();
+        std::string& kept = m_chipStates[id];
+        changed = changed || kept != state;
+        kept = state;
+    }
+    if (changed && running(n))
+    {
+        sendNames(*n.rx);
+        sendNames(*n.tx);
+    }
 }
 
 // The status of an AMPS network: the carriers with their mode and the state of the call on them,

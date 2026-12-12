@@ -296,6 +296,13 @@ std::vector<uint8_t> encodeNames(const WireNames& names)
         w.put(static_cast<uint8_t>(type.size()));
         w.putArray(type.data(), type.size());
     }
+    // then their states (none given: empty ones), cut to the longest name
+    for (uint32_t i = 0; i < m; i++)
+    {
+        const std::string state = i < names.states.size() ? names.states[i].substr(0, WireNames::kMaxName) : std::string();
+        w.put(static_cast<uint8_t>(state.size()));
+        w.putArray(state.data(), state.size());
+    }
     return w.take();
 }
 
@@ -329,6 +336,13 @@ bool decodeNames(const uint8_t* data, size_t size, WireNames& names)
         const uint8_t length = r.get<uint8_t>();
         names.types[i].resize(r.ok() ? length : 0);
         r.getArray(&names.types[i][0], names.types[i].size());
+    }
+    names.states.resize(m);
+    for (uint32_t i = 0; i < m && r.ok(); i++)
+    {
+        const uint8_t length = r.get<uint8_t>();
+        names.states[i].resize(r.ok() ? length : 0);
+        r.getArray(&names.states[i][0], names.states[i].size());
     }
     return r.done();
 }

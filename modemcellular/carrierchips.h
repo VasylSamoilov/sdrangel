@@ -47,6 +47,7 @@ struct CellularChipView
     QString network;
     QString type;                   // "CC/PC", "VC" ...
     State state = State::Idle;
+    QString stateText;              // what the carrier does now, as the network names it ("control", "idle (no call)")
     bool warn = false;              // something abnormal (in the tooltip)
     bool hasLevel = false;          // the receiver's level, dB of full scale
     float levelDb = -100.0f;
@@ -142,6 +143,17 @@ protected:
             p.setOpacity(m_view.speech.live ? 1.0 : 0.35);
             CellularSpeechPaint::detail::paintLevel(p, meter, m_view.speech.live ? m_view.speech.recent : m_view.speech.call);
             p.setOpacity(1.0);
+        }
+        // no call on it: what it does, in the place of the meter (small, cut to the chip)
+        if (!(m_view.hasSpeech && m_view.speech.live) && !m_view.stateText.isEmpty())
+        {
+            QFont small = font();
+            small.setPointSizeF(std::max(6.0, small.pointSizeF() - 1.5));
+            p.setFont(small);
+            p.setPen(idle ? pal.color(QPalette::Disabled, QPalette::WindowText) : pal.color(QPalette::WindowText));
+            p.drawText(meter.adjusted(0, -1, 0, 1), Qt::AlignLeft | Qt::AlignVCenter,
+                QFontMetrics(small).elidedText(m_view.stateText, Qt::ElideRight, meter.width()));
+            p.setFont(font());
         }
         // the receiver's level, -100..0 dB of full scale
         if (m_level)

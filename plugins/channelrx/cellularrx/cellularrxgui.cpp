@@ -347,6 +347,7 @@ void CellularRxGUI::tick()
 
     const std::map<int, QString> names = m_cellularRx->networkNames();
     const std::map<int, QString> types = m_cellularRx->carrierTypes();
+    const std::map<int, QString> states = m_cellularRx->carrierStates();
     const std::map<int, modemcellular::WireSpeech::Carrier> speech = m_cellularRx->speech();
     std::vector<CellularChipView> views;
     for (size_t i = 0; i < status.carriers.size(); i++)
@@ -370,6 +371,11 @@ void CellularRxGUI::tick()
         v.state = v.hasSpeech && v.speech.live ? CellularChipView::State::Call : CellularChipView::State::Listening;
         QStringList tip;
         tip << QString("%1, channel %2 %3").arg(v.network).arg(t.id % kIdStride).arg(v.type).trimmed();
+        const auto state = states.find(t.id);
+        v.stateText = state != states.end() ? state->second : QString();
+        if (!v.stateText.isEmpty()) {
+            tip << QString("Now: %1").arg(v.stateText);
+        }
         tip << QString("%1 kHz from the centre").arg(t.offset / 1e3, 0, 'f', 1);
         tip << QString("Received: %1 dB").arg(v.levelDb, 0, 'f', 1);
         if (v.hasSpeech) {

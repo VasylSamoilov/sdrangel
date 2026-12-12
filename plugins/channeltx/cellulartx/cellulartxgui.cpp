@@ -230,6 +230,7 @@ void CellularTxGUI::tick()
 
     const std::map<int, QString> names = m_cellularTx->networkNames();
     const std::map<int, QString> types = m_cellularTx->carrierTypes();
+    const std::map<int, QString> states = m_cellularTx->carrierStates();
     const std::map<int, modemcellular::WireSpeech::Carrier> speech = m_cellularTx->speech();
     std::vector<CellularChipView> views;
     const auto view = [&](const modemcellular::CarrierTuning& t, bool transmitted, size_t queue) {
@@ -251,6 +252,11 @@ void CellularTxGUI::tick()
             : (v.hasSpeech && v.speech.live) ? CellularChipView::State::Call : CellularChipView::State::Transmitted;
         QStringList tip;
         tip << QString("%1, channel %2 %3").arg(v.network).arg(t.id % kIdStride).arg(v.type).trimmed();
+        const auto state = states.find(t.id);
+        v.stateText = state != states.end() ? state->second : QString();
+        if (!v.stateText.isEmpty()) {
+            tip << QString("Now: %1").arg(v.stateText);
+        }
         tip << QString("%1 kHz from the centre").arg(t.offset / 1e3, 0, 'f', 1);
         if (transmitted)
         {

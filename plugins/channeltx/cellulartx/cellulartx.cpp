@@ -359,8 +359,11 @@ bool CellularTx::handleMessage(const Message& cmd)
                     m_networkNames[names.networks[i]] = QString::fromStdString(names.names[i]);
                 }
                 m_carrierTypes.clear();
-                for (size_t i = 0; i < names.carriers.size(); i++) {
+                m_carrierStates.clear();
+                for (size_t i = 0; i < names.carriers.size(); i++)
+                {
                     m_carrierTypes[names.carriers[i]] = QString::fromStdString(names.types[i]);
+                    m_carrierStates[names.carriers[i]] = QString::fromStdString(names.states[i]);
                 }
             }
             return true;
@@ -419,6 +422,13 @@ std::map<int, QString> CellularTx::carrierTypes() const
     QMutexLocker mutexLocker(&m_mutex);
 
     return m_carrierTypes;
+}
+
+std::map<int, QString> CellularTx::carrierStates() const
+{
+    QMutexLocker mutexLocker(&m_mutex);
+
+    return m_carrierStates;
 }
 
 void CellularTx::sendToController(const std::vector<uint8_t>& wire)

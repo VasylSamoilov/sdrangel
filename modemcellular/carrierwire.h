@@ -74,6 +74,7 @@ struct WireNames
     std::vector<std::string> names;
     std::vector<int> carriers;                  // carrier ids of the networks on air
     std::vector<std::string> types;             // their channel types as the plan names them ("CC/PC", "VC")
+    std::vector<std::string> states;            // what each does now ("control", "idle (no call)", "conversation 1234567"); may be empty
 };
 
 // The speech of the calls on carriers of the radio, one direction: what the receiver hears from
