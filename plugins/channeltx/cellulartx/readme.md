@@ -24,9 +24,10 @@ The center frequency and sample rate of the device and the lead of the queues in
 
 One chip per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its chips. A chip shows:
 
-* The channel number: on red when the carrier is transmitted, in grey when it is configured but not transmitted now (an idle AMPS, TACS or JTACS voice channel sends no power).
+* The channel number: on red when the carrier is transmitted, on green when a call is on it, in grey when it is configured but not transmitted now (an AMPS, TACS or JTACS voice channel without a call sends no power).
 * The type of the channel (CC/PC, VC, CC/TC, TC ...).
-* An orange "!" when its queue ran empty.
+* An amber warning triangle while its queue runs empty (audio came late in the last 10 s: the carrier had a gap); the tooltip has how often, then and since the start.
+* Without a call, what the transmitter sends on it: AMPS, TACS and JTACS "overhead" (the overhead messages of the control channel) or "TX off"; NMT "calling" (the calling channel indication), "free" (the free traffic channel indication), "calling, free" (a combined CC/TC), "access, free", "test". With a call the step of the call and the number of the phone. The tooltip has it whole.
 * The level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 
 The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the milliseconds of audio in its queue and how many times the queue ran empty, and the numbers of the call's speech. The fill should stay near the lead. A queue that runs empty over and over means that the device takes audio faster than the receiver delivers it (or the lead is too small): the carrier then has gaps and phones lose frames. The chips go into more rows when the window is narrow.

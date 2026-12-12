@@ -24,6 +24,7 @@ One chip per carrier of the networks on the device, in the order of the networks
 
 * The channel number: on green when a call is on the carrier.
 * The type of the channel (CC/PC, VC, CC/TC, TC ...).
+* Without a call, what the receiver does on it: "listening" (a control or calling channel, a free traffic channel: a phone may send there), "no call" (an AMPS, TACS or JTACS voice channel without a call: no phone sends there); with a call the step of the call and the number of the phone. The tooltip has it whole.
 * The level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 * The received level as a thin bar from -100 to 0 dB of full scale. Near -100 dB is noise: no phone is transmitting.
 
