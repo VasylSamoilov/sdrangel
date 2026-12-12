@@ -78,7 +78,7 @@ Short messages go by SIP too (MESSAGE, plain text in UTF-8). An NMT phone's mess
 
 Voice mail: a notice of waiting messages the server sends unasked (NOTIFY with Event message-summary, RFC 3842; a PBX sends one for a mailbox to the contact of its user) goes to the phone of the first network whose dialplan takes the mailbox's number as a phone (an account's incoming number; a trunk's the user of the request URI, with "number from To" To's, else the Message-Account's), as the indicator action does it, postponed while the phone cannot take it: NMT the voice mail indicator (no messages switches nothing off: an NMT phone does that itself), AMPS the message waiting order with the count of new messages (0 clears). Notices come from the same addresses as calls.
 
-A build without the libre library has no SIP; the dialog says so.
+SIP needs the libre library, 4.13.0 or later (CMake option `ENABLE_FEATURE_CELLULAR_SIP`, on by default). An installed one is found by pkg-config, or in the directory given as `LIBRE_DIR`. When none is found and the external libraries are built (`ENABLE_EXTERNAL_LIBRARIES` ON or AUTO; always on Windows), it is fetched and built with them: on Linux with OpenSSL and zlib, on Windows without them. A build without the library has no SIP; the dialog says so.
 
 <h3>4: Tabs</h3>
 
