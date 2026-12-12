@@ -135,7 +135,12 @@ QSize CellularMobileDelegate::sizeHint(const QStyleOptionViewItem& option, const
     const QString number = index.data(CellularMobileRole::Subtitle).toString();
     const int line = QFontMetrics(bold).horizontalAdvance(index.data(CellularMobileRole::Title).toString())
         + (number.isEmpty() ? 0 : fm.horizontalAdvance(number) + 6) + d + 20;
-    return QSize(std::min(230, line),
+    // a phone without a name has a short first line: its widest chip still has to fit
+    int chip = 0;
+    for (const QString& c : index.data(CellularMobileRole::Chips).toStringList()) {
+        chip = std::max(chip, fm.horizontalAdvance(c.section('|', 0, 0)) + 2 * kPad + d + 20);
+    }
+    return QSize(std::min(230, std::max(line, chip)),
         fm.height() + (chipsHeight ? chipsHeight + 3 : 0) + 6);
 }
 

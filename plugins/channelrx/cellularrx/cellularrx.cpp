@@ -149,7 +149,8 @@ bool CellularRx::handleMessage(const Message& cmd)
                 for (size_t i = 0; i < names.carriers.size(); i++)
                 {
                     m_carrierTypes[names.carriers[i]] = QString::fromStdString(names.types[i]);
-                    m_carrierStates[names.carriers[i]] = QString::fromStdString(names.states[i]);
+                    // "what the transmitter does<tab>what the receiver does" when they differ
+                    m_carrierStates[names.carriers[i]] = QString::fromStdString(names.states[i]).section('\t', -1);
                 }
             }
             return true;

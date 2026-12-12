@@ -3417,6 +3417,11 @@ void CellularWorker::chipStates(const Network& n, const Cellular::MsgReportStatu
                 : row.type == "TC" ? "free" : row.type == "CC/TC" ? "calling, free" : row.type == "AC/TC" ? "access, free"
                 : row.type == "test" ? "test" : "calling";
         }
+        // The receiver of a free channel has its own word, after a tab: it listens for what a
+        // mobile station may send there (an access, a call); nobody sends on a free AMPS voice channel
+        if (row.free) {
+            brief += row.carrierOff ? "\tno call" : "\tlistening";
+        }
         const std::string state = (row.phone.isEmpty() ? brief : brief + " " + row.phone).toStdString();
         std::string& kept = m_chipStates[id];
         changed = changed || kept != state;
