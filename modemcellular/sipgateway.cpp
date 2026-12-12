@@ -1293,10 +1293,11 @@ struct SipGateway::Impl
 
     // ---- voice mail ----
 
-    // A notice of waiting messages (RFC 3842, Event: message-summary) the server sends unasked
-    // (Asterisk: an AOR with mailboxes, to its contact). The mailbox's number: the request URI's user
-    // (a trunk with "number from To": To's), else the Message-Account's. Answered at once; the owner
-    // gives it to the phone the dialplan takes the number to.
+    // A notice of waiting messages (RFC 3842, Event: message-summary) the server sends unasked (a
+    // PBX: to the contact of a mailbox's user). The mailbox's number: an account's incoming number
+    // (as its calls), a trunk's the request URI's user (with "number from To": To's), else the
+    // Message-Account's. Answered at once; the owner gives it to the phone the dialplan takes the
+    // number to.
     void notifyIn(const struct sip_msg *msg)
     {
         if (!allowed(msg->src))
@@ -1358,7 +1359,10 @@ struct SipGateway::Impl
                 }
             }
         }
-        std::string number = plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+        // an account has one number for all that comes in (its calls, its messages)
+        const bool isAccount = m_settings.mode == SipSettings::Mode::Account;
+        std::string number = isAccount ? (m_settings.incomingNumber.empty() ? m_settings.user : m_settings.incomingNumber)
+            : plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
         if (number.empty()) {
             number = account;
         }

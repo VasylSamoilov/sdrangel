@@ -984,19 +984,19 @@ void CellularWorker::sendPostponedAmps(Network& n)
             : ": the postponed order was dropped (the phone has no conversation any more)"));
         it = n.pendingAmps.erase(it);
     }
-    // where a call went (and why it failed) goes with the phone off the channels, after a while (as NMT's)
+    // why a call failed goes with the call: at once when the phone has no call any more (it is noted
+    // in the call only, so a call right after starts without it)
     if (n.callInfo.empty()) {
         return;
     }
     const modemamps::AmpsSystem& system = *n.ampsStation->system();
     const std::vector<modemamps::AmpsSystem::TransactionInfo> transactions = system.transactions();
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
     for (auto it = n.callInfo.begin(); it != n.callInfo.end();)
     {
         const bool inCall = std::any_of(transactions.begin(), transactions.end(), [&](const modemamps::AmpsSystem::TransactionInfo& t) {
             return t.subscriber.number(system.config().variant) == it->first;
         });
-        if (!inCall && now - it->second.since > 5000) {
+        if (!inCall) {
             it = n.callInfo.erase(it);
         } else {
             ++it;
