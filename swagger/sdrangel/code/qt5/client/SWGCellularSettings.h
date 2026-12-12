@@ -25,6 +25,7 @@
 #include "SWGCellularConsole.h"
 #include "SWGCellularMobile.h"
 #include "SWGCellularNetworkSettings.h"
+#include "SWGCellularSip.h"
 #include <QList>
 #include <QString>
 
@@ -48,6 +49,9 @@ public:
 
     SWGCellularConsole* getConsole();
     void setConsole(SWGCellularConsole* console);
+
+    SWGCellularSip* getSip();
+    void setSip(SWGCellularSip* sip);
 
     qint32 getLeadMs();
     void setLeadMs(qint32 lead_ms);
@@ -76,6 +80,9 @@ public:
 private:
     SWGCellularConsole* console;
     bool m_console_isSet;
+
+    SWGCellularSip* sip;
+    bool m_sip_isSet;
 
     qint32 lead_ms;
     bool m_lead_ms_isSet;

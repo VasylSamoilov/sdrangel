@@ -30,6 +30,8 @@ SWGCellularSettings::SWGCellularSettings(QString* json) {
 SWGCellularSettings::SWGCellularSettings() {
     console = nullptr;
     m_console_isSet = false;
+    sip = nullptr;
+    m_sip_isSet = false;
     lead_ms = 0;
     m_lead_ms_isSet = false;
     log_enabled = 0;
@@ -54,6 +56,8 @@ void
 SWGCellularSettings::init() {
     console = new SWGCellularConsole();
     m_console_isSet = false;
+    sip = new SWGCellularSip();
+    m_sip_isSet = false;
     lead_ms = 0;
     m_lead_ms_isSet = false;
     log_enabled = 0;
@@ -74,6 +78,9 @@ void
 SWGCellularSettings::cleanup() {
     if(console != nullptr) { 
         delete console;
+    }
+    if(sip != nullptr) { 
+        delete sip;
     }
 
 
@@ -113,6 +120,8 @@ void
 SWGCellularSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&console, pJson["console"], "SWGCellularConsole", "SWGCellularConsole");
     
+    ::SWGSDRangel::setValue(&sip, pJson["sip"], "SWGCellularSip", "SWGCellularSip");
+    
     ::SWGSDRangel::setValue(&lead_ms, pJson["leadMs"], "qint32", "");
     
     ::SWGSDRangel::setValue(&log_enabled, pJson["logEnabled"], "qint32", "");
@@ -145,6 +154,9 @@ SWGCellularSettings::asJsonObject() {
     QJsonObject* obj = new QJsonObject();
     if((console != nullptr) && (console->isSet())){
         toJsonValue(QString("console"), console, obj, QString("SWGCellularConsole"));
+    }
+    if((sip != nullptr) && (sip->isSet())){
+        toJsonValue(QString("sip"), sip, obj, QString("SWGCellularSip"));
     }
     if(m_lead_ms_isSet){
         obj->insert("leadMs", QJsonValue(lead_ms));
@@ -179,6 +191,16 @@ void
 SWGCellularSettings::setConsole(SWGCellularConsole* console) {
     this->console = console;
     this->m_console_isSet = true;
+}
+
+SWGCellularSip*
+SWGCellularSettings::getSip() {
+    return sip;
+}
+void
+SWGCellularSettings::setSip(SWGCellularSip* sip) {
+    this->sip = sip;
+    this->m_sip_isSet = true;
 }
 
 qint32
@@ -257,6 +279,9 @@ SWGCellularSettings::isSet(){
     bool isObjectUpdated = false;
     do{
         if(console && console->isSet()){
+            isObjectUpdated = true; break;
+        }
+        if(sip && sip->isSet()){
             isObjectUpdated = true; break;
         }
         if(m_lead_ms_isSet){

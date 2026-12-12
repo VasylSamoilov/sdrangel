@@ -30,6 +30,8 @@ SWGCellularReport::SWGCellularReport(QString* json) {
 SWGCellularReport::SWGCellularReport() {
     running = 0;
     m_running_isSet = false;
+    sip_status = nullptr;
+    m_sip_status_isSet = false;
     networks = nullptr;
     m_networks_isSet = false;
 }
@@ -42,6 +44,8 @@ void
 SWGCellularReport::init() {
     running = 0;
     m_running_isSet = false;
+    sip_status = new QString("");
+    m_sip_status_isSet = false;
     networks = new QList<SWGCellularNetworkReport*>();
     m_networks_isSet = false;
 }
@@ -49,6 +53,9 @@ SWGCellularReport::init() {
 void
 SWGCellularReport::cleanup() {
 
+    if(sip_status != nullptr) { 
+        delete sip_status;
+    }
     if(networks != nullptr) { 
         auto arr = networks;
         for(auto o: *arr) { 
@@ -71,6 +78,8 @@ void
 SWGCellularReport::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&running, pJson["running"], "qint32", "");
     
+    ::SWGSDRangel::setValue(&sip_status, pJson["sipStatus"], "QString", "QString");
+    
     
     ::SWGSDRangel::setValue(&networks, pJson["networks"], "QList", "SWGCellularNetworkReport");
 }
@@ -92,6 +101,9 @@ SWGCellularReport::asJsonObject() {
     if(m_running_isSet){
         obj->insert("running", QJsonValue(running));
     }
+    if(sip_status != nullptr && *sip_status != QString("")){
+        toJsonValue(QString("sipStatus"), sip_status, obj, QString("QString"));
+    }
     if(networks && networks->size() > 0){
         toJsonArray((QList<void*>*)networks, obj, "networks", "SWGCellularNetworkReport");
     }
@@ -107,6 +119,16 @@ void
 SWGCellularReport::setRunning(qint32 running) {
     this->running = running;
     this->m_running_isSet = true;
+}
+
+QString*
+SWGCellularReport::getSipStatus() {
+    return sip_status;
+}
+void
+SWGCellularReport::setSipStatus(QString* sip_status) {
+    this->sip_status = sip_status;
+    this->m_sip_status_isSet = true;
 }
 
 QList<SWGCellularNetworkReport*>*
@@ -125,6 +147,9 @@ SWGCellularReport::isSet(){
     bool isObjectUpdated = false;
     do{
         if(m_running_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(sip_status && *sip_status != QString("")){
             isObjectUpdated = true; break;
         }
         if(networks && (networks->size() > 0)){

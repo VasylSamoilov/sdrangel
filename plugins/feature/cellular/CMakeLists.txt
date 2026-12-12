@@ -41,6 +41,7 @@ if(NOT SERVER_MODE)
         cellulardialplan.cpp
         cellulargui.cpp
         cellularmobiles.cpp
+        cellularsip.cpp
         cellularspeech.cpp
     )
     set(cellular_HEADERS
@@ -51,6 +52,7 @@ if(NOT SERVER_MODE)
         cellulardialplan.h
         cellulargui.h
         cellularmobiles.h
+        cellularsip.h
         cellularspeech.h
     )
 

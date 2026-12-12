@@ -72,7 +72,7 @@ target_link_libraries(modemcellular
 )
 
 # SIP calls (libre): without it the module builds without them
-if (LIBRE_FOUND AND ENABLE_FEATURE_CELLULAR_SIP)
+if (LIBRE_FOUND AND LIBRE_LIBRARIES AND ENABLE_FEATURE_CELLULAR_SIP)
     target_sources(modemcellular PRIVATE sipgateway.cpp sipgateway.h)
     target_include_directories(modemcellular PRIVATE ${LIBRE_INCLUDE_DIRS})
     target_link_libraries(modemcellular ${LIBRE_LIBRARIES})

@@ -24,6 +24,7 @@
 
 #include "SWGCellularNetworkReport.h"
 #include <QList>
+#include <QString>
 
 #include "SWGObject.h"
 #include "export.h"
@@ -46,6 +47,9 @@ public:
     qint32 getRunning();
     void setRunning(qint32 running);
 
+    QString* getSipStatus();
+    void setSipStatus(QString* sip_status);
+
     QList<SWGCellularNetworkReport*>* getNetworks();
     void setNetworks(QList<SWGCellularNetworkReport*>* networks);
 
@@ -55,6 +59,9 @@ public:
 private:
     qint32 running;
     bool m_running_isSet;
+
+    QString* sip_status;
+    bool m_sip_status_isSet;
 
     QList<SWGCellularNetworkReport*>* networks;
     bool m_networks_isSet;

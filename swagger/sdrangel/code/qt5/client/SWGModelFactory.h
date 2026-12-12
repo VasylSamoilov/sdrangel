@@ -102,6 +102,7 @@
 #include "SWGCellularPhoneReport.h"
 #include "SWGCellularReport.h"
 #include "SWGCellularSettings.h"
+#include "SWGCellularSip.h"
 #include "SWGChannel.h"
 #include "SWGChannelActions.h"
 #include "SWGChannelAnalyzerSettings.h"
@@ -943,6 +944,11 @@ namespace SWGSDRangel {
     }
     if(QString("SWGCellularSettings").compare(type) == 0) {
       SWGCellularSettings *obj = new SWGCellularSettings();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGCellularSip").compare(type) == 0) {
+      SWGCellularSip *obj = new SWGCellularSip();
       obj->init();
       return obj;
     }

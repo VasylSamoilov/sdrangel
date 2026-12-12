@@ -80,6 +80,7 @@
 #include "cellulargui.h"
 #include "cellularsmstext.h"
 #include "cellularmobiles.h"
+#include "cellularsip.h"
 
 const int CellularGUI::m_maxLogLines;
 
@@ -1119,6 +1120,12 @@ void CellularGUI::buildUI()
     m_summary->setMinimumWidth(0);
     m_summary->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     top->addWidget(m_summary, 1);
+    // the SIP connection of the networks: one button, one dialog
+    m_sipButton = new QToolButton(main);
+    m_sipButton->setText("SIP");
+    top->addWidget(m_sipButton);
+    connect(m_sipButton, &QToolButton::clicked, this, &CellularGUI::openSip);
+    showSip();
     QToolButton *options = iconButton(main, ":/listing.png", "Options of the tester");
     top->addWidget(options);
     layout->addLayout(top);
@@ -1746,6 +1753,42 @@ QWidget *CellularGUI::buildCarriers()
     copyMenu(m_carriers);
     layout->addWidget(m_carriers);
     return page;
+}
+
+void CellularGUI::openSip()
+{
+    QList<QPair<int, QString>> networks;
+    for (const CellularNetworkSettings& n : m_settings.m_networks) {
+        networks.append({n.m_id, n.m_name});
+    }
+#ifdef CELLULAR_SIP
+    const bool available = true;
+#else
+    const bool available = false;
+#endif
+    CellularSipDialog dialog(m_settings.m_sip, networks, m_settings.m_sip.m_enabled ? m_sipStatus : QString(), available, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    m_settings.m_sip = dialog.sip();
+    showSip();
+    applySettings();
+}
+
+void CellularGUI::showSip()
+{
+    const CellularSip& s = m_settings.m_sip;
+    QFont font = m_sipButton->font();
+    font.setBold(s.m_enabled);
+    m_sipButton->setFont(font);
+    QString tip = "The SIP connection of the networks (a rule to SIP in a dialplan calls out by it): ";
+    if (!s.m_enabled) {
+        tip += "off";
+    } else {
+        tip += QString("%1 %2, %3").arg(s.m_mode == CellularSip::ModeAccount ? "account at" : "trunk to").arg(s.m_server)
+            .arg(m_sipStatus.isEmpty() ? QString("not running") : m_sipStatus);
+    }
+    m_sipButton->setToolTip(tip);
 }
 
 void CellularGUI::openSettings()
@@ -2942,6 +2985,7 @@ void CellularGUI::editRule(int row, bool add)
 void CellularGUI::displaySettings()
 {
     m_doApplySettings = false;
+    showSip();
     setTitleColor(QColor::fromRgb(m_settings.m_rgbColor));
     setWindowTitle(m_settings.m_title);
     setTitle(m_settings.m_title);
@@ -3434,6 +3478,13 @@ void CellularGUI::appendLogRow(QTableWidget *table, const LogLine& line)
 
 void CellularGUI::addLog(int network, const QString& text, int kind)
 {
+    // the SIP connection's state for its button
+    static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|off)");
+    if (network == 0 && sipState.match(text).hasMatch())
+    {
+        m_sipStatus = text.mid(5);
+        showSip();
+    }
     const QDateTime now = QDateTime::currentDateTime();
     LogLine line{now.toString("HH:mm:ss"), now, network, text, kind};
 

@@ -134,6 +134,7 @@ QString CellularDialplanText::target(const CellularDialRule& rule)
     case CellularDialRule::TargetPhone: return "the phone";
     case CellularDialRule::TargetConsole: return "the console";
     case CellularDialRule::TargetSmsCentre: return "the SMS centre";
+    case CellularDialRule::TargetSip: return "SIP";
     case CellularDialRule::TargetEcho:
         return QString("echo, %1 s, %2 dB%3").arg(fe.m_echoDelayMs / 1000.0, 0, 'f', 1).arg(fe.m_echoLevelDb)
             .arg(fe.m_echoAnnounce ? ", tone" : "");
@@ -304,10 +305,11 @@ CellularRuleDialog::CellularRuleDialog(const CellularDialRule& rule, bool amps, 
 
     // where it goes
     m_target = new QComboBox(this);
-    m_target->addItems({"The phone (on this network)", "The console", "The SMS centre", "Echo", "Music", "Refused"});
+    m_target->addItems({"The phone (on this network)", "The console", "The SMS centre", "Echo", "Music", "Refused", "SIP"});
     m_target->setToolTip("Where the call goes, with the dialled number as rewritten: the phone of that number on this "
         "network (paged if it is not registered), the console, the SMS centre (NMT: a short message call), echo or "
-        "music, or refused with the tone of a cause");
+        "music, refused with the tone of a cause, or out by the SIP connection (the SIP button; a call that came by "
+        "SIP is not sent back)");
     form->addRow("Goes to", m_target);
     m_cause = new QComboBox(this);
     m_cause->addItems({"Unknown number", "Busy", "Congestion", "Out of order"});
@@ -397,7 +399,7 @@ CellularRuleDialog::CellularRuleDialog(const CellularDialRule& rule, bool amps, 
     m_callerStrip->setValue(rule.m_callerStrip);
     m_callerAdd->setText(rule.m_callerAdd);
     m_callerSet->setText(rule.m_callerSet);
-    m_target->setCurrentIndex(std::max(0, std::min(5, rule.m_target)));
+    m_target->setCurrentIndex(std::max(0, std::min(static_cast<int>(CellularDialRule::TargetSip), rule.m_target)));
     m_cause->setCurrentIndex(std::max(0, std::min(3, rule.m_cause)));
     const CellularFarEnd& fe = rule.m_farEnd;
     m_echoDelay->setValue(fe.m_echoDelayMs / 1000.0);

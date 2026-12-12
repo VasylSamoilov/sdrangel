@@ -70,7 +70,8 @@ struct CellularDialRule
         TargetSmsCentre = 2,    // NMT
         TargetEcho = 3,
         TargetMusic = 4,
-        TargetRefuse = 5
+        TargetRefuse = 5,
+        TargetSip = 6           // out by the SIP connection
     };
     enum Cause
     {
@@ -222,11 +223,47 @@ struct CellularConsole
     bool operator!=(const CellularConsole& o) const { return !(*this == o); }
 };
 
+// The SIP connection of the networks (one for all): an account of a provider or a PBX, or a
+// trunk to a PBX. A network's dialplan sends calls to it with a rule to SIP.
+struct CellularSip
+{
+    enum Mode
+    {
+        ModeAccount = 0,
+        ModeTrunk = 1
+    };
+
+    bool m_enabled = false;
+    int m_mode = ModeTrunk;
+    QString m_server;               // Account: the registrar; Trunk: the peer (host[:port])
+    QString m_user;                 // Account: its user (number); Trunk: the user to register, empty: none
+    QString m_authUser;             // empty: the user
+    QString m_password;
+    QString m_displayName;
+    bool m_registerTrunk = false;   // Trunk: register at the peer too
+    int m_registerSeconds = 600;
+    QString m_localAddress;         // empty: the one routed to the server
+    int m_localPort = 5060;
+    int m_rtpPortMin = 16384;
+    int m_rtpPortMax = 32767;
+    QString m_allowed;              // Trunk: addresses calls may come from, separated by spaces or commas; empty: the peer
+    bool m_numberFromTo = false;    // Trunk: the called number from To, else the request URI
+    QString m_incomingNumber;       // Account: the number an incoming call dials, empty: the user
+    int m_incomingNetwork = 0;      // the network incoming calls go to, 0: the first whose dialplan takes the number
+    QString m_codecs = "L16 PCMU PCMA";     // in the order offered
+
+    QByteArray serialize() const;
+    bool deserialize(const QByteArray& data);
+    bool operator==(const CellularSip& o) const { return serialize() == o.serialize(); }
+    bool operator!=(const CellularSip& o) const { return !(*this == o); }
+};
+
 // The networks of the controller.
 struct CellularSettings
 {
     QList<CellularNetworkSettings> m_networks;
     CellularConsole m_console;
+    CellularSip m_sip;
     int m_leadMs;               // lead of the transmitters over the receivers
     bool m_logEnabled;          // the log also into the .csv file m_logFilename
     QString m_logFilename;

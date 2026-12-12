@@ -5503,7 +5503,7 @@ margin-bottom: 20px;
     },
     "target" : {
       "type" : "integer",
-      "description" : "0 the phone of the number on this network (paged if not registered), 1 the console, 2 NMT: the SMS centre, 3 echo, 4 music, 5 refused."
+      "description" : "0 the phone of the number on this network (paged if not registered), 1 the console, 2 NMT: the SMS centre, 3 echo, 4 music, 5 refused, 6 out by SIP (the number as rewritten; a call that came by SIP is refused)."
     },
     "cause" : {
       "type" : "integer",
@@ -5811,6 +5811,10 @@ margin-bottom: 20px;
       "type" : "integer",
       "description" : "The controller runs (1) or not (0)."
     },
+    "sipStatus" : {
+      "type" : "string",
+      "description" : "The SIP connection now (listening on, registering at, registered at, not registered: why); empty: off."
+    },
     "networks" : {
       "type" : "array",
       "description" : "The networks that run.",
@@ -5825,6 +5829,9 @@ margin-bottom: 20px;
   "properties" : {
     "console" : {
       "$ref" : "#/definitions/CellularConsole"
+    },
+    "sip" : {
+      "$ref" : "#/definitions/CellularSip"
     },
     "leadMs" : {
       "type" : "integer",
@@ -5864,6 +5871,83 @@ margin-bottom: 20px;
     }
   },
   "description" : "Cellular base station controller: the NMT, AMPS, TACS and JTACS networks it runs on the Cellular Rx and Cellular Tx channels. AMPS in the descriptions below stands for AMPS, TACS and JTACS"
+};
+            defs.CellularSip = {
+  "properties" : {
+    "enabled" : {
+      "type" : "integer",
+      "description" : "The connection runs while the controller runs (1) or not (0)."
+    },
+    "mode" : {
+      "type" : "integer",
+      "description" : "0 an account (a user that registers, one number; calls out show the account), 1 a trunk (a peer; calls out show the phone's number)."
+    },
+    "server" : {
+      "type" : "string",
+      "description" : "Account: the registrar. Trunk: the peer. host or address, :port (5060 if none)."
+    },
+    "user" : {
+      "type" : "string",
+      "description" : "Account: its user (mostly its number). Trunk: the user to register at the peer, empty: none."
+    },
+    "authUser" : {
+      "type" : "string",
+      "description" : "The user of the digest authentication; empty: user."
+    },
+    "password" : {
+      "type" : "string",
+      "description" : "The password of the digest authentication."
+    },
+    "displayName" : {
+      "type" : "string",
+      "description" : "Account: the name shown with its calls."
+    },
+    "registerTrunk" : {
+      "type" : "integer",
+      "description" : "Trunk: register at the peer too (1)."
+    },
+    "registerSeconds" : {
+      "type" : "integer",
+      "description" : "How long a registration lasts before it is renewed, in s (60..86400)."
+    },
+    "localAddress" : {
+      "type" : "string",
+      "description" : "The local address of the connection and its speech (RTP); empty: the one routed to the server."
+    },
+    "localPort" : {
+      "type" : "integer",
+      "description" : "The local SIP port (UDP); 0: any."
+    },
+    "rtpPortMin" : {
+      "type" : "integer",
+      "description" : "The first local port of the speech (RTP)."
+    },
+    "rtpPortMax" : {
+      "type" : "integer",
+      "description" : "The last local port of the speech (RTP)."
+    },
+    "allowed" : {
+      "type" : "string",
+      "description" : "Trunk: the addresses calls may come from, separated by spaces or commas; others are refused (403). Empty: the peer's address."
+    },
+    "numberFromTo" : {
+      "type" : "integer",
+      "description" : "Trunk: the number an incoming call dials is the user of its To header (1), else of its request URI (0)."
+    },
+    "incomingNumber" : {
+      "type" : "string",
+      "description" : "Account: the number an incoming call dials in the network (a phone, the console's number); empty: user."
+    },
+    "incomingNetwork" : {
+      "type" : "integer",
+      "description" : "The id of the network incoming calls are dialled into; 0: the first whose dialplan takes the number."
+    },
+    "codecs" : {
+      "type" : "string",
+      "description" : "The codecs in the order offered, separated by spaces: L16 (linear 16 bit, 8 kHz), PCMU, PCMA."
+    }
+  },
+  "description" : "The SIP connection of the networks, one for all: an account of a provider or a PBX, or a trunk to a PBX. A rule of a network's dialplan with the target SIP (6) calls out by it; incoming calls are dialled into a network. A change starts the connection again (its calls end)."
 };
             defs.Channel = {
   "required" : [ "deltaFrequency", "id", "index", "title", "uid" ],

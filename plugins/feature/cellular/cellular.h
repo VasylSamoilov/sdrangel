@@ -420,6 +420,7 @@ private:
     std::map<int, Active> m_active;             // the networks that run, by id
     std::map<ChannelAPI*, Pipe> m_pipes;        // the radios in use
     mutable QMutex m_reportMutex;
+    QString m_sipStatus;            // the SIP connection's last state (m_reportMutex)
     std::map<int, std::unique_ptr<MsgReportStatus>> m_reports;  // the last state of each network that runs
     // the book of phones: changed in the thread of the feature, read by the web API
     modemnmt::NmtPhoneBook m_book;
@@ -431,6 +432,7 @@ private:
     void sendSmsCentres();
     void sendNames();
     void sendConsole();         // the console's settings to the worker
+    void sendSip();             // the SIP connection's settings to the worker
     void stop();
     void startNetwork(const CellularNetworkSettings& network);
     void stopNetwork(int id);

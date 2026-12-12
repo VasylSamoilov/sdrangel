@@ -32,6 +32,7 @@
 #include "SWGFeatureReport.h"
 #include "SWGCellularSettings.h"
 #include "SWGCellularConsole.h"
+#include "SWGCellularSip.h"
 #include "SWGCellularDialRule.h"
 #include "SWGCellularNetworkSettings.h"
 #include "SWGCellularReport.h"
@@ -154,7 +155,7 @@ CellularDialRule dialRuleFromApi(SWGSDRangel::SWGCellularDialRule& a, const std:
         r.m_callerSet = text(a.getCallerSet());
     }
     if (given("target")) {
-        r.m_target = std::max(0, std::min(static_cast<int>(CellularDialRule::TargetRefuse), a.getTarget()));
+        r.m_target = std::max(0, std::min(static_cast<int>(CellularDialRule::TargetSip), a.getTarget()));
     }
     if (given("cause")) {
         r.m_cause = std::max(0, std::min(static_cast<int>(CellularDialRule::CauseOutOfOrder), a.getCause()));
@@ -239,6 +240,19 @@ void Cellular::sendConsole()
         console = m_settings.m_console;
     }
     m_worker->getInputMessageQueue()->push(CellularWorker::MsgConsole::create(console));
+}
+
+void Cellular::sendSip()
+{
+    if (!m_running || !m_worker) {
+        return;
+    }
+    CellularSip sip;
+    {
+        QMutexLocker locker(&m_settingsMutex);
+        sip = m_settings.m_sip;
+    }
+    m_worker->getInputMessageQueue()->push(CellularWorker::MsgSip::create(sip));
 }
 
 void Cellular::sendSmsCentres()
@@ -464,6 +478,7 @@ void Cellular::start()
     m_running = true;
     sendSmsCentres();
     sendConsole();
+    sendSip();
     setState(StRunning);
     report(0, QString("started, transmit lead %1 ms").arg(m_settings.m_leadMs));
     applyNetworks();
@@ -659,6 +674,7 @@ bool Cellular::handleMessage(const Message& cmd)
         applyNetworks();
         sendNames();
         sendConsole();
+        sendSip();
         return true;
     }
     else if (MsgStartStop::match(cmd))
@@ -764,6 +780,13 @@ bool Cellular::handleMessage(const Message& cmd)
         // from the worker, into the file and on to the GUI
         const MsgReportLog& report = static_cast<const MsgReportLog&>(cmd);
         writeLog(report.getNetwork(), report.getText(), report.getKind());
+        // the SIP connection's state, for the report
+        static const QRegularExpression sipState("^SIP: (listening on|registering at|registered at|not registered|off)");
+        if (report.getNetwork() == 0 && sipState.match(report.getText()).hasMatch())
+        {
+            QMutexLocker locker(&m_reportMutex);
+            m_sipStatus = report.getText().mid(5);
+        }
         if (getMessageQueueToGUI()) {
             getMessageQueueToGUI()->push(MsgReportLog::create(report.getNetwork(), report.getText(), report.getKind()));
         }
@@ -1019,6 +1042,12 @@ int Cellular::webapiReportGet(SWGSDRangel::SWGFeatureReport& response, QString& 
 
     report->setRunning(m_running ? 1 : 0);
     QMutexLocker locker(&m_reportMutex);
+    bool sipOn;
+    {
+        QMutexLocker settingsLocker(&m_settingsMutex);
+        sipOn = m_settings.m_sip.m_enabled;
+    }
+    report->setSipStatus(new QString(m_running && sipOn ? m_sipStatus : QString()));
     for (const auto& r : m_reports)
     {
         const MsgReportStatus& status = *r.second;
@@ -1158,6 +1187,30 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
     console->setSpeakerMute(c.m_speakerMute ? 1 : 0);
     console->setMicMute(c.m_micMute ? 1 : 0);
 
+    if (!s->getSip()) {
+        s->setSip(new SWGSDRangel::SWGCellularSip());
+    }
+    SWGSDRangel::SWGCellularSip *sip = s->getSip();
+    const CellularSip& p = settings.m_sip;
+    sip->setEnabled(p.m_enabled ? 1 : 0);
+    sip->setMode(p.m_mode);
+    setString(sip->getServer(), p.m_server, [sip](QString *v) { sip->setServer(v); });
+    setString(sip->getUser(), p.m_user, [sip](QString *v) { sip->setUser(v); });
+    setString(sip->getAuthUser(), p.m_authUser, [sip](QString *v) { sip->setAuthUser(v); });
+    setString(sip->getPassword(), p.m_password, [sip](QString *v) { sip->setPassword(v); });
+    setString(sip->getDisplayName(), p.m_displayName, [sip](QString *v) { sip->setDisplayName(v); });
+    sip->setRegisterTrunk(p.m_registerTrunk ? 1 : 0);
+    sip->setRegisterSeconds(p.m_registerSeconds);
+    setString(sip->getLocalAddress(), p.m_localAddress, [sip](QString *v) { sip->setLocalAddress(v); });
+    sip->setLocalPort(p.m_localPort);
+    sip->setRtpPortMin(p.m_rtpPortMin);
+    sip->setRtpPortMax(p.m_rtpPortMax);
+    setString(sip->getAllowed(), p.m_allowed, [sip](QString *v) { sip->setAllowed(v); });
+    sip->setNumberFromTo(p.m_numberFromTo ? 1 : 0);
+    setString(sip->getIncomingNumber(), p.m_incomingNumber, [sip](QString *v) { sip->setIncomingNumber(v); });
+    sip->setIncomingNetwork(p.m_incomingNetwork);
+    setString(sip->getCodecs(), p.m_codecs, [sip](QString *v) { sip->setCodecs(v); });
+
     QList<SWGSDRangel::SWGCellularNetworkSettings*> *list = s->getNetworks();
     if (list)
     {
@@ -1251,6 +1304,51 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         if (featureSettingsKeys.contains("console.micMute")) {
             c.m_micMute = console->getMicMute() != 0;
         }
+    }
+    if (SWGSDRangel::SWGCellularSip *sip = s->getSip())
+    {
+        CellularSip& p = settings.m_sip;
+        const auto text = [&](const char *key, QString *value, QString& field) {
+            if (featureSettingsKeys.contains(QString("sip.") + key) && value) {
+                field = *value;
+            }
+        };
+        if (featureSettingsKeys.contains("sip.enabled")) {
+            p.m_enabled = sip->getEnabled() != 0;
+        }
+        if (featureSettingsKeys.contains("sip.mode")) {
+            p.m_mode = sip->getMode() == CellularSip::ModeAccount ? CellularSip::ModeAccount : CellularSip::ModeTrunk;
+        }
+        text("server", sip->getServer(), p.m_server);
+        text("user", sip->getUser(), p.m_user);
+        text("authUser", sip->getAuthUser(), p.m_authUser);
+        text("password", sip->getPassword(), p.m_password);
+        text("displayName", sip->getDisplayName(), p.m_displayName);
+        if (featureSettingsKeys.contains("sip.registerTrunk")) {
+            p.m_registerTrunk = sip->getRegisterTrunk() != 0;
+        }
+        if (featureSettingsKeys.contains("sip.registerSeconds")) {
+            p.m_registerSeconds = std::max(60, std::min(86400, sip->getRegisterSeconds()));
+        }
+        text("localAddress", sip->getLocalAddress(), p.m_localAddress);
+        if (featureSettingsKeys.contains("sip.localPort")) {
+            p.m_localPort = std::max(0, std::min(65535, sip->getLocalPort()));
+        }
+        if (featureSettingsKeys.contains("sip.rtpPortMin")) {
+            p.m_rtpPortMin = std::max(1024, std::min(65535, sip->getRtpPortMin()));
+        }
+        if (featureSettingsKeys.contains("sip.rtpPortMax")) {
+            p.m_rtpPortMax = std::max(1024, std::min(65535, sip->getRtpPortMax()));
+        }
+        text("allowed", sip->getAllowed(), p.m_allowed);
+        if (featureSettingsKeys.contains("sip.numberFromTo")) {
+            p.m_numberFromTo = sip->getNumberFromTo() != 0;
+        }
+        text("incomingNumber", sip->getIncomingNumber(), p.m_incomingNumber);
+        if (featureSettingsKeys.contains("sip.incomingNetwork")) {
+            p.m_incomingNetwork = sip->getIncomingNetwork();
+        }
+        text("codecs", sip->getCodecs(), p.m_codecs);
     }
     if (!featureSettingsKeys.contains("networks") || !s->getNetworks()) {
         return;

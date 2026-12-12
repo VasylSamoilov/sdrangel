@@ -484,6 +484,7 @@ void CellularSettings::resetToDefaults()
     m_logEnabled = false;
     m_logFilename = "cellular_log.csv";
     m_console = CellularConsole();
+    m_sip = CellularSip();
     m_title = "Cellular";
     m_rgbColor = QColor(0, 160, 120).rgb();
     m_workspaceIndex = 0;
@@ -526,6 +527,63 @@ const CellularNetworkSettings *CellularSettings::network(int id) const
     return nullptr;
 }
 
+QByteArray CellularSip::serialize() const
+{
+    SimpleSerializer s(1);
+
+    s.writeBool(1, m_enabled);
+    s.writeS32(2, m_mode);
+    s.writeString(3, m_server);
+    s.writeString(4, m_user);
+    s.writeString(5, m_authUser);
+    s.writeString(6, m_password);
+    s.writeString(7, m_displayName);
+    s.writeBool(8, m_registerTrunk);
+    s.writeS32(9, m_registerSeconds);
+    s.writeString(10, m_localAddress);
+    s.writeS32(11, m_localPort);
+    s.writeS32(12, m_rtpPortMin);
+    s.writeS32(13, m_rtpPortMax);
+    s.writeString(14, m_allowed);
+    s.writeBool(15, m_numberFromTo);
+    s.writeString(16, m_incomingNumber);
+    s.writeS32(17, m_incomingNetwork);
+    s.writeString(18, m_codecs);
+
+    return s.final();
+}
+
+bool CellularSip::deserialize(const QByteArray& data)
+{
+    SimpleDeserializer d(data);
+    const CellularSip defaults;
+
+    if (!d.isValid() || d.getVersion() != 1)
+    {
+        *this = defaults;
+        return false;
+    }
+    d.readBool(1, &m_enabled, defaults.m_enabled);
+    d.readS32(2, &m_mode, defaults.m_mode);
+    d.readString(3, &m_server, "");
+    d.readString(4, &m_user, "");
+    d.readString(5, &m_authUser, "");
+    d.readString(6, &m_password, "");
+    d.readString(7, &m_displayName, "");
+    d.readBool(8, &m_registerTrunk, defaults.m_registerTrunk);
+    d.readS32(9, &m_registerSeconds, defaults.m_registerSeconds);
+    d.readString(10, &m_localAddress, "");
+    d.readS32(11, &m_localPort, defaults.m_localPort);
+    d.readS32(12, &m_rtpPortMin, defaults.m_rtpPortMin);
+    d.readS32(13, &m_rtpPortMax, defaults.m_rtpPortMax);
+    d.readString(14, &m_allowed, "");
+    d.readBool(15, &m_numberFromTo, defaults.m_numberFromTo);
+    d.readString(16, &m_incomingNumber, "");
+    d.readS32(17, &m_incomingNetwork, defaults.m_incomingNetwork);
+    d.readString(18, &m_codecs, defaults.m_codecs);
+    return true;
+}
+
 QByteArray CellularSettings::serialize() const
 {
     SimpleSerializer s(2);
@@ -548,6 +606,7 @@ QByteArray CellularSettings::serialize() const
     s.writeS32(22, m_workspaceIndex);
     s.writeBlob(23, m_geometryBytes);
     s.writeBlob(25, m_book);
+    s.writeBlob(26, m_sip.serialize());
     if (m_rollupState) {
         s.writeBlob(24, m_rollupState->serialize());
     }
@@ -624,6 +683,8 @@ bool CellularSettings::deserialize(const QByteArray& data)
     d.readS32(22, &m_workspaceIndex, 0);
     d.readBlob(23, &m_geometryBytes);
     d.readBlob(25, &m_book);
+    d.readBlob(26, &bytetmp);
+    m_sip.deserialize(bytetmp);
     for (int i = 0; i < kNetworkColumns; i++)
     {
         d.readS32(static_cast<quint32>(30 + i), &m_networkColumnIndexes[i], i);

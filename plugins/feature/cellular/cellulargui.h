@@ -204,6 +204,8 @@ private:
     void requestAction(int network, const QString& number, int action, const QString& text, int value);
     void phoneMenu(const QPoint& pos);
     void openSettings();
+    void openSip();
+    void showSip();             // the SIP button: on or off, the connection's state in its tooltip
 
     Cellular *m_cellular;
     CellularSettings m_settings;
@@ -214,6 +216,8 @@ private:
 
     ButtonSwitch *m_startStop;
     QLabel *m_summary;
+    QToolButton *m_sipButton;
+    QString m_sipStatus;        // the connection's last state ("registered at ..."), from the log
     QTabWidget *m_tabs;
     // Mobiles
     QTableWidget *m_phones;

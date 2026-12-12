@@ -48,6 +48,9 @@
 #include "nmttracefold.h"
 #include "testcaller.h"
 #include "cellular.h"
+#ifdef CELLULAR_SIP
+#include "sipgateway.h"
+#endif
 
 class ChannelAPI;
 
@@ -120,6 +123,18 @@ public:
 
     private:
         explicit MsgConsole(const CellularConsole& console) : Message(), m_console(console) { }
+    };
+
+    // the SIP connection's settings (one for all networks)
+    class MsgSip : public Message {
+        MESSAGE_CLASS_DECLARATION
+
+    public:
+        CellularSip m_sip;
+        static MsgSip* create(const CellularSip& sip) { return new MsgSip(sip); }
+
+    private:
+        explicit MsgSip(const CellularSip& sip) : Message(), m_sip(sip) { }
     };
 
     // the names of the networks by id: a rename does not start a network again
@@ -324,6 +339,13 @@ private:
     int consoleOutputDevice() const;
     void applyOutputRates();
     void speakerSink(AudioFifo& fifo, bool& registered, bool on, int device = -1);
+    // the SIP connection: started with its settings, each running network on it
+    void setSip(const CellularSip& sip);
+    void attachSip(Network& n);
+    CellularSip m_sip;
+#ifdef CELLULAR_SIP
+    std::unique_ptr<modemcellular::SipGateway> m_sipGateway;
+#endif
     CellularConsole m_console;
     std::unique_ptr<CellularMusicInput> m_microphone;
     float m_micGain = 1.0f;

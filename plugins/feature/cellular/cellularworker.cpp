@@ -21,6 +21,7 @@
 #include <string>
 
 #include <QDebug>
+#include <QRegularExpression>
 
 #include "audio/audiodeviceinfo.h"
 #include "audio/audiodevicemanager.h"
@@ -49,6 +50,7 @@ MESSAGE_CLASS_DEFINITION(CellularWorker::MsgSmsCentres, Message)
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgDialplan, Message)
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgNames, Message)
 MESSAGE_CLASS_DEFINITION(CellularWorker::MsgConsole, Message)
+MESSAGE_CLASS_DEFINITION(CellularWorker::MsgSip, Message)
 
 using modemnmt::ChannelType;
 using modemnmt::NmtChannel;
@@ -217,6 +219,10 @@ CellularWorker::~CellularWorker()
 {
     speakerSink(m_audioFifo, m_audioSink, false);
     speakerSink(m_consoleFifo, m_consoleSink, false);
+#ifdef CELLULAR_SIP
+    // the SIP calls end and the legs leave the systems before these go
+    m_sipGateway.reset();
+#endif
     for (std::unique_ptr<Network>& n : m_networks) {
         n->console.reset();
     }
@@ -255,6 +261,8 @@ void CellularWorker::handleInputMessages()
             rename(static_cast<const MsgNames&>(*message));
         } else if (MsgConsole::match(*message)) {
             setConsole(static_cast<const MsgConsole&>(*message).m_console);
+        } else if (MsgSip::match(*message)) {
+            setSip(static_cast<const MsgSip&>(*message).m_sip);
         } else if (DSPConfigureAudio::match(*message)
             && static_cast<const DSPConfigureAudio&>(*message).getAudioType() == DSPConfigureAudio::AudioOutput) {
             applyOutputRates();
@@ -1018,6 +1026,7 @@ void CellularWorker::setDialplan(Network& n, const QList<CellularDialRule>& rule
         case CellularDialRule::TargetPhone: rule.target = modemcellular::DialRule::Target::Phone; break;
         case CellularDialRule::TargetConsole: rule.target = modemcellular::DialRule::Target::Console; break;
         case CellularDialRule::TargetSmsCentre: rule.target = modemcellular::DialRule::Target::SmsCentre; break;
+        case CellularDialRule::TargetSip: rule.target = modemcellular::DialRule::Target::Sip; break;
         case CellularDialRule::TargetEcho:
         {
             const double delay = std::max(0.2, std::min(3.0, farEnd.m_echoDelayMs / 1000.0));
@@ -1249,6 +1258,89 @@ void CellularWorker::setConsole(const CellularConsole& console)
             n->console->setAutoAnswer(m_console.m_autoAnswer);
         }
     }
+}
+
+// The SIP connection: off, or (started again on a change) with the networks on the air on it.
+void CellularWorker::setSip(const CellularSip& sip)
+{
+    const bool changed = sip != m_sip;
+    m_sip = sip;
+#ifdef CELLULAR_SIP
+    if (!m_sip.m_enabled)
+    {
+        if (m_sipGateway)
+        {
+            m_sipGateway.reset();       // its calls end, the networks forget it
+            log(0, "SIP: off", Cellular::MsgReportLog::Network);
+        }
+        return;
+    }
+    if (m_sipGateway && !changed) {
+        return;
+    }
+    m_sipGateway.reset();
+    modemcellular::SipSettings s;
+    s.mode = m_sip.m_mode == CellularSip::ModeAccount ? modemcellular::SipSettings::Mode::Account : modemcellular::SipSettings::Mode::Trunk;
+    s.server = m_sip.m_server.trimmed().toStdString();
+    s.user = m_sip.m_user.trimmed().toStdString();
+    s.authUser = m_sip.m_authUser.trimmed().toStdString();
+    s.password = m_sip.m_password.toStdString();
+    s.displayName = m_sip.m_displayName.toStdString();
+    s.registerTrunk = m_sip.m_registerTrunk;
+    s.registerSeconds = m_sip.m_registerSeconds;
+    s.localAddress = m_sip.m_localAddress.trimmed().toStdString();
+    s.localPort = m_sip.m_localPort;
+    s.rtpPortMin = m_sip.m_rtpPortMin;
+    s.rtpPortMax = std::max(m_sip.m_rtpPortMin, m_sip.m_rtpPortMax);
+    for (const QString& a : m_sip.m_allowed.split(QRegularExpression("[\\s,;]+"), Qt::SkipEmptyParts)) {
+        s.allowed.push_back(a.toStdString());
+    }
+    s.numberFromTo = m_sip.m_numberFromTo;
+    s.incomingNumber = m_sip.m_incomingNumber.trimmed().toStdString();
+    s.incomingNetwork = m_sip.m_incomingNetwork;
+    s.codecs.clear();
+    for (const QString& c : m_sip.m_codecs.split(QRegularExpression("[\\s,;]+"), Qt::SkipEmptyParts))
+    {
+        modemcellular::sipaudio::Codec codec;
+        if (modemcellular::sipaudio::codecFromName(c.toStdString(), codec)
+            && std::find(s.codecs.begin(), s.codecs.end(), codec) == s.codecs.end()) {
+            s.codecs.push_back(codec);
+        }
+    }
+    if (s.codecs.empty()) {
+        s.codecs = modemcellular::SipSettings().codecs;
+    }
+    m_sipGateway = std::make_unique<modemcellular::SipGateway>();
+    // from the SIP thread: the log takes lines from any thread
+    m_sipGateway->setEventHandler([this](int network, const std::string& text) {
+        log(network, QString::fromStdString(text), Cellular::MsgReportLog::Network);
+    });
+    std::string error;
+    if (!m_sipGateway->start(s, error))
+    {
+        log(0, QString("warning: SIP does not start: %1").arg(QString::fromStdString(error)), Cellular::MsgReportLog::Warning);
+        m_sipGateway.reset();
+        return;
+    }
+    for (std::unique_ptr<Network>& n : m_networks) {
+        attachSip(*n);
+    }
+#else
+    if (m_sip.m_enabled && changed) {
+        log(0, "warning: this build has no SIP (libre was not found)", Cellular::MsgReportLog::Warning);
+    }
+#endif
+}
+
+void CellularWorker::attachSip(Network& n)
+{
+#ifdef CELLULAR_SIP
+    if (m_sipGateway && n.cellular && n.caller) {
+        m_sipGateway->addNetwork(n.id, *n.cellular);
+    }
+#else
+    (void) n;
+#endif
 }
 
 // The console's number on the network: a leg of its router.
@@ -2091,7 +2183,13 @@ void CellularWorker::removeAll()
 // takes the network off the air (the radios are told by the caller)
 void CellularWorker::unbind(Network& n)
 {
-    // the call of the tester and the console go before the router and the base station they use
+    // the call of the tester, the console and the SIP leg go before the router and the base station
+    // they use
+#ifdef CELLULAR_SIP
+    if (m_sipGateway) {
+        m_sipGateway->removeNetwork(n.id);
+    }
+#endif
     n.caller.reset();
     n.console.reset();
     n.bridge.reset();
@@ -2261,6 +2359,7 @@ void CellularWorker::tryBind(Network& n)
     n.bridge = std::make_unique<modemnmt::NmtCellularBridge>(*n.station->system(), *n.cellular);
     n.caller = std::make_unique<modemcellular::TestCaller>(*n.cellular);
     makeConsole(n);
+    attachSip(n);
     setHandlers(n);
     n.phones.clear();
     n.boundRx = rxSpan;
@@ -2341,6 +2440,7 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
     n.ampsBridge = std::make_unique<modemamps::AmpsCellularBridge>(system, *n.cellular);
     n.caller = std::make_unique<modemcellular::TestCaller>(*n.cellular);
     makeConsole(n);
+    attachSip(n);
     const int id = n.id;
     system.setLogHandler([this, id](const std::string& text) {
         log(id, QString::fromStdString(text), Cellular::MsgReportLog::Event);
