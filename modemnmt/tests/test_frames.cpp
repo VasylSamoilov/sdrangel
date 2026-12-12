@@ -769,6 +769,18 @@ static void testDescribeFrame()
     const std::string text = describeFrame(r);
     CHECK(text.rfind("10b ", 0) == 0);
     CHECK(text.find(" N=016 P=1 Z=8 X=12345A T=0 Y=1 K=123") != std::string::npos);
+
+    // the name alone is what a description starts with; NMT-900 names 10a and 12 with what they
+    // also carry there, the other frames as NMT-450
+    CHECK(frameTitle(MT::Frame1a) == "1a Calling channel indication");
+    CHECK(text.rfind(frameTitle(r.mt) + ":", 0) == 0);
+    CHECK(frameTitle(MT::Frame10a) == "10a Call acknowledgement from MS on calling channel (shortened frame)");
+    CHECK(frameTitle(MT::Frame10a, true) == "10a Call acknowledgement from MS on calling channel, and access on access channel (shortened frame)");
+    CHECK(frameTitle(MT::Frame12) == "12 Seizure from coin-box on traffic channel");
+    CHECK(frameTitle(MT::Frame12, true) == "12 Seizure and identity from coin-box on traffic channel");
+    CHECK(frameTitle(MT::Frame1a, true) == frameTitle(MT::Frame1a));
+    r.mt = MT::Frame12;
+    CHECK(describeFrame(r, true).rfind("12 Seizure and identity from coin-box on traffic channel:", 0) == 0);
 }
 
 int main()

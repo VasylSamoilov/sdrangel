@@ -452,15 +452,30 @@ Frame disassembleDigits(const FrameDigits& digits, Direction direction, bool cal
     return frame;
 }
 
-std::string describeFrame(const Frame& frame)
+std::string frameTitle(MessageType type, bool nmt900)
+{
+    const FrameDef& def = frameDef(type);
+    std::string text = def.number[0] ? def.number : "?";
+
+    text += " ";
+    // NMT Doc 900-1 names two frames with what they also carry there
+    if (nmt900 && type == MessageType::Frame10a) {
+        text += "Call acknowledgement from MS on calling channel, and access on access channel (shortened frame)";
+    } else if (nmt900 && type == MessageType::Frame12) {
+        text += "Seizure and identity from coin-box on traffic channel";
+    } else {
+        text += def.description;
+    }
+    return text;
+}
+
+std::string describeFrame(const Frame& frame, bool nmt900)
 {
     static const char kHex[] = "0123456789ABCDEF";
     const FrameDef& def = frameDef(frame.mt);
     const FrameDigits digits = assembleDigits(frame);
-    std::string text = def.number[0] ? def.number : "?";
+    std::string text = frameTitle(frame.mt, nmt900);
 
-    text += " ";
-    text += def.description;
     text += ":";
 
     for (int i = 0; i < 16; )

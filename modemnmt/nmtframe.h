@@ -171,7 +171,11 @@ using FrameBits = std::array<uint8_t, kFrameBits>;     // one bit per element, i
 MODEMNMT_API FrameBits encodeFrame(const Frame& frame);
 // "5a Line signal: N=016 P=6 Y=81 Z=8 X=123456 L=666": the number and description of the frame
 // type and its information elements as the digits on the air (hexadecimal, one per digit).
-MODEMNMT_API std::string describeFrame(const Frame& frame);
+// nmt900: the names NMT-900 gives the frames that differ (10a, 12)
+MODEMNMT_API std::string describeFrame(const Frame& frame, bool nmt900 = false);
+// the number and description of a frame type, as describeFrame starts with them: "3b Identity
+// request on traffic channel"
+MODEMNMT_API std::string frameTitle(MessageType type, bool nmt900 = false);
 // The 140 bits after the synchronisation. There is no error detection, so a frame always
 // decodes; the receiver has to check the information elements.
 MODEMNMT_API Frame decodeFrame(const EncodedBits& bits, Direction direction, bool callAck);
