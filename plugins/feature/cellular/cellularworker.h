@@ -301,6 +301,16 @@ private:
         uint64_t batches = 0;
         uint64_t gaps = 0;                      // batches of the receiver that did not arrive
         uint64_t nextSample = 0;
+        // Whether the receiver keeps up: 2 s of the stream against the wall clock. A receiver
+        // too slow for its carriers and rate processes less than real time (the rest overflows
+        // at its FIFO). Falling behind for kSlowWindows windows takes the network off; it stays
+        // off until a device changes its rate or centre, or the network is set again.
+        qint64 keepUpSince = 0;                 // ms since the epoch at the start of the window, 0: none
+        int keepUpPercent = 100;                // of the last window
+        int slowWindows = 0;                    // windows in a row below kKeepUpLimit
+        bool tooSlow = false;
+        modemcellular::WireSpan slowRx;         // the spans it fell behind with
+        modemcellular::WireSpan slowTx;
     };
 
     struct CarrierView
@@ -325,6 +335,8 @@ private:
     void handlePacket(Radio& radio, const QByteArray& bytes);
     void tryBind(Network& network);
     void unbind(Network& network);
+    // the receiver's pace over the last window; true if it took the network off
+    bool keepUp(Network& network);
     bool running(const Network& network) const;
     QString conflict(const Network& network) const;
     QStringList neighbours(const Network& network) const;
