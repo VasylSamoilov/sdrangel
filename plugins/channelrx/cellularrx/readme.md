@@ -25,11 +25,11 @@ A table with one row per carrier of the networks on the device, in the order of 
 * Ch: the channel number, on green when a call is on the carrier.
 * Type: the type of the channel (CC/PC, VC, CC/TC, TC ...).
 * MHz: the frequency the phones send on.
-* Status: what the receiver does on the channel now, with a dot in its colour: blue "listening for mobile stations" (a control or calling channel, a free traffic channel: a phone may send there), grey "no call" (an AMPS, TACS or JTACS voice channel without a call: no phone sends there), green the step of the call and the number of the phone.
-* Level: the received level as a bar from -100 to 0 dB of full scale with the number: blue near the noise (no phone is transmitting), green a carrier, amber within 10 dB of full scale (lower the gain of the device).
+* Status: what the receiver does on the channel now, with a dot in its colour: blue "listening" (a control or calling channel, a free traffic channel: a phone may send there), grey "no call" (an AMPS, TACS or JTACS voice channel without a call: no phone sends there), green the step of the call and the number of the phone.
+* Level: the received level as a bar from -100 to 0 dB of full scale with the number; amber within 10 dB of full scale (lower the gain of the device). Without a phone it shows the noise of the device at its gain; a phone that transmits stands out of it.
 * Speech: the level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 
-The tooltip of a row has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The window is as high as the rows.
+The tooltip of a row has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The window is as high as the rows. A window narrower than 470 pixels shows rows of two lines with the status wrapped, without the MHz and Speech columns.
 
 <h3>3: Scope</h3>
 

@@ -80,9 +80,9 @@ protected:
         const QRect bar = rect().adjusted(3, 3, -3, -3);
         const double f = std::max(0.0, std::min(1.0, (m_db + 100.0) / 100.0));
         p.fillRect(bar, QColor(0x2a, 0x30, 0x38));
-        // noise is blue, a phone's carrier green, near full scale amber
+        // where the noise is depends on the device and its gain: one colour, amber near full scale
         p.fillRect(QRect(bar.left(), bar.top(), static_cast<int>(f * bar.width()), bar.height()),
-            m_db > -10.0f ? QColor(0xd4, 0x9a, 0x2a) : m_db > -70.0f ? QColor(0x3f, 0x9f, 0x6a) : QColor(0x4f, 0x6f, 0x9f));
+            m_db > -10.0f ? QColor(0xd4, 0x9a, 0x2a) : QColor(0x4f, 0x6f, 0x9f));
         p.setPen(palette().color(QPalette::WindowText));
         p.drawText(bar.adjusted(0, 0, -3, 0), Qt::AlignRight | Qt::AlignVCenter, QString("%1 dB").arg(m_db, 0, 'f', 0));
     }
@@ -148,9 +148,14 @@ public:
         verticalHeader()->setDefaultSectionSize(fontMetrics().height() + 8);
         horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
         horizontalHeader()->setSectionResizeMode(Status, QHeaderView::Stretch);
+        // fixed: the name of a network above its rows starts in this column and must not widen it
+        QFont bold = font();
+        bold.setBold(true);
+        horizontalHeader()->setSectionResizeMode(Channel, QHeaderView::Fixed);
+        horizontalHeader()->resizeSection(Channel, QFontMetrics(bold).horizontalAdvance("8888") + 10);
         horizontalHeader()->setSectionResizeMode(Measure, QHeaderView::Fixed);
         horizontalHeader()->setSectionResizeMode(Speech, QHeaderView::Fixed);
-        horizontalHeader()->resizeSection(Measure, fontMetrics().horizontalAdvance("-100 dB") + 30);
+        horizontalHeader()->resizeSection(Measure, fontMetrics().horizontalAdvance(receiver ? "-100 dB" : "100 ms, 99 late") + (receiver ? 30 : 10));
         horizontalHeader()->resizeSection(Speech, CellularSpeechPaint::detail::levelWidth() + 6);
         horizontalHeader()->setMinimumSectionSize(20);
         setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -161,6 +166,24 @@ public:
         setShowGrid(false);
         setMinimumWidth(0);
         fit();
+    }
+
+    // A narrow window (below kCompactWidth): rows of two lines with the status wrapped, without the
+    // frequency and the speech (the tooltip of the row has the numbers). True when it changed: the
+    // window fits its height then.
+    static constexpr int kCompactWidth = 470;
+    bool setCompact(bool compact)
+    {
+        if (compact == m_compact) {
+            return false;
+        }
+        m_compact = compact;
+        setColumnHidden(Frequency, compact);
+        setColumnHidden(Speech, compact);
+        setWordWrap(compact);
+        verticalHeader()->setDefaultSectionSize(fontMetrics().height() * (compact ? 2 : 1) + 8);
+        fit();
+        return true;
     }
 
     // The rows of these carriers, in the order of their ids (by network, then channel: they do not
@@ -292,7 +315,8 @@ private:
     }
 
     bool m_receiver;
-    std::vector<int> m_rows;            // the row of each view
+    bool m_compact = false;
+    std::vector<int> m_rows;           // the row of each view
     std::vector<QString> m_keys;
 };
 

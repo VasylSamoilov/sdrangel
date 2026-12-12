@@ -27,7 +27,7 @@ The words are those of the standards. AMPS, TACS and JTACS: mobile station and b
 A phone registers only on a network it accepts, and it does not say why it stays away. What the tester does to find out:
 
 * The Mobiles tab says what to try while no phone is heard, and lists every phone a network hears, also one it does not serve.
-* AMPS, TACS: a phone may be set to one system only (A or B). Add both presets on two networks; the control channels of both bands are on the air at once when the devices span them (AMPS 313 and 353 are 1.2 MHz apart), else one after the other. The phone registers on the one it takes: its number (MIN), serial number (ESN) and station class are in the log and its record, and it shows roaming when the SID of the network is not its home SID.
+* AMPS, TACS: a phone may be set to one system only (A or B). Try the preset of one system, then of the other. The phone registers on the one it takes: its number (MIN), serial number (ESN) and station class are in the log and its record, and it shows roaming when the SID of the network is not its home SID.
 * NMT: a phone takes only calling channels with the country digit Y1 it is set to. Run test networks with different Y1 at the same time, one calling channel each (16 fit one device): the phone answers on the one it is set to. Its roaming update has its number and its password, both go into its record.
 * The Log has every frame heard, also from a phone that is refused or gives up, with the deviation and the frequency offset of its signal.
 

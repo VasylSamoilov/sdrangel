@@ -3412,8 +3412,7 @@ void CellularWorker::carrierStates(const Network& n, const Cellular::MsgReportSt
         QString text = row.phone.isEmpty() ? row.state : row.state + " " + row.phone;
         if (row.free)
         {
-            text += row.carrierOff ? QString("\t") + modemcellular::WireNames::noCall()
-                : n.ampsStation ? "\tlistening for mobile stations (access)" : "\tlistening for mobile stations";
+            text += row.carrierOff ? QString("\t") + modemcellular::WireNames::noCall() : QString("\tlistening");
         }
         const std::string state = text.toStdString();
         std::string& kept = m_carrierStates[id];
