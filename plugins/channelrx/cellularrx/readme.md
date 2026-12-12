@@ -20,15 +20,16 @@ The center frequency and sample rate of the device; the tooltip has the number o
 
 <h3>2: Carriers</h3>
 
-One chip per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its chips. A chip shows:
+A table with one row per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its rows. The columns:
 
-* The channel number: on green when a call is on the carrier.
-* The type of the channel (CC/PC, VC, CC/TC, TC ...).
-* Without a call, what the receiver does on it: "listening" (a control or calling channel, a free traffic channel: a phone may send there), "no call" (an AMPS, TACS or JTACS voice channel without a call: no phone sends there); with a call the step of the call and the number of the phone. The tooltip has it whole.
-* The level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
-* The received level as a thin bar from -100 to 0 dB of full scale. Near -100 dB is noise: no phone is transmitting.
+* Ch: the channel number, on green when a call is on the carrier.
+* Type: the type of the channel (CC/PC, VC, CC/TC, TC ...).
+* MHz: the frequency the phones send on.
+* Status: what the receiver does on the channel now, with a dot in its colour: blue "listening for mobile stations" (a control or calling channel, a free traffic channel: a phone may send there), grey "no call" (an AMPS, TACS or JTACS voice channel without a call: no phone sends there), green the step of the call and the number of the phone.
+* Level: the received level as a bar from -100 to 0 dB of full scale with the number: blue near the noise (no phone is transmitting), green a carrier, amber within 10 dB of full scale (lower the gain of the device).
+* Speech: the level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 
-The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The chips go into more rows when the window is narrow.
+The tooltip of a row has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The window is as high as the rows.
 
 <h3>3: Scope</h3>
 

@@ -70,6 +70,8 @@ struct WireTxStatus
 struct WireNames
 {
     static constexpr size_t kMaxName = 255;     // bytes of UTF-8
+    // the state of a receiver on a channel nobody sends on now (a voice channel without a call)
+    static const char *noCall() { return "no call"; }
     std::vector<int> networks;                  // ids, as the controller numbers the networks
     std::vector<std::string> names;
     std::vector<int> carriers;                  // carrier ids of the networks on air

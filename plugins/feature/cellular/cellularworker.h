@@ -298,8 +298,8 @@ private:
     static std::vector<CarrierView> carrierViews(const Network& n);
     void tryBindAmps(Network& n, const modemcellular::WireSpan& rxSpan, const modemcellular::WireSpan& txSpan);
     void reportAmpsStatus(const Network& n, Cellular::MsgReportStatus *msg);
-    void chipStates(const Network& n, const Cellular::MsgReportStatus& msg);
-    std::map<int, std::string> m_chipStates;    // by carrier id: its state as last reported
+    void carrierStates(const Network& n, const Cellular::MsgReportStatus& msg);
+    std::map<int, std::string> m_carrierStates;    // by carrier id: its state as last reported
 
     void addNetwork(const MsgAddNetwork& add);
     void remove(int id, bool retryOthers);

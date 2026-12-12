@@ -22,15 +22,16 @@ The center frequency and sample rate of the device and the lead of the queues in
 
 <h3>2: Carriers</h3>
 
-One chip per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its chips. A chip shows:
+A table with one row per carrier of the networks on the device, in the order of the networks and channels; with more than one network, each has its name above its rows. The columns:
 
-* The channel number: on red when the carrier is transmitted, on green when a call is on it, in grey when it is configured but not transmitted now (an AMPS, TACS or JTACS voice channel without a call sends no power).
-* The type of the channel (CC/PC, VC, CC/TC, TC ...).
-* An amber warning triangle while its queue runs empty (audio came late in the last 10 s: the carrier had a gap); the tooltip has how often, then and since the start.
-* Without a call, what the transmitter sends on it: AMPS, TACS and JTACS "overhead" (the overhead messages of the control channel) or "TX off"; NMT "calling" (the calling channel indication), "free" (the free traffic channel indication), "calling, free" (a combined CC/TC), "access, free", "test". With a call the step of the call and the number of the phone. The tooltip has it whole.
-* The level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
+* Ch: the channel number, on red when the carrier is transmitted, on green when a call is on it, in grey when it is configured but not transmitted now (an AMPS, TACS or JTACS voice channel without a call sends no power).
+* Type: the type of the channel (CC/PC, VC, CC/TC, TC ...).
+* MHz: the frequency of the carrier.
+* Status: what the base station sends on the channel now, in the words of its standard, with a dot in the colour of the channel number. Without a call: AMPS, TACS and JTACS "overhead messages" (the control channel) or "transmitter off"; NMT "calling channel indication", "free traffic channel indication", "combined CC/TC indication", "access channel indication", "test channel indication". With a call the step of the call and the number of the phone.
+* Queue: the milliseconds of audio in the transmit queue of the carrier; in amber with a count ("40 ms, 3 late") while the queue runs empty: audio came late in the last 10 s and the carrier had a gap.
+* Speech: the level of the speech of the call to the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 
-The tooltip has the network, the offset of the carrier from the center of the stream in kHz, the milliseconds of audio in its queue and how many times the queue ran empty, and the numbers of the call's speech. The fill should stay near the lead. A queue that runs empty over and over means that the device takes audio faster than the receiver delivers it (or the lead is too small): the carrier then has gaps and phones lose frames. The chips go into more rows when the window is narrow.
+The tooltip of a row has the network, the offset of the carrier from the center of the stream in kHz, the milliseconds of audio in its queue and how many times the queue ran empty (in the last 10 s and since the start), and the numbers of the call's speech. The queue should stay near the lead. A queue that runs empty over and over means that the device takes audio faster than the receiver delivers it (or the lead is too small): the carrier then has gaps and phones lose frames. The window is as high as the rows.
 
 <h2>Notes</h2>
 

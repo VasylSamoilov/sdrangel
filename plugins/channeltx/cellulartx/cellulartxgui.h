@@ -34,9 +34,9 @@ class DeviceUISet;
 class BasebandSampleSource;
 class CellularTx;
 class QLabel;
-class CellularCarrierChips;
+class CellularCarrierTable;
 
-// The span of the stream and a status chip per carrier of its networks: transmitted or idle, its
+// The span of the stream and a table row per carrier of its networks: transmitted or idle, its
 // type, the call's speech to the phone; in its tooltip where it is in the stream, how much audio
 // its queue holds and how often it ran empty.
 class CellularTxGUI : public ChannelGUI
@@ -79,7 +79,7 @@ private:
     CellularTx* m_cellularTx;
     MessageQueue m_inputMessageQueue;
     QLabel *m_span;
-    CellularCarrierChips *m_chips;
+    CellularCarrierTable *m_carriers;
     unsigned int m_tickCount;
     std::map<int, std::deque<uint64_t>> m_empties;  // by carrier: its empty reads at the last 20 ticks (10 s)
 

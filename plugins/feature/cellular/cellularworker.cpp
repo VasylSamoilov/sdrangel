@@ -2308,8 +2308,8 @@ void CellularWorker::sendNames(Radio& radio)
     }
     for (int id : names.carriers)
     {
-        const auto state = m_chipStates.find(id);
-        names.states.push_back(state != m_chipStates.end() ? state->second : std::string());
+        const auto state = m_carrierStates.find(id);
+        names.states.push_back(state != m_carrierStates.end() ? state->second : std::string());
     }
     sendTo(radio.channel, modemcellular::encodeNames(names));
 }
@@ -3239,7 +3239,7 @@ void CellularWorker::reportStatus(const Network& n)
     if (n.ampsStation)
     {
         reportAmpsStatus(n, msg);
-        chipStates(n, *msg);
+        carrierStates(n, *msg);
         m_reports->push(msg);
         return;
     }
@@ -3390,13 +3390,13 @@ void CellularWorker::reportStatus(const Network& n)
         }
     }
 
-    chipStates(n, *msg);
+    carrierStates(n, *msg);
     m_reports->push(msg);
 }
 
-// What each carrier on the air does now (as the Carriers table says it, with the phone), for the chips of
+// What each carrier on the air does now (as the Carriers table says it, with the phone), for the tables of
 // the Cellular Rx and Tx channels: sent to them when one changed.
-void CellularWorker::chipStates(const Network& n, const Cellular::MsgReportStatus& msg)
+void CellularWorker::carrierStates(const Network& n, const Cellular::MsgReportStatus& msg)
 {
     bool changed = false;
 
@@ -3407,23 +3407,16 @@ void CellularWorker::chipStates(const Network& n, const Cellular::MsgReportStatu
             continue;
         }
         const int id = n.ampsStation ? n.ampsStation->carrierId(static_cast<size_t>(i)) : n.station->carrierId(static_cast<size_t>(i));
-        // a chip is narrow: a free channel in a word or two (the Carriers table has the whole name).
-        // AMPS: the control channel sends its overhead messages, a voice channel has its
-        // transmitter off; NMT: a calling channel calls, a traffic channel is marked free
-        QString brief = row.state;
+        // The receiver of a free channel has its own words, after a tab: it listens for what a
+        // mobile station may send there (an access, a call); nobody sends on a free AMPS voice channel
+        QString text = row.phone.isEmpty() ? row.state : row.state + " " + row.phone;
         if (row.free)
         {
-            brief = row.carrierOff ? "TX off" : n.ampsStation ? "overhead"
-                : row.type == "TC" ? "free" : row.type == "CC/TC" ? "calling, free" : row.type == "AC/TC" ? "access, free"
-                : row.type == "test" ? "test" : "calling";
+            text += row.carrierOff ? QString("\t") + modemcellular::WireNames::noCall()
+                : n.ampsStation ? "\tlistening for mobile stations (access)" : "\tlistening for mobile stations";
         }
-        // The receiver of a free channel has its own word, after a tab: it listens for what a
-        // mobile station may send there (an access, a call); nobody sends on a free AMPS voice channel
-        if (row.free) {
-            brief += row.carrierOff ? "\tno call" : "\tlistening";
-        }
-        const std::string state = (row.phone.isEmpty() ? brief : brief + " " + row.phone).toStdString();
-        std::string& kept = m_chipStates[id];
+        const std::string state = text.toStdString();
+        std::string& kept = m_carrierStates[id];
         changed = changed || kept != state;
         kept = state;
     }

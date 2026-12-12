@@ -33,7 +33,7 @@
 #include "maincore.h"
 #include "plugin/pluginapi.h"
 
-#include "carrierchips.h"
+#include "carriertable.h"
 #include "carrierradio.h"
 #include "cellularopen.h"
 #include "cellularrx.h"
@@ -84,9 +84,9 @@ CellularRxGUI::CellularRxGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Bas
     m_span->setWordWrap(true);
     top->addWidget(m_span, 1);
     layout->addLayout(top);
-    // the chips flow into as many rows as the width of the window needs
-    m_chips = new CellularCarrierChips(carriers, true);
-    layout->addWidget(m_chips);
+    // one row per carrier
+    m_carriers = new CellularCarrierTable(carriers, true);
+    layout->addWidget(m_carriers);
     carriers->setMinimumHeight(60);
 
     // the scope of one carrier, as the paging demodulator's: two signals to its channels; closed at
@@ -302,11 +302,10 @@ void CellularRxGUI::onMenuDialogCalled(const QPoint& p)
     resetContextMenuType();
 }
 
-// the chips flow into as many rows as the width needs: the window takes the height of the rows
+// the table is as high as its rows: the window takes that height
 // (SDRangel fits a channel window to its contents only when a section rolls up or down)
 void CellularRxGUI::fitHeight()
 {
-    m_chips->invalidateHeights();       // their height for the width is cached
     getRollupContents()->arrangeRollups();
     sizeToContents();
     if (isMaximized()) {
@@ -349,11 +348,12 @@ void CellularRxGUI::tick()
     const std::map<int, QString> types = m_cellularRx->carrierTypes();
     const std::map<int, QString> states = m_cellularRx->carrierStates();
     const std::map<int, modemcellular::WireSpeech::Carrier> speech = m_cellularRx->speech();
-    std::vector<CellularChipView> views;
+    std::vector<CellularCarrierView> views;
     for (size_t i = 0; i < status.carriers.size(); i++)
     {
         const modemcellular::CarrierTuning& t = status.carriers[i];
-        CellularChipView v;
+        CellularCarrierView v;
+        v.frequency = centre + t.offset;
         const int network = t.id / kIdStride;
         const auto name = names.find(network);
         const auto type = types.find(t.id);
@@ -367,12 +367,13 @@ void CellularRxGUI::tick()
         if (v.hasSpeech) {
             v.speech = s->second;
         }
-        // a call on it: green; else it listens
-        v.state = v.hasSpeech && v.speech.live ? CellularChipView::State::Call : CellularChipView::State::Listening;
         QStringList tip;
         tip << QString("%1, channel %2 %3").arg(v.network).arg(t.id % kIdStride).arg(v.type).trimmed();
         const auto state = states.find(t.id);
         v.stateText = state != states.end() ? state->second : QString();
+        // a call on it: green; a channel nobody sends on now: grey; else it listens
+        v.state = v.hasSpeech && v.speech.live ? CellularCarrierView::State::Call
+            : v.stateText == modemcellular::WireNames::noCall() ? CellularCarrierView::State::Idle : CellularCarrierView::State::Listening;
         if (!v.stateText.isEmpty()) {
             tip << QString("Now: %1").arg(v.stateText);
         }
@@ -384,7 +385,7 @@ void CellularRxGUI::tick()
         v.tooltip = tip.join("\n");
         views.push_back(v);
     }
-    if (m_chips->setViews(views)) {
-        fitHeight();        // the chips are laid out anew: their rows' height
+    if (m_carriers->setViews(views)) {
+        fitHeight();        // other rows: their height
     }
 }

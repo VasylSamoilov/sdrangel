@@ -34,11 +34,11 @@ class BasebandSampleSink;
 class CellularRx;
 class QComboBox;
 class QLabel;
-class CellularCarrierChips;
+class CellularCarrierTable;
 class GLScope;
 class GLScopeGUI;
 
-// The span of the stream and a status chip per carrier: its type, a call on it, the call's speech
+// The span of the stream and a table row per carrier: its type, a call on it, the call's speech
 // from the phone, the level it receives; in its tooltip where it is in the stream and the numbers.
 class CellularRxGUI : public ChannelGUI
 {
@@ -80,7 +80,7 @@ private:
     CellularRx* m_cellularRx;
     MessageQueue m_inputMessageQueue;
     QLabel *m_span;
-    CellularCarrierChips *m_chips;
+    CellularCarrierTable *m_carriers;
     // the scope: one carrier's signals; the receiver taps it only while the rollup is open
     QWidget *m_scopeWidget;
     QComboBox *m_scopeCarrier;              // item data: the carrier id
