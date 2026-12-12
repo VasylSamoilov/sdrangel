@@ -38,7 +38,7 @@ static uint64_t field(const WordDef& def, uint64_t word, const char *name)
     return wordField(def, word, name);
 }
 
-// osmocom amps -S sid=54, the rest its defaults: word 1, word 2, registration ID, registration
+// SID 54, the rest the defaults: word 1, word 2, registration ID, registration
 // increment (300, not 450), location area (power up and down registration), access type (BIS 0 and
 // PCI): 6 words
 static void testDefaultTrain()

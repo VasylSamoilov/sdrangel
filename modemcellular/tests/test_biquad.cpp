@@ -54,7 +54,7 @@ static double gainDb(BiquadCascade filter, double hz, double rate)
     return 10.0 * std::log10(out / in);
 }
 
-// The notch of the SAT on the AMPS voice channel (osmocom: 6000 Hz, Q 10, 2 sections at the
+// The notch of the SAT on the AMPS voice channel (6000 Hz, Q 10, 2 sections at the
 // channel rate): deep at the three SATs, the speech band untouched
 static void testNotch()
 {

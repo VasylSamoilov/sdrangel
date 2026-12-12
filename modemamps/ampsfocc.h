@@ -28,12 +28,10 @@
 #include "ampsvariant.h"
 #include "export.h"
 
-// The forward control channel of a base station, as osmocom-analog's amps (frame.c
-// amps_encode_frame_focc): a stream of frames of 463 bits (46.3 ms at AMPS's 10 kbit/s), each one
-// word in both streams A and B. Every 17 frames (0.79 s; TACS 14) the overhead train, one word per
-// frame; a mobile station
-// control message (word 1 and word 2) three times; the control filler in between. The busy-idle
-// bits are idle (the system information has BIS 0).
+// The forward control channel of a base station: a stream of frames of 463 bits (46.3 ms at AMPS's
+// 10 kbit/s), each one word in both streams A and B. Every 17 frames (0.79 s; TACS 14) the overhead
+// train, one word per frame; a mobile station control message (word 1 and word 2) three times; the
+// control filler in between. The busy-idle bits are idle (the system information has BIS 0).
 namespace modemamps
 {
 
@@ -54,7 +52,7 @@ class MODEMAMPS_API FoccTransmitter
 public:
     static constexpr int kMessageRepeats = 3;
 
-    // the registration ID of a train: osmocom's time in seconds
+    // the registration ID of a train: the time in seconds
     using RegistrationId = std::function<uint32_t()>;
 
     explicit FoccTransmitter(const AmpsAir& air);
@@ -63,7 +61,7 @@ public:
     const SystemInfo& systemInfo() const { return m_si; }
     void setRegistrationId(RegistrationId regid) { m_regid = std::move(regid); }
     // Asked for the next message when none is being sent and none is queued, at a frame that is
-    // not the overhead train (osmocom's amps_tx_frame_focc: the call processing hands over its
+    // not the overhead train (the call processing hands over its
     // message, and a message it handed over before has then gone out completely). False: none.
     using MessageSource = std::function<bool(FoccMessage&)>;
     void setMessageSource(MessageSource source) { m_source = std::move(source); }

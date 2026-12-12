@@ -59,7 +59,7 @@ constexpr double kMaxDeviation = 4700.0;
 constexpr double kSpeechDeviationHz = 3000.0;
 constexpr double kSupervisoryDeviation = 300.0;
 
-// Speech limiter of the transmitter, osmocom-analog's NMT lookahead limiter (NMT Doc 900-4 4.8.1
+// Speech limiter of the transmitter, a lookahead limiter (NMT Doc 900-4 4.8.1
 // and 4.10: largest deviation 4.7 kHz; 4.9: the supervisory tone does not pass through it). The
 // limit applies after the pre-emphasis: each input sample is pre-emphasized to find the gain it
 // needs; the speech is delayed by the lookahead (2 ms), the gain is the running minimum of the
@@ -168,15 +168,15 @@ constexpr int kInterpolatorPhases = 96;
 constexpr double kInterpolatorTapsPerPhase = 24.0 / kInterpolatorPhases;
 
 // Threshold of the noise gate of the audio from the phone (1.0 = the reference level): 0.10 =
-// 300 Hz deviation, -20 dB (osmocom-analog's NMT and AMPS).
+// 300 Hz deviation, -20 dB (as for AMPS).
 constexpr double kRxNoiseGate = 0.10;
 
 // Audio from the radio towards the call, with SDRangel's resampler and FIR filters:
 // - the channel rate to 16 kHz (Interpolator, any ratio; only the kept samples are computed);
 // - at 16 kHz a band pass that keeps 300 Hz to 3.4 kHz flat and takes the supervisory tones
 //   (NMT Doc 450-4 5.15: at least 30 dB at 4 kHz +-55 Hz) and the hum out before the gate;
-// - up to 48 kHz, the noise gate there (its products then are osmocom-analog's: at 16 kHz they
-//   folded into the band, 23 dB below a tone);
+// - up to 48 kHz, the noise gate there (at 16 kHz its products folded into the band, 23 dB below
+//   a tone);
 // - down to 8 kHz (Interpolator, the 8 kHz samples only), in blocks of 160.
 // The same down filter carries, as the imaginary part, the speech before the gate: what the call
 // meter measures (the phone's level as sent, quiet speech and room noise not turned into zeros).

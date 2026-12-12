@@ -28,14 +28,13 @@
 #include "ampsvariant.h"
 #include "export.h"
 
-// The receiver of the reverse channels of a base station, as osmocom-analog's amps (dsp.c
-// fsk_rx_bit, frame.c amps_decode_frame): after the word sync (either way up: a negative one turns
-// the bits over) it takes the five repeats of a word, 240 bits. On the reverse control channel the
-// first word comes after the coded DCC (247 bits); the words after it follow without a sync, as long
-// as the handler wants more. On the reverse voice channel each repeat has its own dotting and sync:
-// each one is taken after its sync (osmocom reads 240 bits after the first sync, so its second and
-// fourth repeat are dotting and sync); a burst ends after 5 repeats or when the next sync does not
-// come. The word is the vote of the repeats.
+// The receiver of the reverse channels of a base station: after the word sync (either way up: a
+// negative one turns the bits over) it takes the five repeats of a word, 240 bits. On the reverse
+// control channel the first word comes after the coded DCC (247 bits); the words after it follow
+// without a sync, as long as the handler wants more. On the reverse voice channel each repeat has
+// its own dotting and sync: each one is taken after its sync (240 bits read after the first sync
+// would make the second and fourth repeat dotting and sync); a burst ends after 5 repeats or when
+// the next sync does not come. The word is the vote of the repeats.
 namespace modemamps
 {
 
@@ -49,7 +48,7 @@ struct MODEMAMPS_API ReverseBurst
     int okCount = 0;
     bool negative = false;              // the sync came upside down
     double level = 0.0;                 // the mean swing of the bits relative to twice the deviation
-    double quality = 0.0;               // osmocom: the sum of the bit qualities over the sum of levels
+    double quality = 0.0;               // the sum of the bit qualities over the sum of levels
     uint64_t voted = 0;                 // each bit as most of the repeats have it
     bool votedOk = false;               // its parity is right
     // the two values each data bit was decided from (the quarter bits before and after its
@@ -59,8 +58,8 @@ struct MODEMAMPS_API ReverseBurst
     // DC filter)
     std::vector<std::pair<float, float>> halves;
 
-    // The word: the vote of the repeats if its parity is right, else 0 (none). osmocom takes the first
-    // repeat with a right parity; the vote decodes far more and takes less noise for a word
+    // The word: the vote of the repeats if its parity is right, else 0 (none). Against taking the first
+    // repeat with a right parity, the vote decodes far more and takes less noise for a word
     // (measured: at 5 % bit errors 95 % of the words against 36 %, no wrong word against 28 in
     // 200000; random bits taken 2.4e-4 against 1.2e-3).
     uint64_t word() const { return votedOk ? voted : 0; }
@@ -75,7 +74,7 @@ public:
     // Returns true if another word follows without a sync (240 bits).
     using BurstHandler = std::function<bool(const ReverseBurst&)>;
 
-    // tolerant: a sync with one bit wrong is taken (osmocom's --tolerant)
+    // tolerant: a sync with one bit wrong is taken
     ReverseReceiver(const AmpsAir& air, double sampleRate, bool tolerant);
 
     void setChannel(Channel channel);

@@ -24,15 +24,14 @@
 #include "ampsvariant.h"
 #include "export.h"
 
-// The channels of the systems, as osmocom-analog's amps (amps.c amps_channel2freq, amps_channel2type,
-// amps_channel2band, the checks of amps_create):
+// The channels of the systems, their frequencies, types and bands, and the checks of a carrier:
 // - AMPS (TIA/EIA-553-A 2.1.1, 3.1.1; TIA/EIA-136-110 for 991..1023): the base station transmits on
 //   870.030 MHz + (N - 1) x 30 kHz, the phone 45 MHz lower. Channels 313 to 354 are the dedicated
 //   control channels (system A 313..333, system B 334..354).
 // - TACS: 1..600, the base station on 935.0125 MHz + (N - 1) x 25 kHz, the phone 45 MHz lower; the
 //   control channels 23..43 (system A) and 323..343 (system B).
 // - JTACS: four ranges on a 12.5 kHz raster, the phone 55 MHz above the base station; the control
-//   channels 418..456, even numbers only (osmocom: odd ones did not work); one system (A).
+//   channels 418..456, even numbers only (odd ones did not work); one system (A).
 namespace modemamps
 {
 
@@ -68,7 +67,7 @@ struct AmpsPlanIssue
     std::string text;
 };
 
-// The checks of a carrier as osmocom makes them when a channel is created.
+// The checks of a carrier when a channel is created.
 MODEMAMPS_API std::vector<AmpsPlanIssue> ampsCheckCarrier(AmpsVariant variant, int channel, AmpsChannelType type);
 
 } // namespace modemamps

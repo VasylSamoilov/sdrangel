@@ -27,11 +27,11 @@
 #include "ampsvariant.h"
 #include "export.h"
 
-// The messages of the phones on the reverse control channel, from their words, as osmocom-analog's
-// amps (frame.c amps_decode_word_recc): word A, word B, then the words the system asked for in its
-// overhead (the serial number word C when S is set; the protocol capability word C when PCI is asked
-// for and the access is not an origination or page response, ORDER 0), then the called address,
-// 8 digits per word (D to G). The message is done when the NAWC of a word is 0.
+// The messages of the phones on the reverse control channel, from their words: word A, word B, then
+// the words the system asked for in its overhead (the serial number word C when S is set; the
+// protocol capability word C when PCI is asked for and the access is not an origination or page
+// response, ORDER 0), then the called address, 8 digits per word (D to G). The message is done when
+// the NAWC of a word is 0.
 namespace modemamps
 {
 
@@ -79,7 +79,7 @@ public:
     void lost();
 
     // the 7 digit number of a MIN1 and the 3 digits of a MIN2 (TIA/EIA-553-A 2.3.1). AMPS: MIN1 is 3
-    // digits (10 bits), 1 digit (4 bits, 0 coded 10), 3 digits; TACS and JTACS (osmocom): 1 digit
+    // digits (10 bits), 1 digit (4 bits, 0 coded 10), 3 digits; TACS and JTACS: 1 digit
     // (4 bits), 3 digits, 3 digits
     static std::string min1Digits(AmpsVariant variant, uint32_t min1);
     static std::string min2Digits(uint16_t min2);

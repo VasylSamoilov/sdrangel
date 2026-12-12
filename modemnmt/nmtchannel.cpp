@@ -233,17 +233,17 @@ NmtChannel::NmtChannel(const ChannelConfig& config, double sampleRate, double de
         return (m_state == State::Sms && m_dms.pullBit(bit)) ? bit : -1;
     });
     // The expander restores up to what the radio carries, the largest deviation (4.7 kHz, +3.9 dB
-    // over the 3.0 kHz reference), and no more (osmocom-analog 37fe472; NMT Doc 900-4 5.25.1:
-    // linear from +3 dB down)
+    // over the 3.0 kHz reference), and no more (NMT Doc 900-4 5.25.1: linear
+    // from +3 dB down)
     m_compandor.setExpanderMax(kMaxDeviation / kSpeechDeviationHz);
     // The compressor looks 4 ms ahead, so the gain is ready at the onset of a word after a pause
-    // (osmocom-analog's NMT; on air there: limiter hits during speech 24 -> 0 in 14 s, the
-    // compressor's peaks at onsets 3.5 to 6 dB lower, the rms unchanged).
+    // (on air: limiter hits during speech 24 -> 0 in 14 s, the compressor's peaks at onsets 3.5 to
+    // 6 dB lower, the rms unchanged).
     m_compandor.setCompressorLookahead(4.0);
     // Loud speech is held below the limiter syllable by syllable: the compressor holds the
-    // pre-emphasized level at -2 dB re the reference (osmocom-analog's NMT; NMT has 3.9 dB from the
-    // 3.0 kHz reference to the 4.7 kHz largest deviation. Echo test on air with the user's voice,
-    // knee -3/-2/-1 dB: loss 1.9/1.5/0.6 dB, limiter hits 0/0/3; -2 dB sounded clearest).
+    // pre-emphasized level at -2 dB re the reference (NMT has 3.9 dB from the 3.0 kHz reference to
+    // the 4.7 kHz largest deviation. Echo test on air with speech, knee -3/-2/-1 dB: loss
+    // 1.9/1.5/0.6 dB, limiter hits 0/0/3; -2 dB sounded clearest).
     m_compandor.setCompressorKnee(std::pow(10.0, -2.0 / 20.0), modemcellular::Emphasis::kCutOff);
     m_dms.setDataHandler([this](const std::vector<uint8_t>& data) { smsData(data); });
     m_dms.setFrameTap([this](bool rx, const std::string& text) {

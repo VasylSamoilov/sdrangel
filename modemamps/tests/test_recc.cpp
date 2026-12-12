@@ -46,7 +46,7 @@ struct Received
 static ReccAssembler assembler(Received& r)
 {
     ReccAssembler a;
-    a.setSystemInfo(SystemInfo());              // S 1, PCI home and roam 1, as osmocom's defaults
+    a.setSystemInfo(SystemInfo());              // S 1, PCI home and roam 1, the defaults
     a.setMessageSink([&r](const ReccMessage& m) { r.messages.push_back(m); });
     a.setDropSink([&r](const char* why) { r.drops.push_back(why); });
     return a;
@@ -158,14 +158,13 @@ static void testMin()
     CHECK(ReccAssembler::min1Of(amps, "123") == 0);
 }
 
-// TACS and JTACS (osmocom amps.c): MIN1 is 1 digit (4 bits, 0 coded 10) and two of 3 digits; MIN2 as
-// AMPS's
+// TACS and JTACS: MIN1 is 1 digit (4 bits, 0 coded 10) and two of 3 digits; MIN2 as AMPS's
 static void testMinTacs()
 {
     for (AmpsVariant v : {AmpsVariant::Tacs, AmpsVariant::Jtacs})
     {
         CHECK(ReccAssembler::min1Of(v, "1111111") == ((1u << 20) | (0u << 10) | 0u));
-        // the first digit 0 is 10 (osmocom 32cefbbff); 123 -> 12, 456 -> 345
+        // the first digit 0 is 10; 123 -> 12, 456 -> 345
         CHECK(ReccAssembler::min1Of(v, "0123456") == ((10u << 20) | (12u << 10) | 345u));
         for (const char *n : {"0123456", "3456789", "1234567", "9000000", "0000000"}) {
             CHECK(ReccAssembler::min1Digits(v, ReccAssembler::min1Of(v, n)) == n);

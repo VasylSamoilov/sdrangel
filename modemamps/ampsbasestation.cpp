@@ -51,7 +51,7 @@ uint16_t AmpsBaseStation::sidOf(const AmpsNetworkConfig& config)
     if (config.variant == AmpsVariant::Jtacs) {
         return 1;           // JTACS has band A only: odd AIDs
     }
-    // TACS as osmocom: by the band of the first control channel
+    // TACS: by the band of the first control channel
     for (const AmpsCarrierConfig& c : config.carriers)
     {
         if (c.type != AmpsChannelType::Voice) {
@@ -95,17 +95,17 @@ AmpsBaseStation::AmpsBaseStation(const AmpsNetworkConfig& config) :
             s.planned = s.planned && !i.error;
         }
         if (c.type == AmpsChannelType::ControlPagingVoice) {
-            // osmocom: "a hack, but the only way to use control channel and voice channel on one
-            // transceiver. Some phones may reject this, but all my phones don't."
+            // the only way to have the control channel and a voice channel on one transceiver; some
+            // phones may reject it
             s.issues.push_back({false, "the combined channel (CC/PC/VC) stops being the control channel during a call; "
-                "some phones may reject it (osmocom)"});
+                "some phones may reject it"});
         }
         if (c.type != AmpsChannelType::Voice) {
             paging++;
         }
         m_carriers.push_back(s);
     }
-    // osmocom: only one paging channel
+    // only one paging channel
     if (paging > 1) {
         m_issues.push_back({true, "only one paging channel (CC/PC) is supported"});
     }

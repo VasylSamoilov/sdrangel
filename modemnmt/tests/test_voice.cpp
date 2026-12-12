@@ -306,7 +306,7 @@ static void testRxChain()
     }
     CHECK(std::fabs(toneAmplitude(got, 4000, 8000, 1000.0, kCallRate) - gatedAmplitude(0.4)) < 0.02);
 
-    // the noise gate (osmocom-analog's NMT and AMPS): the room below the threshold (0.05, -26 dB)
+    // the noise gate (as for AMPS): the room below the threshold (0.05, -26 dB)
     // does not reach the call; speech above it does, the threshold taken off and made up
     const std::vector<float> room = sine(1000.0, 0.05, 48000.0, 48000);
     got.clear();
@@ -554,8 +554,8 @@ static void testSpeechBothWays()
     }
 }
 
-// The noise gate's products do not fold into the band (it runs at 48 kHz as in osmocom-analog's
-// NMT; at 16 kHz the 5th and 7th products of 1.8 to 3.3 kHz came back 23 dB below the tone).
+// The noise gate's products do not fold into the band (it runs at 48 kHz; at 16 kHz the 5th and
+// 7th products of 1.8 to 3.3 kHz came back 23 dB below the tone).
 static void testGateProducts()
 {
     for (double hz : {1800.0, 2600.0, 3300.0})
@@ -583,7 +583,7 @@ static void testGateProducts()
 static void testLimiter()
 {
     // the limiter itself: a loud 2.5 kHz tone (pre-emphasis lifts it about 2.5 times)
-    // (osmocom-analog's NMT: 4.7 kHz less the supervisory tone, with a margin of 5%, divided by the
+    // (the limit: 4.7 kHz less the supervisory tone, with a margin of 5%, divided by the
     // transmitter's gain after the limiter)
     SpeechLimiter limiter(kRate, true);
     CHECK(std::fabs(limiter.limit() - (4700.0 - 300.0) / 3000.0 * 0.95) < 1e-9);

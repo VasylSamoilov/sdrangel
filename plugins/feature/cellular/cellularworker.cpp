@@ -912,7 +912,7 @@ void CellularWorker::action(const Cellular::MsgAction& msg)
 }
 
 // The tester on an AMPS network: the phone by its 10 digits; the call and its release as NMT's, the
-// orders of AMPS (osmocom's), an order the phone is busy for waits until it can go
+// orders of AMPS, an order the phone is busy for waits until it can go
 void CellularWorker::ampsAction(Network& n, const Cellular::MsgAction& msg, const QString& what)
 {
     modemamps::AmpsSystem& system = *n.ampsStation->system();
@@ -2774,7 +2774,7 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
         [this, id, variant](const modemamps::AmpsSubscriber& s, const float *samples, int count) {
             speechToPhone(id, QString::fromStdString(s.number(variant)), samples, count);
         });
-    // the digits the user dialled with a flash go to the log as touch tones do (osmocom: logged)
+    // the digits the user dialled with a flash go to the log as touch tones do
     // the signal of each message a phone sends: kept for its record (the log line has it too)
     const double standardDeviation = modemamps::ampsAir(variant).fskDeviation;
     Network *signalNetwork = &n;
@@ -2840,7 +2840,7 @@ void CellularWorker::processBatch(Radio& radio)
         {
             n.ampsStation->process(m_rx, n.txBatch);
             n.ampsBridge->run();
-            // a voice channel keyed for a call or off after it (osmocom: an idle one sends nothing)
+            // a voice channel keyed for a call or off after it (an idle one sends nothing)
             if (n.ampsStation->txKeyingChanged() && n.tx) {
                 updateTuning(*n.tx);
             }

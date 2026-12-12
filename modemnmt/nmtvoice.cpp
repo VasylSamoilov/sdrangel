@@ -172,7 +172,7 @@ void SupervisoryTone::add(float* samples, int length)
 namespace
 {
 
-// the band pass runs at twice the call's rate, the gate at osmocom-analog's 48 kHz
+// the band pass runs at twice the call's rate, the gate at 48 kHz
 const double kBandRate = 2.0 * kCallRate;
 const double kGateRate = 6.0 * kCallRate;
 // The resampler to 16 kHz: only what would fold into the band has to go (from 12.6 kHz up, at
@@ -244,11 +244,10 @@ void RxAudioChain::filtered(double sample)
 // One sample at 48 kHz: the gate, then down to 8 kHz.
 void RxAudioChain::gated(double y)
 {
-    // Noise gate, as osmocom-analog's NMT and AMPS (37fe472), at its rate (48 kHz), so that its
-    // products are those of osmocom-analog: what the phone's microphone picks up when nobody
-    // speaks (the room, its own earpiece), lifted by the phone's compressor, stays below the
-    // threshold and does not go to the network; above it the threshold is taken off and made up
-    // again.
+    // Noise gate, as for AMPS, at 48 kHz (at 16 kHz its products folded into the band): what the
+    // phone's microphone picks up when nobody speaks (the room, its own earpiece), lifted by the
+    // phone's compressor, stays below the threshold and does not go to the network; above it the
+    // threshold is taken off and made up again.
     const double a = std::fabs(y);
     const double g = (a < kRxNoiseGate) ? 0.0 : ((y >= 0.0) ? 1.0 : -1.0) * (a - kRxNoiseGate) / (1.0 - kRxNoiseGate);
 

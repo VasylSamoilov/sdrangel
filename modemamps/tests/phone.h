@@ -53,8 +53,7 @@ static const double kRate = 48000.0;
 static const int kBlock = 480;
 
 // The forward control channel as a phone reads it: after the sync, 5 repeats of words A and B,
-// 44 bits each with a busy-idle bit after every 10 (osmocom's amps_decode_bits_focc); word A by
-// the vote of its repeats.
+// 44 bits each with a busy-idle bit after every 10; word A by the vote of its repeats.
 class FoccReader
 {
 public:

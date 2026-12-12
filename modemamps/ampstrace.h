@@ -27,8 +27,7 @@
 #include "export.h"
 
 // One line of text for each message on the air, for the trace of the log (as modemnmt's
-// describeFrame): the orders by the names of osmocom-analog's amps (frame.c amps_order_names), the
-// phone by its 10 digits.
+// describeFrame): the orders by their names, the phone by its 10 digits.
 namespace modemamps
 {
 

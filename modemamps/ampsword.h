@@ -25,11 +25,11 @@
 
 #include "export.h"
 
-// The words of the AMPS data channels (EIA/TIA-553 3.7, 4.7) as tables of fields, as osmocom-analog's
-// frame.c: a word is its fields in order, the most significant first, then the 12 BCH parity bits P.
-// Forward words (FOCC, FVC) have 28 message bits, reverse words (RECC, RVC) 36. A word is made from
-// the values of its fields (a field not given is 0) and read back into them; the parity is computed
-// when made and checked when read.
+// The words of the AMPS data channels (EIA/TIA-553 3.7, 4.7) as tables of fields: a word is its
+// fields in order, the most significant first, then the 12 BCH parity bits P. Forward words (FOCC,
+// FVC) have 28 message bits, reverse words (RECC, RVC) 36. A word is made from the values of its
+// fields (a field not given is 0) and read back into them; the parity is computed when made and
+// checked when read.
 namespace modemamps
 {
 

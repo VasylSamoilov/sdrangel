@@ -144,7 +144,7 @@ static void testTransmit()
     const std::vector<float> out = transmit(1.0, 1000.0, tx);
     const double a = amplitude(out, 1000.0, kRate) / kAmps.speechDeviation;
     // +3 dB and the 2:1 compressor: 1.414^0.5 = 1.189; the shelf (318.3 us to 2 kHz) is 2.13 at
-    // 1 kHz, halved 1.066 (osmocom's scale of 0.5 takes 2.0 out): 1.267
+    // 1 kHz, halved 1.066 (a scale of 0.5 takes 2.0 out): 1.267
     const double expected = std::sqrt(std::pow(10.0, kAmps.txGainDb / 20.0)) * 1.066;
 
     CHECK(std::fabs(a / expected - 1.0) < 0.03);
@@ -160,7 +160,7 @@ static void testTransmit()
     CHECK(loud.limited() > 0);
 }
 
-// TACS (osmocom): the speech level 2.3 kHz both ways; towards the radio no gain and a plain
+// TACS: the speech level 2.3 kHz both ways; towards the radio no gain and a plain
 // compressor (neutral at 1.0), the shelf's 1.066 at 1 kHz; the voice held at 9.5 kHz less the SAT
 static void testTacs()
 {

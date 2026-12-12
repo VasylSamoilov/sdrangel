@@ -199,7 +199,7 @@ static void testNoiseAndClock()
     }
 }
 
-// TACS: 8 kbit/s at 6.4 kHz (osmocom); the same coding, through and through, with the noise scaled
+// TACS: 8 kbit/s at 6.4 kHz; the same coding, through and through, with the noise scaled
 // to the deviation and the clock 100 ppm off
 static void testTacs()
 {
@@ -220,7 +220,7 @@ static void testTacs()
 }
 
 // In a frame the clock follows the crossings in the middle of the bits: a sender 1000 ppm off
-// (half a bit over the 480 bits) is received; free running (osmocom) it is not
+// (half a bit over the 480 bits) is received; free running it is not
 static void testClockTracking()
 {
     const std::vector<uint8_t> data = randomBits(480, 7);

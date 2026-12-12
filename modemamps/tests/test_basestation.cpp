@@ -25,7 +25,7 @@
 #include "ampsbasestation.h"
 #include "phone.h"
 
-// The user's network (osmocom amps --channel 353 -T CC/PC --channel 356/359/362 -T VC -S sid=54)
+// The test network (CC/PC on 353, VC on 356, 359 and 362, SID 54)
 static AmpsNetworkConfig network()
 {
     AmpsNetworkConfig c;
@@ -36,7 +36,7 @@ static AmpsNetworkConfig network()
     return c;
 }
 
-// the streams of osmocom's run: RX centre 835.725 MHz, TX centre 880.725 MHz
+// the streams of the reference run: RX centre 835.725 MHz, TX centre 880.725 MHz
 static const std::vector<AmpsStreamSpan> kRx = {{1, 835.725e6, 480000.0}};
 static const std::vector<AmpsStreamSpan> kTx = {{2, 880.725e6, 480000.0}};
 
@@ -53,7 +53,7 @@ static void testBind()
     CHECK(rx.size() == 4 && tx.size() == 1);
     if (rx.size() == 4 && tx.size() == 1)
     {
-        // osmocom's offsets: -135, -45, +45, +135 kHz
+        // the offsets: -135, -45, +45, +135 kHz
         CHECK(std::fabs(rx[0].offset + 135000.0) < 1.0 && std::fabs(rx[3].offset - 135000.0) < 1.0);
         CHECK(std::fabs(rx[1].offset + 45000.0) < 1.0 && std::fabs(rx[2].offset - 45000.0) < 1.0);
         CHECK(tx[0].id == 10353 && std::fabs(tx[0].offset + 135000.0) < 1.0);
@@ -98,7 +98,7 @@ static void testBindTacs()
     CHECK(j.bind({{1, 920.24e6, 200000.0}}, {{2, 865.24e6, 200000.0}}));
     const auto jtx = j.txTuning();
     CHECK(jtx.size() == 1 && jtx[0].passband == 12500.0 && std::fabs(jtx[0].offset + 15000.0) < 1.0);
-    // AID 0 takes osmocom's default: TACS band B (323) 3600, band A 2051; JTACS 1; AMPS keeps 0, a given one stays
+    // AID 0 takes the default: TACS band B (323) 3600, band A 2051; JTACS 1; AMPS keeps 0, a given one stays
     CHECK(AmpsBaseStation::sidOf(tacs) == 3600 && AmpsBaseStation::sidOf(jtacs) == 1);
     tacs.carriers = {{23, AmpsChannelType::ControlPaging, 0}};
     CHECK(AmpsBaseStation::sidOf(tacs) == 2051);
@@ -110,8 +110,8 @@ static void testBindTacs()
     CHECK(!odd.carriers()[0].planned);
 }
 
-// The control carrier sends the overhead train; the idle voice carriers are not keyed (osmocom: no
-// power); a call keys its voice carrier while its designation goes out, and its end takes it off
+// The control carrier sends the overhead train; the idle voice carriers are not keyed (no power);
+// a call keys its voice carrier while its designation goes out, and its end takes it off
 static void testProcess()
 {
     AmpsBaseStation bs(network());
@@ -219,7 +219,7 @@ static void testRefused()
 // The control channel through the carrier radio at the stream rate: a phone reads as many words
 // as straight from the base station, at a multiple of 96 kHz and at rates that need the
 // resampler; the bits are as good as at the reference rate (its quality, mean and worst)
-// The network of the radio path: osmocom's AMPS layout, for TACS the same on 323..332 (25 kHz apart)
+// The network of the radio path: the AMPS layout above, for TACS the same on 323..332 (25 kHz apart)
 static AmpsNetworkConfig radioNetwork(AmpsVariant variant)
 {
     if (variant == AmpsVariant::Amps) {
@@ -288,7 +288,7 @@ static void testRadioPath(AmpsVariant variant, double rate, double& meanAir, dou
     stats(overAir.qualities, meanAir, worstAir);
     std::printf("%s control channel at %.0f kS/s: %zu words over the air, %zu straight; bit quality mean %.3f worst %.3f (straight %.3f, %.3f)\n",
         amps ? "AMPS" : "TACS", rate / 1e3, overAir.words.size(), direct.words.size(), meanAir, worstAir, meanDirect, worstDirect);
-    // the channel filters cost a little (0.05 at 1.92 MS/s), well above osmocom's best of 0.68
+    // the channel filters cost a little (0.05 at 1.92 MS/s), well above the reference best of 0.68
     CHECK(meanAir > meanDirect - 0.08 && worstAir > 0.68);
     CHECK(direct.words.size() > 50);
     CHECK(overAir.words.size() + 2 >= direct.words.size());

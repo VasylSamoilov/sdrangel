@@ -50,7 +50,7 @@ std::string threeDigits(int value)
     return {minChar(value / 100 + 1), minChar((value / 10) % 10 + 1), minChar(value % 10 + 1)};
 }
 
-const int kMaxWords = 8;                // A, B and up to 6 more (osmocom: too many words)
+const int kMaxWords = 8;                // A, B and up to 6 more (more: too many words)
 
 } // namespace
 
@@ -120,7 +120,7 @@ ReccAssembler::Kind ReccAssembler::kindOf(int index) const
         k++;
     }
     // the capability word: asked for (PCI home or roam), not with an origination or a page
-    // response (ORDER 0), as osmocom; no authentication word, the system has AUTH 0
+    // response (ORDER 0); no authentication word, the system has AUTH 0
     if ((m_si.pciHome || m_si.pciRoam) && m_message.order != 0)
     {
         if (index == k) {
@@ -164,8 +164,8 @@ bool ReccAssembler::word(uint64_t word, bool first)
         if (!m_active) {
             return false;
         }
-        // the word count of each word has to be one less than the one before (osmocom only logs a
-        // mismatch: the words would be taken for others)
+        // the word count of each word has to be one less than the one before (a decoder that only
+        // logs a mismatch would take the words for others)
         if (nawc != --m_remaining)
         {
             drop("the NAWC of a word does not follow the one before");

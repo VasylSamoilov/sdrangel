@@ -489,7 +489,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     connect(m_system, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() {
         if (ampsFamily())
         {
-            // carriers of NMT, or of another plan, do not fit: the layout of osmocom's amps or tacs
+            // carriers of NMT, or of another plan, do not fit: the default AMPS or TACS layout
             const modemamps::AmpsVariant variant = ampsVariant();
             std::vector<modemamps::AmpsCarrierConfig> c;
             QString error;

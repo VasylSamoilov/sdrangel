@@ -136,7 +136,7 @@ static void testTiming()
     CHECK(bad[0] == 0.0f && bad[1] == 0.0f && std::isfinite(bad[2]));
 }
 
-// Lookahead (osmocom-analog's NMT, 4 ms at 8 kHz): the speech is delayed by the lookahead, and the
+// Lookahead (NMT's, 4 ms at 8 kHz): the speech is delayed by the lookahead, and the
 // onset of a loud syllable after a quiet pause no longer goes out with the gain of the pause.
 static void testLookahead()
 {
@@ -194,7 +194,7 @@ static std::vector<float> tone(double hz, double amplitude, int count)
     return s;
 }
 
-// Knee (osmocom-analog's NMT: -2 dB re the reference, emphasis 300 Hz, lookahead 4 ms): loud
+// Knee (NMT's: -2 dB re the reference, emphasis 300 Hz, lookahead 4 ms): loud
 // speech, after the pre-emphasis, is held at the knee; below the knee nothing changes.
 static void testKnee()
 {

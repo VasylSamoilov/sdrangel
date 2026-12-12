@@ -24,8 +24,8 @@
 #include "export.h"
 
 // The words of the AMPS messages an analog system needs for a call (TIA/EIA-553-A 2.7, 3.7): the
-// layouts of osmocom-analog's frame.c (it works with the phones), the names of the standard. A field
-// of fixed bits is named as the standard prints it ("010111").
+// layouts that work with the phones, the names of the standard. A field of fixed bits is named as
+// the standard prints it ("010111").
 namespace modemamps
 {
 namespace words

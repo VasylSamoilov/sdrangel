@@ -26,14 +26,14 @@
 namespace modemcellular
 {
 
-// One-way echo suppressor of a call, osmocom-analog's libecho: the audio towards the mobile (the
+// One-way echo suppressor of a call: the audio towards the mobile (the
 // far end) is the reference and passes unchanged; the audio from the mobile, which carries the
 // echo of the far end (the phone's earpiece into its microphone, over the radio round trip), is
 // attenuated while the far end talks, the echo delay later. The delay is measured during the call
 // (the envelopes of both directions, the lag of the best correlation); double talk (the mobile
 // louder than the far end's echo can be) passes. Samples at the speech level (1.0 = the reference
 // level of the speech path). Not thread safe.
-// osmocom-analog's defaults (liboptions), Bell/CCITT style
+// the defaults, Bell/CCITT style
 struct EchoSuppressorConfig
 {
     double thresholdDb = -40.0;     // the far end counts as talking above this

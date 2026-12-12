@@ -41,8 +41,7 @@ static uint64_t bits(const std::string& s)
     return v;
 }
 
-// osmocom-analog's encoder (amps/frame.c encode_bch), a shift register on characters, kept here
-// to compare with.
+// A reference encoder, a shift register on characters, kept here to compare with.
 static uint16_t referenceParity(uint64_t message, int length)
 {
     static const char gp[12] = {0, 1, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1};
@@ -65,7 +64,7 @@ static uint16_t referenceParity(uint64_t message, int length)
 
 static void testVectors()
 {
-    // the two reverse channel words osmocom-analog's frame.c keeps as test vectors
+    // two reverse channel words known to be right, as test vectors
     CHECK(bchCheck(bits("101011101000111001101110100111011111111110100000"), kReverseMessageBits));
     CHECK(bchCheck(bits("000100000011011010000000000110101101001110101011"), kReverseMessageBits));
     // the all-zero word is a code word

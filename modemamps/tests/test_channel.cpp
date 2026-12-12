@@ -295,7 +295,7 @@ static void testCall()
     CHECK(flashes.size() == 2 && flashes.size() == 2 && flashes[1] == "555123456");
     CHECK(b.clears == 0 && b.system.mode(1) == AmpsMode::Audio);
 
-    // a word lost: its message is dropped (553-A 2.7.2.1, osmocom 8dfbcc217), not taken with digits
+    // a word lost: its message is dropped (553-A 2.7.2.1), not taken with digits
     // missing: the second word alone (its first lost), a second word with the first's NAWC, and a
     // second word 0.4 s after the first
     std::vector<std::string> heard;
@@ -373,7 +373,7 @@ static void testReleaseNoMeter()
 }
 
 // A flash a little short, long or weak (553-A 2.6.4.4: 400 ms) at any time within the windows is
-// a flash: the tone is on after 4 windows (with 6, 400 ms, many were missed; osmocom d10485806),
+// a flash: the tone is on after 4 windows (with 6, 400 ms, many were missed),
 // its length the windows it lasted
 static void testFlashLengths()
 {
@@ -411,8 +411,8 @@ static void testFlashLengths()
 // An order given 100 ms into a flash (before the slow detector sees the tone, some 250 ms) waits for
 // its end: the fast detector's gate holds it; the flash is taken, then the order goes
 // The phone's speech through the voice channel as through the speech path alone (its 300 Hz high
-// passes make the band): the DC filter ahead of it takes nearly nothing at the band edge (osmocom
-// 9400c217c: 100 Hz, 0.11 dB at 311 Hz after the expander; at 300 Hz it took 5.5 dB there)
+// passes make the band): the DC filter ahead of it takes nearly nothing at the band edge (100 Hz:
+// 0.11 dB at 311 Hz after the expander; at 300 Hz it took 5.5 dB there)
 static double rmsDb(const std::vector<float>& s, size_t from)
 {
     double sum = 0.0;

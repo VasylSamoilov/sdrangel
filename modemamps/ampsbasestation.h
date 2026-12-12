@@ -51,9 +51,9 @@ struct AmpsNetworkConfig
 {
     int id = 0;                     // the carrier ids are id * kIdStride + channel number
     AmpsVariant variant = AmpsVariant::Amps;
-    uint16_t sid = 0;               // the system identification (osmocom -S sid=)
+    uint16_t sid = 0;               // the system identification
     int dcc = 0;
-    int msPower = 4;                // the power level of the phones (osmocom's ms_power: CMAC, VMAC)
+    int msPower = 4;                // the power level of the phones (CMAC, VMAC)
     double roundTrip = 0.0;         // the round trip of the radio, s (AmpsSystemConfig)
     bool sendCallerId = false;      // the caller's number with the alert (AmpsSystemConfig)
     std::vector<AmpsCarrierConfig> carriers;
@@ -87,7 +87,7 @@ public:
     static constexpr int kIdStride = 10000;
     // the band of a carrier of the system, both sides (AmpsAir: AMPS 30 kHz, TACS 25 kHz)
     static double carrierBandwidth(AmpsVariant variant) { return 2.0 * ampsAir(variant).passband; }
-    // the SID (AID) sent: the configured one; TACS and JTACS with 0 take osmocom's default (TACS
+    // the SID (AID) sent: the configured one; TACS and JTACS with 0 take a default (TACS
     // band A 2051, band B 3600 by the first control channel; JTACS 1)
     static uint16_t sidOf(const AmpsNetworkConfig& config);
 
@@ -111,7 +111,7 @@ public:
     int txStream() const { return m_txStream; }
     int carrierId(size_t index) const;
     // the receiver hears all carriers on air; the transmitter sends those whose channel is not off
-    // (osmocom: an idle voice channel sends no power)
+    // (an idle voice channel sends no power)
     std::vector<modemcellular::CarrierTuning> rxTuning() const;
     std::vector<modemcellular::CarrierTuning> txTuning() const;
     // the carriers on air the transmitter does not send now (for the display of its channel)

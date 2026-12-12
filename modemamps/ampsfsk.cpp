@@ -27,10 +27,10 @@ namespace
 {
 
 const double kPi = 3.14159265358979323846;
-// osmocom: the best quality a bit has (the difference of the quarter bits around the zero crossing
-// relative to twice the deviation)
+// the best quality a bit has (the difference of the quarter bits around the zero crossing relative
+// to twice the deviation)
 const double kBestQuality = 0.68;
-// osmocom: bits the clock runs after the last dotting before it stops without a frame
+// bits the clock runs after the last dotting before it stops without a frame
 const int kDottingLife = 12;
 // points of a mean between the samples
 const int kMeanPoints = 8;
@@ -50,7 +50,7 @@ void ManchesterModulator::reset()
 {
     m_halfPos = 0.0;
     m_half = -1;
-    // osmocom starts as after a 0: the frequency is low
+    // start as after a 0: the frequency is low
     m_last = -m_deviation;
     m_from = m_last;
     m_to = m_last;

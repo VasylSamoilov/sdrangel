@@ -44,7 +44,7 @@ bool ampsChannelFrequency(AmpsVariant variant, int channel, AmpsChannelFrequency
     }
     if (variant == AmpsVariant::Jtacs)
     {
-        // four ranges (osmocom: ARIB STD-T64-C.S0057)
+        // four ranges (ARIB STD-T64-C.S0057)
         if (channel >= 1 && channel <= 799) {
             out.downlink = 860.0125e6 + (channel - 1) * 12500.0;
         } else if (channel >= 801 && channel <= 1039) {
@@ -144,7 +144,7 @@ std::vector<AmpsPlanIssue> ampsCheckCarrier(AmpsVariant variant, int channel, Am
     }
     else if (variant == AmpsVariant::Jtacs && type != AmpsChannelType::Voice && (channel & 1))
     {
-        // osmocom: a JTACS control channel on an odd number did not work with the phone
+        // a JTACS control channel on an odd number did not work with the phone
         issues.push_back({true, "Channel number " + std::to_string(channel) + " is odd: a JTACS control channel needs an even number"});
     }
     return issues;

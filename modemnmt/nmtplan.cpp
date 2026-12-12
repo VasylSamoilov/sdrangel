@@ -37,7 +37,7 @@ const Blocks k450Scandinavia = {
     {201, 380, 463.0125, 0.025, 1.0, 10.0, true, G::Interleaved},
     // the interleaved extension band: 181..200 + 200, 12.5 kHz up. Up to 400 as in NMT Doc 450-1
     // 1997-08-08 ("channel numbers 201-400 are reserved for interleaved channels", 400 coded '39A');
-    // osmocom stops at 399 as the 1995 edition did
+    // the 1995 edition stopped at 399
     {381, 400, 462.5125, 0.025, 1.0, 10.0, true, G::InterleavedExtension}
 };
 const Blocks k900Scandinavia = {

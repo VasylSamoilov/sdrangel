@@ -66,7 +66,7 @@ const char *screeningName(unsigned si)
 
 std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
 {
-    // osmocom frame.c amps_order_names, the analog ones
+    // the names of the orders, the analog ones
     switch (order)
     {
     case kOrderPage:

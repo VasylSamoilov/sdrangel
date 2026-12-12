@@ -108,7 +108,7 @@ private:
     AmpsSubscriber m_subscriber;
     std::atomic<modemcellular::CallRef> m_callref;
     std::vector<float> m_scratch;
-    // osmocom-analog's echo suppressor of the call, on as there by default
+    // the echo suppressor of the call, on by default
     modemcellular::EchoSuppressor m_echo;
     modemcellular::CallRef m_echoRef = 0;
 };
@@ -117,8 +117,7 @@ AmpsCellularBridge::AmpsCellularBridge(AmpsSystem& amps, modemcellular::Cellular
     m_amps(amps),
     m_cellular(cellular)
 {
-    // A phone's number (10 digits) that is not registered here is paged all the same, as
-    // osmocom-analog does.
+    // A phone's number (10 digits) that is not registered here is paged all the same.
     m_cellular.setPager([this](const std::string& number) { return legOf(number); });
     m_amps.setRegistrationHandler([this](const AmpsSubscriber& subscriber, bool powerDown) {
         Leg& leg = legFor(subscriber);

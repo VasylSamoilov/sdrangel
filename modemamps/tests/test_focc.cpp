@@ -61,7 +61,7 @@ static FoccTransmitter transmitter(AmpsVariant variant = AmpsVariant::Amps)
     return tx;
 }
 
-// Idle: the train of 6 words (osmocom amps -S sid=54) every 17 frames, the filler in between
+// Idle: the train of 6 words (SID 54, the rest the defaults) every 17 frames, the filler in between
 static void testIdle()
 {
     FoccTransmitter tx = transmitter();
@@ -79,7 +79,7 @@ static void testIdle()
     }
 }
 
-// TACS and JTACS (osmocom sysinfo.c): the train every 14 frames; the words the same as AMPS's (the
+// TACS and JTACS: the train every 14 frames; the words the same as AMPS's (the
 // SID1 field is TACS's AID1, the same bits)
 static void testTacs()
 {
@@ -134,7 +134,7 @@ static void testMessage()
     CHECK(wordField(words::kExtendedAddressOrder, page.word2, "ORDER") == kOrderPage);
 }
 
-// A message over the end of the 17 frames: the next train waits until it is done (osmocom)
+// A message over the end of the 17 frames: the next train waits until it is done
 static void testMessageOverTrain()
 {
     FoccTransmitter tx = transmitter();
@@ -153,7 +153,7 @@ static void testMessageOverTrain()
 }
 
 // The message source is asked when nothing is being sent, at frames that are not the train: a
-// message it hands over goes out three times before it is asked again (osmocom's scheduling)
+// message it hands over goes out three times before it is asked again
 static void testSource()
 {
     FoccTransmitter tx = transmitter();

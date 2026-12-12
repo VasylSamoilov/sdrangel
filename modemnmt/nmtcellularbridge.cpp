@@ -125,7 +125,7 @@ private:
     DVDTMF::Generator m_dtmf;               // SDRangel's push-button tones
     std::vector<float> m_scratch;
     std::vector<float> m_tones;
-    // osmocom-analog's echo suppressor of the call, on as there by default
+    // the echo suppressor of the call, on by default
     modemcellular::EchoSuppressor m_echo;
     modemcellular::CallRef m_echoRef = 0;
 };
@@ -140,7 +140,7 @@ NmtCellularBridge::NmtCellularBridge(NmtSystem& nmt, modemcellular::CellularSyst
     m_cellular(cellular)
 {
     // A phone number (country digit and six digits) that is not registered here is paged all the
-    // same, as osmocom-analog's NMT does: a phone that kept its traffic area makes no roaming
+    // same: a phone that kept its traffic area makes no roaming
     // update after the network starts. If it does not answer, the caller hears the tone of the cause.
     m_cellular.setPager([this](const std::string& number) { return legOf(number); });
 

@@ -90,7 +90,7 @@ uint64_t FoccTransmitter::nextWord()
     {
         const uint64_t word = (m_wordCount == 0) ? m_message.word1 : m_message.word2;
 
-        // the frame count wraps only when the message is done (osmocom)
+        // the frame count wraps only when the message is done
         ++m_frameCount;
         if (++m_wordCount == 2)
         {

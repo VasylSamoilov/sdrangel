@@ -34,7 +34,7 @@ const int kBurstBits = kRepeats * kWordBits;                // 240
 const int kDccBits = 7;
 const uint32_t kSyncMask = (1u << kWordSyncBits) - 1;
 const uint32_t kSyncNegative = ~kWordSync & kSyncMask;      // 0x0ed
-// osmocom sets the register to this after a sync: no sync within the next bits
+// the register is set to this after a sync: no sync within the next bits
 const uint32_t kSyncReset = 0x555;
 // RVC: the next repeat comes after 37 bits of dotting and the sync; a little more is waited for
 const int kRvcGapBits = 37 + kWordSyncBits + 4;

@@ -34,7 +34,7 @@ const double kSatNotchQ = 10.0;
 const int kPhases = 96;
 const double kDownCutoff = 4000.0;
 const double kDownTapsPerPhase = 192.0 / kPhases;
-// osmocom: the pre-emphasis shelf at 8 kHz, and its gain at 1 kHz taken out
+// the pre-emphasis shelf at 8 kHz, and its gain at 1 kHz taken out
 const double kPreemphasisTau = 318.3e-6;
 const double kPreemphasisHigh = 2000.0;
 const double kPreemphasisScale = 0.5;
@@ -87,7 +87,7 @@ void AmpsRxSpeech::process(const float* samples, int length)
         double x = std::isfinite(samples[i]) ? samples[i] / m_speechDeviation : 0.0;
 
         x = m_notch.process(m_highpass.process(x));
-        // the noise gate, above it the threshold taken off and made up again (osmocom)
+        // the noise gate, above it the threshold taken off and made up again
         const double a = std::fabs(x);
         const double g = (a < kRxNoiseGate) ? 0.0 : ((x >= 0.0) ? 1.0 : -1.0) * (a - kRxNoiseGate) / (1.0 - kRxNoiseGate);
 
@@ -183,7 +183,7 @@ void AmpsTxSpeech::generate(float* samples, int length)
 {
     m_source.generate(samples, length, false, 1.0);
 
-    // the voice limit, the block scaled down as a whole (osmocom)
+    // the voice limit, the block scaled down as a whole
     const double limit = m_limit;
     double peak = 0.0;
 

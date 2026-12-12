@@ -32,8 +32,7 @@
 // The tones of an AMPS voice channel (TIA/EIA-553-A 3.4.1, 2.4.1): the supervisory audio tone (SAT,
 // 5970, 6000 or 6030 Hz, AMPS 2 kHz deviation) the base station sends and the phone transponds, and
 // the signalling tone (ST, AMPS 10 kHz at the FSK deviation) of the phone; the deviations and the
-// ST frequency are the system's (AmpsAir). As osmocom-analog's amps (dsp.c sat_encode, sat_decode);
-// the audio side is the deviation in Hz.
+// ST frequency are the system's (AmpsAir). The audio side is the deviation in Hz.
 namespace modemamps
 {
 
@@ -56,7 +55,7 @@ private:
 
 // Detects the SAT the phone transponds and its signalling tone, with SDRangel's Goertzel filters
 // over windows of 1/15 s (30 Hz wide: the SAT frequencies are apart, the noise at 5790 Hz is
-// measured next to them) with osmocom's Hamming window. A window has a SAT when one of the three is
+// measured next to them) with a Hamming window. A window has a SAT when one of the three is
 // 6 dB above the other two, clearly above the noise (quality over 0.85) and at half its deviation
 // (0.35 once it is there); a change counts after 5 windows (333 ms) of the new state. The signalling
 // tone counts at quality 0.8 and a fifth of the FSK deviation, on after 4 windows, off after 4; its
@@ -66,7 +65,7 @@ class MODEMAMPS_API SatDetector
 public:
     // the SAT of the phone changed: its colour code 0..2, or -1 for lost; the quality of the window
     using SatSink = std::function<void(int scc, double quality)>;
-    // every window while the SAT is there: its quality (osmocom: amps_rx_sat_level, for power control)
+    // every window while the SAT is there: its quality (for power control)
     using QualitySink = std::function<void(double quality)>;
     // the signalling tone on (its quality, length 0) or lost (quality 0, its length in s: from the
     // first window with it to the first without, to +-1 window, on the samples)
@@ -107,7 +106,7 @@ private:
     uint64_t m_toneWindow;                  // the first window of the tone now on
 };
 
-// The fast detector of the signalling tone (osmocom fast_st_decode): windows of 20 ms, the tone
+// The fast detector of the signalling tone: windows of 20 ms, the tone
 // against the noise at 5790 Hz, at quality 0.70 and 0.15 of the FSK deviation (below the slow
 // detector's 0.80 and 0.20), on after 2 windows and off after 2: it sees a tone some 36 ms after it
 // starts (at most 46). It only tells that the tone is there, for the orders to wait; the slow

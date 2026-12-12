@@ -30,9 +30,9 @@ namespace modemamps
 namespace
 {
 
-// osmocom: the DC filter ahead of the FSK and the SAT (its emphasis state's high pass), 100 Hz since
-// 9400c217c: the speech path's own 300 Hz high passes make the band (at 300 Hz this one took 3 dB of
-// the speech there); fast enough for the 3 ms of RECC dotting (osmocom: 30 Hz is not)
+// the DC filter ahead of the FSK and the SAT (its emphasis state's high pass), 100 Hz: the speech
+// path's own 300 Hz high passes make the band (at 300 Hz this one took 3 dB of the speech there);
+// fast enough for the 3 ms of RECC dotting (30 Hz is not)
 const double kDcCutoff = 100.0;
 // the RVC: the longest wait for the next word of a message (s)
 const double kRvcNextWordMax = 0.25;
@@ -187,8 +187,8 @@ bool AmpsChannel::burst(const ReverseBurst& b)
     // the called address (T 0), the answer to Send Called-Address: 8 digits a word, F 1 the first,
     // NAWC the words still to come (553-A 2.7.2.1). A word that does not follow the one before (F 0
     // with no message coming, or a NAWC not one less) or comes more than 250 ms after it means a
-    // word was lost: the message is dropped, not taken with digits missing (as osmocom 8dfbcc217;
-    // a word block is 48 ms)
+    // word was lost: the message is dropped, not taken with digits missing (a word
+    // block is 48 ms)
     if (b.valid() && wordField(words::kRvcDigits, b.word(), "T") == 0)
     {
         const uint64_t w = b.word();
@@ -421,7 +421,7 @@ void AmpsChannel::render(float* samples, int length)
             break;
         case AmpsMode::Frame:
         {
-            // the orders in place of the speech, no SAT (osmocom); when they end the system has
+            // the orders in place of the speech, no SAT; when they end the system has
             // changed the mode for the rest
             const int n = m_modulator.render(s, remaining, false);
             pos += n;

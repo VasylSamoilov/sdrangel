@@ -117,7 +117,7 @@ struct AmpsSystem::Transaction
     std::vector<uint64_t> fvcWords;     // the words of an FVC message still to go (alert with info)
     std::vector<uint64_t> fvcOrders;    // orders of the tester to go on the FVC (audit, power, message waiting)
     AmpsMode afterOrders = AmpsMode::Off;   // the mode of the voice channel before them, Off none
-    modemcellular::Timer flashTimer;    // a flash: the called address asked for after it (osmocom 1 s), then its window
+    modemcellular::Timer flashTimer;    // a flash: the called address asked for after it (1 s), then its window
     double flashEnd = -1.0;             // when the last flash ended (its tone off), -1 none
     bool calledAddressAsked = false;    // Send Called-Address sent, the phone's answer awaited
     int handoffTo = -1;                 // the voice channel of a handoff, -1 none
@@ -213,8 +213,7 @@ AmpsSystem::Transaction* AmpsSystem::transactionOn(int channel)
     return nullptr;
 }
 
-// osmocom's search_free_vc: the first idle voice channel
-// osmocom search_free_vc: a free voice channel, else the combined channel (CC/PC/VC) that stops
+// a free voice channel, else the combined channel (CC/PC/VC) that stops
 // being the control channel for the call
 int AmpsSystem::freeVoiceChannel() const
 {
@@ -283,7 +282,7 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         Transaction* t = transactionOf(m.min1, m.min2);
         if (!t || (t->state != State::Page && t->state != State::PageSend && t->state != State::PageReply))
         {
-            // osmocom: a page response nobody paged for is rejected
+            // a page response nobody paged for is rejected
             log(subscriber.number(m_config.variant) + ": page response without a page");
             if (!t) {
                 create(subscriber, State::Reject, channel);
@@ -310,7 +309,7 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
 
     if (registration)
     {
-        // a transaction of the phone ends (osmocom: create_transaction destroys it, its channel idle)
+        // a transaction of the phone ends (it is destroyed, its channel idle)
         if (Transaction* old = transactionOf(m.min1, m.min2))
         {
             const int on = old->channel;
@@ -371,8 +370,8 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         return;
     }
     // 11010/100 with its MPCI (Table 3.7.1-1): with T 0 the confirmation of a Protocol Capability
-    // Indicator order (MSG_TYPE 0; osmocom sends that order, we do not yet), with T 1 the phone's protocol capability registration (MSG_TYPE 0,
-    // or 1 with Authentication Word C); logged only, as osmocom (08558d2eb)
+    // Indicator order (MSG_TYPE 0; that order is not sent yet), with T 1 the phone's protocol
+    // capability registration (MSG_TYPE 0, or 1 with Authentication Word C); logged only
     if (m.order == kOrderProtocolCapability && m.ordq == 4 && (m.msgType == 0 || (m.t == 1 && m.msgType == 1)))
     {
         static const char* const kMpci[] = {"553-A, 553 or IS-54A", "627 dual-mode", "IS-95 dual-mode", "IS-136 dual-mode"};
@@ -412,7 +411,7 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
             message = FoccMessage::order(si.dcc, s.min1, s.min2, kOrderRelease, 0, 0);
             return true;
         case State::Order:
-            // osmocom TRANS_AUDIT / TRANS_MWI: sent, the transaction is done (the phone's
+            // an audit or message waiting order: sent, the transaction is done (the phone's
             // confirmation on the RECC is only shown)
             setState(t, State::OrderSend);
             message = FoccMessage::order(si.dcc, s.min1, s.min2, t->order, t->ordq, t->msgType);
@@ -429,7 +428,7 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
             message = FoccMessage::order(si.dcc, s.min1, s.min2, kOrderPage, 0, 0);
             return true;
         case State::PageSend:
-            // sent: the time for the response (osmocom: 8 s, 4 s for the second page), and the
+            // sent: the time for the response (8 s, 4 s for the second page), and the
             // round trip of the radio
             setState(t, State::PageReply);
             t->kind = TimerKind::Page;
@@ -461,7 +460,7 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
     }
 }
 
-// osmocom's assign_voice_channel: the transaction goes to the voice channel and waits for the SAT
+// the transaction goes to the voice channel and waits for the SAT
 void AmpsSystem::assignVoiceChannel(Transaction* t)
 {
     const int vc = t->voiceChannel;
@@ -485,8 +484,7 @@ void AmpsSystem::assignVoiceChannel(Transaction* t)
     t->timer.start(kSatTimeout1 + m_config.roundTrip);
     setState(t, t->mt ? State::MtAssignConfirm : State::MoAssignConfirm);
     // the phone takes the first repeat of the designation it decodes: its SAT may be there before
-    // the designation is out (the detector reports it once); it confirms the channel now (osmocom
-    // 51f43cf39)
+    // the designation is out (the detector reports it once); it confirms the channel now
     if (c.sat >= 0) {
         satChanged(vc, c.sat);
     }
@@ -523,7 +521,7 @@ bool AmpsSystem::startCall(const std::string& number, modemcellular::Cause* caus
         subscriber = it->second;
     }
 
-    // osmocom's call_down_setup: busy, a voice channel, the paging channel
+    // the checks in turn: busy, a voice channel, the paging channel
     if (transactionOf(subscriber.min1, subscriber.min2)) {
         return refuse(modemcellular::Cause::Busy);
     }
@@ -541,7 +539,7 @@ bool AmpsSystem::startCall(const std::string& number, modemcellular::Cause* caus
     return true;
 }
 
-// osmocom's amps_release: the release order on the FVC until the phone confirms it with its tone
+// the release order on the FVC until the phone confirms it with its tone
 void AmpsSystem::release(Transaction* t, bool tellNetwork)
 {
     // a call to the phone that was not answered fails with its cause; an answered call is cleared
@@ -657,7 +655,7 @@ void AmpsSystem::satChanged(int channel, int scc)
 
     Transaction* t = transactionOn(channel);
     if (!t || t->state == State::Release || t->state == State::ReleaseSend) {
-        return;                     // the SAT does not count in a release (osmocom)
+        return;                     // the SAT does not count in a release
     }
 
     if (scc >= 0 && t->state == State::MoAssignConfirm)
@@ -712,7 +710,7 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
 
     if (on && (t->state == State::MtAlert || t->state == State::MtAlertSend || t->state == State::MtAlertConfirm))
     {
-        // the phone rings: speech on, the answer awaited (osmocom)
+        // the phone rings: speech on, the answer awaited
         t->timer.stop();
         if (m_alerting) {
             m_alerting(t->subscriber);
@@ -745,7 +743,7 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
         if (on)
         {
             if (m_channels[channel].sat < 0) {
-                return;                         // osmocom: the tone counts with the SAT
+                return;                         // the tone counts with the SAT
             }
             t->stStart = now;
             t->kind = TimerKind::StRelease;
@@ -780,7 +778,7 @@ void AmpsSystem::signallingTone(int channel, bool on, double length)
         }
         else if (duration >= kFlashMin)
         {
-            // osmocom: the flash goes to the network; a second later the called address is asked
+            // the flash goes to the network; a second later the called address is asked
             // for (Send Called-Address, ORDER 8): the digits the user dialled before the flash
             log(t->subscriber.number(m_config.variant) + ": flash");
             if (m_flashHandler) {
@@ -823,7 +821,7 @@ void AmpsSystem::receivedRvcOrder(int channel, uint8_t order, uint8_t ordq)
         phoneReleased(t);
         return;
     }
-    // the confirmation of an order of the tester (osmocom: shown only)
+    // the confirmation of an order of the tester (shown only)
     if (t && (order == kOrderAudit || order == kOrderChangePower || order == kOrderMessageWaiting || order == kOrderFlashWithInfo
         || order == kOrderDisableDtmf)) {
         log(t->subscriber.number(m_config.variant) + ": " + (order == kOrderMessageWaiting ? std::string("Message Waiting") : ampsOrderName(order, ordq, 0))
@@ -839,8 +837,8 @@ bool AmpsSystem::nextFvc(int channel, uint64_t& word)
     {
         const uint8_t pscc = static_cast<uint8_t>(m_channels[channel].config.scc);
         setState(t, State::MtAlertSend);
-        // the first alert with the caller's number when the network sends it (osmocom: ORDER 17 on
-        // the first try with a caller id)
+        // the first alert with the caller's number when the network sends it (ORDER 17 on the
+        // first try with a caller id)
         t->fvcWords.clear();
         if (m_config.sendCallerId && t->alertTry == 1 && !t->callerId.empty())
         {
@@ -868,7 +866,7 @@ bool AmpsSystem::nextFvc(int channel, uint64_t& word)
     }
     if (t && t->state == State::MtAlertSend)
     {
-        // sent: the phone's tone awaited with SAT and silence (osmocom ALERT_TO, and the round trip)
+        // sent: the phone's tone awaited with SAT and silence (kAlertTimeout, and the round trip)
         setState(t, State::MtAlertConfirm);
         t->kind = TimerKind::Alert;
         t->timer.start(kAlertTimeout + m_config.roundTrip);
@@ -877,7 +875,7 @@ bool AmpsSystem::nextFvc(int channel, uint64_t& word)
     }
     if (t && (t->state == State::Release || t->state == State::ReleaseSend))
     {
-        // the release goes out again and again until the phone confirms it (osmocom)
+        // the release goes out again and again until the phone confirms it
         if (t->state == State::Release) {
             setState(t, State::ReleaseSend);
         }
@@ -1017,7 +1015,7 @@ AmpsSystem::OrderResult AmpsSystem::order(const std::string& number, uint8_t ord
 // The phone in its conversation sends its signalling tone (a flash, or a release beginning). An
 // order it takes then cuts a flash short and makes it invalid (553-A 2.6.4.4): orders wait. The slow
 // detector sees the tone some 250 ms after it starts, most of a flash: the fast one (the gate) holds
-// the orders from some 36 ms (osmocom a8daf9a7c). An order already started goes to its end. While
+// the orders from some 36 ms. An order already started goes to its end. While
 // the phone rings the tone is on all the time; that does not count.
 bool AmpsSystem::toneOn(const Transaction* t) const
 {
@@ -1059,7 +1057,7 @@ void AmpsSystem::signallingToneGate(int channel, bool on)
 }
 
 // The gate the slow detector did not confirm: no tone (a weak 10 kHz tone or noise above the fast
-// detector's thresholds, below the slow one's), the orders go (osmocom 01c4e738a)
+// detector's thresholds, below the slow one's), the orders go
 void AmpsSystem::toneGateTimeout(Transaction* t)
 {
     if (!t->toneGate || t->stStart >= 0.0) {
@@ -1082,7 +1080,7 @@ void AmpsSystem::sendOrders(Transaction* t)
     m_channels[t->channel].mode = AmpsMode::Frame;
 }
 
-// After a flash (osmocom flash_timer_callback): the Send Called-Address order; the phone answers
+// After a flash: the Send Called-Address order; the phone answers
 // with the digits on the RVC only within 10 s of the end of its last valid flash (553-A 2.6.4.4),
 // here and back with the round trip of the radio. The timer then ends that window: no answer, no
 // digits (none dialled, or the flash was cut short).
@@ -1134,7 +1132,7 @@ AmpsSystem::OrderResult AmpsSystem::handoff(const std::string& number, int chann
     }
     Transaction* t = transactionOf(ReccAssembler::min1Of(m_config.variant, number.substr(3)), ReccAssembler::min2Of(number.substr(0, 3)));
     if (!t || t->state != State::Call || !valid(t->channel)) {
-        return OrderResult::NoCall;     // osmocom: in the conversation only
+        return OrderResult::NoCall;     // in the conversation only
     }
     int target = -1;
     for (size_t i = 0; i < m_channels.size(); i++)
@@ -1156,7 +1154,7 @@ AmpsSystem::OrderResult AmpsSystem::handoff(const std::string& number, int chann
     const Channel& from = m_channels[t->channel];
     to.busy = true;
     to.sat = -1;
-    to.mode = AmpsMode::Silence;    // its SAT on the air before the phone comes (osmocom)
+    to.mode = AmpsMode::Silence;    // its SAT on the air before the phone comes
     t->handoffTo = target;
     t->fvcOrders.push_back(fvc::handoff(static_cast<uint8_t>(to.config.scc), static_cast<uint8_t>(from.config.scc), 0,
         m_config.si.vmac, static_cast<uint16_t>(to.config.channel)));

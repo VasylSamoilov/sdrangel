@@ -211,7 +211,7 @@ static Found detect(const AmpsAir& air, double toneHz, double toneDeviation)
     return found;
 }
 
-// TACS (osmocom): the SAT at 1.7 kHz deviation, the signalling tone at 8 kHz with the FSK at 6.4 kHz;
+// TACS: the SAT at 1.7 kHz deviation, the signalling tone at 8 kHz with the FSK at 6.4 kHz;
 // the detectors of one system do not take the other's tone
 static void testTacs()
 {

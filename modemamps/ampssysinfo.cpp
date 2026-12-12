@@ -37,7 +37,7 @@ WordValues globalAction(const SystemInfo& si, Act act)
 
 std::vector<uint64_t> SystemInfo::overheadTrain(uint32_t regid) const
 {
-    // the messages and their values without END (osmocom's prepare_sysinfo)
+    // the messages and their values without END
     std::vector<std::pair<const WordDef*, WordValues>> train;
 
     train.push_back({&words::kSystemParameter1, {{"T1T2", kT1T2Overhead}, {"DCC", dcc}, {"SID1", sid >> 1}, {"EP", ep},
@@ -97,7 +97,7 @@ std::vector<uint64_t> SystemInfo::overheadTrain(uint32_t regid) const
         train.push_back({&words::kAccessAttemptParameters, v});
     }
 
-    // word 1 counts the words after it, the last one ends the train (osmocom's get_sysinfo)
+    // word 1 counts the words after it, the last one ends the train
     train[0].second["NAWC"] = train.size() - 1;
     train.back().second["END"] = 1;
 

@@ -41,7 +41,7 @@ static bool near(double a, double b)
     return std::fabs(a - b) < 1.0;
 }
 
-// The frequencies osmocom printed for the user's network (amps.log of 2026-11-24)
+// The frequencies of the test network (the reference log of 2026-11-24)
 static void testFrequencies()
 {
     AmpsChannelFrequency f;
@@ -58,7 +58,7 @@ static void testFrequencies()
     CHECK(!ampsChannelFrequency(kAmps, 1024, f));
 }
 
-// TACS and JTACS as osmocom's amps_channel2freq computes them (tacs, jtacs)
+// TACS and JTACS
 static void testFrequenciesTacs()
 {
     AmpsChannelFrequency f;
@@ -99,7 +99,7 @@ static void testBands()
     CHECK(ampsControlChannel(kJtacs, 418) && ampsControlChannel(kJtacs, 456) && !ampsControlChannel(kJtacs, 417) && !ampsControlChannel(kJtacs, 457));
 }
 
-// As osmocom's amps_create: an invalid number and a control channel on a voice channel number are
+// An invalid number and a control channel on a voice channel number are
 // errors, a voice channel on a control channel number a notice; JTACS: a control channel on an odd
 // number an error
 static void testChecks()

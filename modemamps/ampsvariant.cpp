@@ -25,7 +25,7 @@ namespace
 
 // TIA/EIA-553-A: 10 kbit/s, 8 kHz FSK, 2 kHz SAT, 10 kHz signalling tone (3.7.1, 3.4.1, 2.4.1); the
 // voice limited to 12 kHz, the SAT not counted (3.1.3.1.3). The speech level, the gain and the
-// compressor's shaping are osmocom's, tuned on the air with a phone.
+// compressor's shaping are tuned on the air with a phone.
 const AmpsAir kAmps = {
     10000.0,    // bitRate
     8000.0,     // fskDeviation
@@ -40,7 +40,7 @@ const AmpsAir kAmps = {
     30000.0     // channelSpacing
 };
 
-// TACS as osmocom has it (no standard text at hand): 8 kbit/s, 6.4 kHz FSK, 1.7 kHz SAT, 8 kHz
+// TACS (no standard text at hand): 8 kbit/s, 6.4 kHz FSK, 1.7 kHz SAT, 8 kHz
 // signalling tone, speech 2.3 kHz; the voice limited to the 9.5 kHz of the channel less the SAT;
 // a plain compandor; the overhead train every 14 frames. The carrier's band as AMPS's scaled to the
 // 25 kHz channel (JTACS: its control channels 25 kHz apart, on the 12.5 kHz numbering)

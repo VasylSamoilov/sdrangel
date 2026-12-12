@@ -20,9 +20,9 @@
 
 #include "export.h"
 
-// The systems of the AMPS family, as osmocom-analog builds them from one source (amps, tacs, jtacs):
-// the same messages and coding, other values on the air. JTACS has TACS's values on the air; it
-// differs in its channel plan and numbers only.
+// The systems of the AMPS family, built from one source (AMPS, TACS, JTACS): the same messages and
+// coding, other values on the air. JTACS has TACS's values on the air; it differs in its channel
+// plan and numbers only.
 namespace modemamps
 {
 
@@ -33,7 +33,7 @@ enum class AmpsVariant
     Jtacs
 };
 
-// The values on the air of a system (osmocom amps/dsp.c); deviations in Hz
+// The values on the air of a system; deviations in Hz
 struct AmpsAir
 {
     double bitRate;                 // the Manchester coded FSK of the data channels, bit/s

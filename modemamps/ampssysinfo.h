@@ -24,8 +24,7 @@
 #include "export.h"
 
 // The system information a control channel broadcasts in its overhead train (TIA/EIA-553-A
-// 3.7.1.2), with the defaults of osmocom-analog's amps (sysinfo.c init_sysinfo and the defaults of
-// its command line, main_common.c), which work with the phones.
+// 3.7.1.2), with defaults that work with the phones.
 namespace modemamps
 {
 
@@ -34,7 +33,7 @@ struct MODEMAMPS_API SystemInfo
     uint16_t sid = 0;               // the 15 bit system identification; SID1 is its upper 14 bits
     uint8_t dcc = 0;
     // the power level of the mobile on the control channel (filler CMAC) and on the voice channels
-    // (VMAC of a designation): osmocom's ms_power
+    // (VMAC of a designation)
     uint8_t cmac = 4;
     uint8_t vmac = 4;
     // control filler
@@ -78,7 +77,7 @@ struct MODEMAMPS_API SystemInfo
 
     // The words of an overhead train: word 1 (NAWC: the words after it), word 2, the registration
     // ID, the global actions that differ from their default; END in the last one. regid is
-    // osmocom's: the time in seconds, its 20 lower bits.
+    // the time in seconds, its 20 lower bits.
     std::vector<uint64_t> overheadTrain(uint32_t regid) const;
     // the control filler
     uint64_t controlFiller() const;

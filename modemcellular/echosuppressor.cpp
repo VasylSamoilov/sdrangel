@@ -27,8 +27,8 @@ namespace modemcellular
 namespace
 {
 
-// osmocom-analog measures the 16 bit samples of the call, the speech level (1.0) at
-// SPEECH_LEVEL * 0.7079 of full scale: its levels in dB are relative to that
+// the levels in dB are those of the 16 bit samples of the call, the speech level (1.0) at
+// 0.1585 * 0.7079 of full scale
 const double kLevelScale = 0.1585 * 0.7079;
 
 // the longest echo delay (the round trip of a usable set-up: 50 to 250 ms)

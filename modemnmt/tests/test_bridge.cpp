@@ -448,7 +448,7 @@ static void testPhoneToPhone()
 }
 
 // A phone number that is not registered (the phone kept its traffic area, no roaming update since
-// the network started) is paged all the same, as osmocom-analog does; a number that is no phone
+// the network started) is paged all the same; a number that is no phone
 // number goes to the echo.
 static void testCallToUnregisteredPhone()
 {

@@ -54,7 +54,7 @@ static bool isDotting(const std::vector<uint8_t>& bits, size_t at, int n)
     return true;
 }
 
-// osmocom-analog's amps_encode_focc_bits (amps/frame.c), 'i' for the busy-idle bits
+// A reference coder of the FOCC bits, 'i' for the busy-idle bits
 static std::string referenceFocc(uint64_t wordA, uint64_t wordB)
 {
     std::string bits = "1010101010i11100010010i";
@@ -108,7 +108,7 @@ static void testFocc()
             CHECK(read(message, static_cast<size_t>(r * 80 + 40), 40) == b);
         }
 
-        // the same as osmocom-analog's
+        // the same as the reference
         const std::string reference = referenceFocc(a, b);
         CHECK(reference.size() == bits.size());
         for (size_t i = 0; i < bits.size(); i++)

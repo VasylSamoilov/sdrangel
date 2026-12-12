@@ -33,7 +33,6 @@ const double kPi = 3.14159265358979323846;
 const double kWindowSeconds = 1.0 / 15.0;
 const int kHammingPoints = 256;
 const double kNoiseHz = 5790.0;
-// osmocom dsp.c
 const double kSatQuality = 0.85;
 const double kSatLevelHigh = 0.50;          // to detect a SAT, relative to its deviation
 const double kSatLevelLow = 0.35;           // to keep it
@@ -44,17 +43,17 @@ const int kSatChangeCount = 5;
 const double kSigQuality = 0.80;
 const double kSigLevel = 0.20;              // relative to the FSK deviation
 // 4 windows (267 ms): with 6 (400 ms, the whole flash, 553-A 2.6.4.4) a flash a little short or
-// weak was missed (osmocom d10485806)
+// weak was missed
 const int kSigDetectCount = 4;
 const int kSigLostCount = 4;
-// the fast detector (osmocom fast_st_decode)
+// the fast detector
 const double kFastWindowSeconds = 0.020;
 const double kFastQuality = 0.70;
 const double kFastLevel = 0.15;
 const int kFastCount = 2;
 
 // The amplitude of the frequency in the window: SDRangel's Goertzel over the window with the
-// Hamming window, which takes the amplitude to 0.54 of it (osmocom's audio_goertzel: the amplitude)
+// Hamming window, which takes the amplitude to 0.54 of it
 double windowAmplitude(Goertzel& goertzel, const std::vector<float>& window, const std::vector<double>& hamming)
 {
     const size_t length = window.size();

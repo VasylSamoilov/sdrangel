@@ -27,10 +27,9 @@
 
 #include "export.h"
 
-// The forward voice channel orders of a base station, as osmocom-analog's amps (frame.c
-// amps_encode_frame_fvc): a mobile station control message is one word (T1T2 10), sent as 11
-// repeats with their dotting and sync (1032 bits, 103.2 ms) in place of the audio (blank and
-// burst). With nothing queued the stream ends and the audio goes on.
+// The forward voice channel orders of a base station: a mobile station control message is one word
+// (T1T2 10), sent as 11 repeats with their dotting and sync (1032 bits, 103.2 ms) in place of the
+// audio (blank and burst). With nothing queued the stream ends and the audio goes on.
 namespace modemamps
 {
 
@@ -41,14 +40,14 @@ namespace fvc
 MODEMAMPS_API uint64_t order(uint8_t pscc, uint8_t order, uint8_t ordq, uint8_t msgType);
 // a handoff to another voice channel (SCC its SAT colour code)
 MODEMAMPS_API uint64_t handoff(uint8_t scc, uint8_t pscc, uint8_t dtx, uint8_t vmac, uint16_t chan);
-// The alert with info: the caller's number for the phone's display, as osmocom-analog sends it
-// (frame.c amps_encode_frame_fvc, ORDER 17 ORDQ 0): word 1 the order, word 2 the length (RL_W words of
-// characters, CPN_RL characters), SIGNAL 1 (medium pitch, long cadence), PI 0 (presentation allowed;
-// 2 number not available without one), SI 3 (network provided), then 3 characters a word.
+// The alert with info: the caller's number for the phone's display (ORDER 17 ORDQ 0): word 1 the
+// order, word 2 the length (RL_W words of characters, CPN_RL characters), SIGNAL 1 (medium pitch,
+// long cadence), PI 0 (presentation allowed; 2 number not available without one), SI 3 (network
+// provided), then 3 characters a word.
 MODEMAMPS_API std::vector<uint64_t> alertWithInfo(uint8_t pscc, const std::string& callerId);
-// The flash with info of a call: a text for the phone's display (osmocom amps_flash_with_info,
-// ORDER 18 ORDQ 0: the caller in the call, a call waiting notice): word 2 the length (no SIGNAL), PI
-// 0, SI 3, then the characters as the alert with info; at most kFlashInfoMax (osmocom's buffer).
+// The flash with info of a call: a text for the phone's display (ORDER 18 ORDQ 0: the caller in
+// the call, a call waiting notice): word 2 the length (no SIGNAL), PI 0, SI 3, then the characters
+// as the alert with info; at most kFlashInfoMax characters.
 constexpr size_t kFlashInfoMax = 33;
 MODEMAMPS_API std::vector<uint64_t> flashWithInfo(uint8_t pscc, const std::string& text);
 // The words of characters: 3 a word (T1T2 01), ASCII with the top bit 0, nulls filling the last
@@ -61,8 +60,8 @@ public:
     FvcTransmitter();
 
     void queue(uint64_t word) { m_queue.push_back(word); }
-    // Asked for the next word when the last one has gone out and none is queued (osmocom's
-    // amps_tx_frame_fvc). False: none, the stream ends.
+    // Asked for the next word when the last one has gone out and none is queued. False: none, the
+    // stream ends.
     using WordSource = std::function<bool(uint64_t&)>;
     void setWordSource(WordSource source) { m_source = std::move(source); }
     // a word queued or being sent

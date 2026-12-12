@@ -32,15 +32,15 @@
 #include "ampsvariant.h"
 #include "export.h"
 
-// The speech of an AMPS voice channel, osmocom-analog's tuned path (amps/dsp.c sender_send and
-// sender_receive_audio), on SDRangel's and modemcellular's primitives. The radio side is the
+// The speech of an AMPS voice channel, a path tuned on the air with phones, on SDRangel's and
+// modemcellular's primitives. The radio side is the
 // frequency deviation in Hz at the channel rate, the call side 8 kHz with 1.0 the speech level of
 // the system (AmpsAir: AMPS 2.9 kHz deviation at 1 kHz).
 namespace modemamps
 {
 
-constexpr double kTxKneeDb = 8.0;                   // osmocom: the knee of the compressor
-constexpr double kRxNoiseGate = 0.10;               // osmocom: the noise gate of the received audio
+constexpr double kTxKneeDb = 8.0;                   // the knee of the compressor
+constexpr double kRxNoiseGate = 0.10;               // the noise gate of the received audio
 
 // From the radio to the call: at the channel rate a 300 Hz high pass, the notch of the SAT (6000 Hz,
 // Q 10, 2 sections) and the noise gate; down to 8 kHz (SDRangel's Interpolator); there the DC filter
@@ -90,8 +90,8 @@ private:
 // From the call to the radio: at 8 kHz the gain, the compressor (AMPS: +3 dB, lookahead 4 ms, knee
 // 8 dB at 500 Hz; TACS: a plain compressor), the pre-emphasis (SDRangel's FMPreemphasis, 318.3 us to
 // 2 kHz, halved to be neutral at 1 kHz); up to the channel rate (modemcellular's TxAudioSource);
-// there a block whose peak is above the voice limit (AMPS 12 kHz) is scaled down to it (osmocom:
-// per block sent). The SAT is not added.
+// there a block whose peak is above the voice limit (AMPS 12 kHz) is scaled down to it (per
+// block sent). The SAT is not added.
 class MODEMAMPS_API AmpsTxSpeech
 {
 public:

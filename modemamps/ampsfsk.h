@@ -26,13 +26,13 @@
 
 // The Manchester coded FSK of the AMPS data channels (TIA/EIA-553-A 3.7.1, 2.7.1): the frequency goes
 // from low to high in the middle of a 1 and from high to low in the middle of a 0; the bit rate and
-// the deviation are the system's (AmpsAir: AMPS 10 kbit/s and 8 kHz). As osmocom-analog's amps/dsp.c
-// (it works with the phones); the audio side is the frequency deviation in Hz, at any sample rate
-// from 48 kHz (the bit windows are taken between the samples, osmocom needs 96 kHz for whole samples).
+// the deviation are the system's (AmpsAir: AMPS 10 kbit/s and 8 kHz). The audio side is the
+// frequency deviation in Hz, at any sample rate from 48 kHz (the bit windows are taken between the
+// samples; whole samples would need 96 kHz).
 namespace modemamps
 {
 
-// Each half bit holds the frequency, or turns it over with half a cosine (osmocom's ramp).
+// Each half bit holds the frequency, or turns it over with half a cosine (a ramp).
 class MODEMAMPS_API ManchesterModulator
 {
 public:
@@ -60,15 +60,15 @@ private:
 };
 
 // The bit clock is set by the dotting (101010..: one zero crossing in every bit, one bit apart); in
-// a frame it follows the crossings in the middle of the bits (osmocom runs it free). A bit is the mean of the quarter bit after its zero crossing minus the mean
-// of the quarter bit before it: 1 if the frequency went up. While no frame is received, the dotting is
-// looked for all the time, a better one sets the clock again; 12 bits after the last dotting the
-// clock stops if no frame started.
+// a frame it follows the crossings in the middle of the bits (not free running). A bit is the mean
+// of the quarter bit after its zero crossing minus the mean of the quarter bit before it: 1 if the
+// frequency went up. While no frame is received, the dotting is looked for all the time, a better
+// one sets the clock again; 12 bits after the last dotting the clock stops if no frame started.
 class MODEMAMPS_API ManchesterDemodulator
 {
 public:
     // quality: the difference of the two quarter bits relative to twice the deviation, over
-    // osmocom's best (0.68; a clean bit of this modulator is about 0.94); level: the swing of the
+    // the best a bit has (0.68; a clean bit of this modulator is about 0.94); level: the swing of the
     // bit relative to twice the deviation
     using BitSink = std::function<void(int bit, double quality, double level)>;
 
@@ -80,7 +80,7 @@ public:
     using HalvesSink = std::function<void(double first, double second)>;
     void setHalvesSink(HalvesSink sink) { m_halves = std::move(sink); }
     void process(const float* samples, int length);
-    // A frame is received: the clock runs on without looking for dotting (osmocom's sync state).
+    // A frame is received: the clock runs on without looking for dotting.
     void startFrame();
     // The frame is done (or there was none): the clock stops until the next dotting.
     void endFrame();
@@ -88,11 +88,10 @@ public:
 
     // The bits between the last 8 zero crossings, the newest first (7). True if each crossing is
     // within half a bit of one bit apart from the newest; phase is then the mean of their offsets:
-    // how late the newest crossing came (osmocom divides their sum by 8, a mean of 7/8).
+    // how late the newest crossing came (not their sum divided by 8, a mean of 7/8).
     static constexpr int kDottingIntervals = 7;
     static bool dottingPhase(const double* intervals, double& phase);
-    // How far a crossing in the middle of a bit pulls the clock in a frame (0: free running, as
-    // osmocom)
+    // How far a crossing in the middle of a bit pulls the clock in a frame (0: free running)
     static constexpr double kDefaultTrackGain = 0.1;
     void setTrackGain(double gain) { m_trackGain = gain; }
 

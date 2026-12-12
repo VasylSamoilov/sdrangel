@@ -35,14 +35,14 @@
 #include "biquad.h"
 #include "export.h"
 
-// The signal processing of one AMPS carrier, as osmocom-analog's amps dsp.c (sender_send,
-// sender_receive): what it sends and receives follows the mode of its channel in the AmpsSystem.
+// The signal processing of one AMPS carrier: what it sends and receives follows the mode of its
+// channel in the AmpsSystem.
 // The radio side is the frequency deviation in Hz at the channel rate (the carrier radio's audio).
 // - control: the FOCC from the system's messages; the RECC to the system
 // - voice: speech and SAT, SAT alone, or FVC orders in place of the speech; the SAT and signalling
 //   tone of the phone, its RVC orders and its speech to the system
-// What is received passes the DC filter first (osmocom: 100 Hz, before the FSK and the SAT). A change
-// of mode starts the receivers and the modulator afresh (osmocom's amps_set_dsp_mode).
+// What is received passes the DC filter first (100 Hz, before the FSK and the SAT). A change of mode
+// starts the receivers and the modulator afresh.
 namespace modemamps
 {
 

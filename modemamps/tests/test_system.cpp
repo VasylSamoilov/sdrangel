@@ -36,7 +36,7 @@ static int g_failures = 0;
         } \
     } while (0)
 
-// The user's network: 353 CC/PC, 356 and 359 VC, SID 54; the phone of the capture
+// The test network: 353 CC/PC, 356 and 359 VC, SID 54; the phone of the capture
 static const int kCc = 0;
 static const int kVc = 1;
 
@@ -101,7 +101,7 @@ static uint64_t field(const WordDef& def, uint64_t word, const char *name)
     return wordField(def, word, name);
 }
 
-// The registration: acknowledged once on the FOCC with its order (osmocom echoes it), then gone
+// The registration: acknowledged once on the FOCC with its order echoed, then gone
 static void testRegistration()
 {
     Network n;
@@ -179,7 +179,7 @@ static void connect(Network& n)
 
 // The phone takes the first repeat of the designation and comes over: its SAT on the voice channel
 // before the system has moved the call there (the designation still going out) is kept and
-// confirms the channel when it does (osmocom 51f43cf39)
+// confirms the channel when it does
 static void testSatBeforeAssignment()
 {
     Network n;

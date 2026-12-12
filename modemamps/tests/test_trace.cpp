@@ -117,7 +117,7 @@ static void testFvc()
         CHECK_TEXT(lines[0], "Alert");
     }
 
-    // the alert with info of osmocom (the same words): one line after the fifth word
+    // the alert with info: one line after the fifth word
     const std::vector<uint64_t> words = fvc::alertWithInfo(0, "1000001");
     CHECK(words.size() == 5);
     for (size_t i = 0; i + 1 < words.size(); i++) {
