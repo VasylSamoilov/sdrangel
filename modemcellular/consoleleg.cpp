@@ -313,6 +313,14 @@ void ConsoleLeg::answer(CallRef)
     }
 }
 
+void ConsoleLeg::failed(CallRef callref, Cause cause)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if ((callref == m_ref) && (m_state == State::Calling || m_state == State::Ringback)) {
+        event("call to " + m_peer + ": " + Dialplan::causeText(cause));
+    }
+}
+
 void ConsoleLeg::release(CallRef, Cause cause)
 {
     std::lock_guard<std::mutex> lock(m_mutex);

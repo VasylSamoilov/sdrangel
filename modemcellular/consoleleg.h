@@ -92,6 +92,8 @@ public:
     void alerting(CallRef callref) override;
     void answer(CallRef callref) override;
     void release(CallRef callref, Cause cause) override;
+    // the call it placed failed: the event says why (it hears the tone until it hangs up)
+    void failed(CallRef callref, Cause cause) override;
 
 private:
     void event(const std::string& text);

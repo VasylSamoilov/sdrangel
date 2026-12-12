@@ -18,6 +18,7 @@
 // The dialplan of a network: the rules in order, matching, rewriting, and where the network's
 // exchange sends the call.
 
+#include <algorithm>
 #include <cstdio>
 #include <map>
 #include <memory>
@@ -254,7 +255,9 @@ static void testRewriteAndRefuse()
     CHECK(b.system.setup(caller, "3111111", "999").ok());
     b.run();
     CHECK(caller.releases == before + 2 && caller.releaseCause == Cause::InvalidNumber);
-    CHECK(b.traces.back() == "no rule takes 999: refused (unknown number)");
+    // the rule, then the failure with the tone the caller hears
+    CHECK(b.traces.size() >= 2 && b.traces[b.traces.size() - 2] == "no rule takes 999: refused (unknown number)");
+    CHECK(b.traces.back() == "3111111: the call failed: unknown number, congestion tone until the caller hangs up");
     // any number to a phone, one the network cannot page (not of its form): the same
     b.system.setDialplan({rule(DialRule::Match::Any, "", DialRule::Target::Phone)});
     CHECK(b.system.setup(caller, "3111111", "41234567").ok());
@@ -306,8 +309,80 @@ static void testSip()
     CHECK(sip.setups == setups && sip.releaseCause == Cause::InvalidNumber);
 }
 
+// A far end that refuses at once with a cause (SIP: 486, 404, 503).
+struct Refusing : public MobileLeg
+{
+    CellularSystem* system = nullptr;
+    Cause cause = Cause::Busy;
+
+    void setup(CallRef callref, const std::string&, NumberType, const std::string&) override { system->release(callref, cause); }
+    void proceeding(CallRef) override {}
+    void alerting(CallRef) override {}
+    void answer(CallRef) override {}
+    void release(CallRef, Cause) override {}
+    bool numberBusyInCall() const override { return false; }
+};
+
+// A call that fails before the answer is logged once with its cause and the tone the caller hears:
+// the far end busy (SIP 486), a busy phone, a far end with no channel. No line for a caller from
+// SIP (it says the cause itself).
+static void testFailedLog()
+{
+    Bench b;
+    Mobile caller, inCall, other;
+    caller.system = inCall.system = other.system = &b.system;
+    Refusing sip;
+    sip.system = &b.system;
+    b.system.registerSubscriber("3111111", caller);
+    b.system.registerSubscriber("3222222", inCall);
+    b.system.registerSubscriber("3333333", other);
+    b.system.setSipLeg(&sip);
+    b.system.setDialplan({rule(DialRule::Match::Prefix, "55", DialRule::Target::Sip), rule(DialRule::Match::Phone, "", DialRule::Target::Phone)});
+    const std::string busyLine = "3111111: the call failed: busy, busy tone until the caller hangs up";
+
+    CHECK(b.system.setup(caller, "3111111", "552").ok());
+    b.run();
+    CHECK(b.traces.back() == busyLine && caller.releaseCause == Cause::Busy);
+    CHECK(std::count(b.traces.begin(), b.traces.end(), busyLine) == 1);
+
+    sip.cause = Cause::NoChannel;
+    CHECK(b.system.setup(caller, "3111111", "553").ok());
+    b.run();
+    CHECK(b.traces.back() == "3111111: the call failed: congestion, congestion tone until the caller hangs up");
+
+    // a phone in a call is busy
+    CHECK(b.system.setup(other, "3333333", "3222222").ok());
+    b.run();
+    CHECK(b.system.setup(caller, "3111111", "3222222").ok());
+    b.run();
+    CHECK(b.traces.back() == busyLine);
+
+    // the caller hangs up during the tone: no more lines
+    sip.cause = Cause::Busy;
+    const CallRouter::SetupResult hangUp = b.system.setup(caller, "3111111", "554");
+    CHECK(hangUp.ok());
+    b.system.run();
+    b.system.run();
+    const size_t lines = b.traces.size();
+    CHECK(lines >= 1 && b.traces.back() == busyLine);
+    b.system.release(hangUp.callref, Cause::Normal);
+    b.run();
+    CHECK(b.traces.size() == lines);
+
+    // from SIP: no line
+    b.system.setSipLeg(nullptr);
+    const size_t before = b.traces.size();
+    CHECK(b.system.setup(sip, "+441234", "999").ok());
+    b.run();
+    CHECK(b.traces.size() == before + 1);       // the rule only
+    for (const std::string& t : b.traces) {
+        std::printf("  %s\n", t.c_str());
+    }
+}
+
 int main()
 {
+    testFailedLog();
     testSip();
     testRules();
     testDefaultRules();

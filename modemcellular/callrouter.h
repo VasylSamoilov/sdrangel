@@ -86,7 +86,7 @@ public:
         MobileLeg* leg = nullptr;
         CallRef callref = 0;
         Cause cause = Cause::Normal;            // Release
-        std::string callerId;                   // Setup
+        std::string callerId;                   // Setup; Failed: the number of the caller (empty from SIP)
         NumberType callerType = NumberType::NotAvailable;   // Setup
         std::string dialed;                     // Setup
     };

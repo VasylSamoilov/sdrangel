@@ -588,7 +588,14 @@ void CallRouter::farEnd(CallRef refA, Cause cause)
     call->tone.setTone(toneForCause(cause));
     call->toneTimer.reset(new Timer(m_timers, [this, refA, cause] { onToneTimeout(refA, cause); }));
     call->toneTimer->start(m_toneTimeout);
-    notify(Notification::Type::Failed, call->legA, refA, cause);
+    // the caller's number goes with it, for the log of the network (none for a caller from SIP)
+    Notification n;
+    n.type = Notification::Type::Failed;
+    n.leg = call->legA;
+    n.callref = refA;
+    n.cause = cause;
+    n.callerId = call->numberA;
+    emitNotification(std::move(n));
 }
 
 void CallRouter::onToneTimeout(CallRef refA, Cause cause)

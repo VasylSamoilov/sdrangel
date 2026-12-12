@@ -283,8 +283,64 @@ static void testAutoAnswerAndRefuse()
     CHECK(console.state() == ConsoleLeg::State::Idle && !caller.answered);
 }
 
+// The console calls a number that fails (a dialplan refusal, a busy phone): its event says why, it
+// hears the tone; it hangs up during the tone, or the tone times out: no stale cause after.
+static void testFailed()
+{
+    Bench bench;
+    bench.system.setToneTimeout(1.0);
+    DialRule busy;
+    busy.match = DialRule::Match::Exact;
+    busy.pattern = "552";
+    busy.target = DialRule::Target::Refuse;
+    busy.cause = Cause::Busy;
+    DialRule phone;
+    phone.match = DialRule::Match::Phone;
+    phone.target = DialRule::Target::Phone;
+    bench.system.setDialplan({busy, phone});
+    ConsoleLeg console(bench.system, "1000001");
+    console.setEventHandler([&bench](const std::string& text) { bench.events.push_back(text); });
+    std::vector<float> heard;
+    console.setSpeaker([&heard](const float* s, int n) { heard.insert(heard.end(), s, s + n); });
+
+    // refused busy, the console hangs up during the tone
+    CHECK(console.dial("552"));
+    for (int i = 0; i < 3; i++) {
+        bench.step(console);
+    }
+    CHECK(has(bench.events, "call to 552: busy"));
+    CHECK(console.state() == ConsoleLeg::State::Calling);
+    heard.clear();
+    for (int i = 0; i < 25; i++) {                  // 500 ms: one on and one off of the busy tone
+        bench.step(console);
+    }
+    CHECK(amplitude(heard, 425.0) > 0.05);          // the busy tone of the region
+    console.hangUp();
+    bench.step(console);
+    CHECK(console.state() == ConsoleLeg::State::Idle && bench.system.callCount() == 0);
+
+    // a busy phone, the tone times out: the call ends with the cause, once
+    Mobile inCall, other;
+    inCall.system = other.system = &bench.system;
+    bench.system.registerSubscriber("3222222", inCall);
+    CHECK(bench.system.setup(other, "3333333", "3222222").ok());
+    bench.step(console);
+    bench.events.clear();
+    CHECK(console.dial("3222222"));
+    for (int i = 0; i < 70; i++) {                  // past the tone's 1 s
+        bench.step(console);
+    }
+    CHECK(has(bench.events, "call to 3222222: busy") && has(bench.events, "call with 3222222: ended (busy)"));
+    CHECK(std::count_if(bench.events.begin(), bench.events.end(), [](const std::string& e) { return e.find(": busy") != std::string::npos; }) == 1);
+    CHECK(console.state() == ConsoleLeg::State::Idle);
+    for (const std::string& e : bench.events) {
+        std::printf("  %s\n", e.c_str());
+    }
+}
+
 int main()
 {
+    testFailed();
     testConsoleCalls();
     testConsoleCalled();
     testAutoAnswerAndRefuse();

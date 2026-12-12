@@ -487,9 +487,28 @@ void CellularSystem::flush()
         {
             CallRouter::deliver(ev.notification);
 
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_delivering = nullptr;
-            m_idle.notify_all();
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_delivering = nullptr;
+                m_idle.notify_all();
+            }
+
+            // a call that failed before the answer is in the log of the network with its cause:
+            // the caller hears the tone of it (a phone has no other way to show it)
+            if (ev.notification.type == CallRouter::Notification::Type::Failed && !ev.notification.callerId.empty())
+            {
+                RouteListener route;
+                {
+                    std::lock_guard<std::mutex> lock(m_planMutex);
+                    route = m_routeListener;
+                }
+                if (route)
+                {
+                    const Cause cause = ev.notification.cause;
+                    route(ev.notification.callerId + ": the call failed: " + Dialplan::causeText(cause) + ", "
+                        + (cause == Cause::Busy ? "busy" : "congestion") + " tone until the caller hangs up");
+                }
+            }
         }
     }
 }
