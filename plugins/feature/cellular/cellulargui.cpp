@@ -2553,7 +2553,8 @@ void CellularGUI::showMobiles()
             }
             if (r->esn != 0)
             {
-                // the maker by the code of its ESN (the TIA list), else the code
+                // the ESN (with the number, what the phone is), then the maker by its code (the TIA list), else the code
+                chips << QString("ESN %1|#2b4867").arg(QString("%1").arg(r->esn, 8, 16, QChar('0')).toUpper());
                 const uint8_t code = static_cast<uint8_t>(r->esn >> 24);
                 const char *maker = modemamps::ampsManufacturer(code);
                 chips << QString("%1|#3a3a3a").arg(maker ? QString::fromLatin1(maker) : QString("maker %1").arg(code));
@@ -2566,6 +2567,10 @@ void CellularGUI::showMobiles()
             {
                 if (p.number != k.number) {
                     continue;
+                }
+                // an AMPS phone not in the book: its ESN as the network heard it
+                if (p.esn != 0 && !(r && r->esn != 0)) {
+                    chips.prepend(QString("ESN %1|#2b4867").arg(QString("%1").arg(p.esn, 8, 16, QChar('0')).toUpper()));
                 }
                 if (p.held > 0) {
                     chips << QString("%1 SMS kept|#4a3b6b").arg(p.held);
