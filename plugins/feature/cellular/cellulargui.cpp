@@ -399,6 +399,12 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     form->addRow(m_compandor);
     m_callerId = new QCheckBox("Send the number of the caller", page);
     form->addRow(m_callerId);
+    m_callWaiting = new QCheckBox("Call waiting", page);
+    m_callWaiting->setToolTip("A call to a phone in a call waits instead of busy: the caller hears ringback, the phone "
+        "the call waiting tone (AMPS also shows the caller), for 30 s. AMPS: a flash takes it and holds the current call, "
+        "again swaps. NMT: in the call a digit and Send: 2 (or Send alone) holds and takes it, again swaps; 1 ends the "
+        "current call and takes it; 0 refuses it. Hanging up with a call held or waiting, the phone is called again for it");
+    form->addRow(m_callWaiting);
     m_clock = new QCheckBox("Send the time of day", page);
     form->addRow(m_clock);
     m_nmtRows = {m_country, m_y1, m_area, m_areaNo, m_msPower, m_compandor, m_clock};
@@ -458,6 +464,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     m_carriers->setText(settings.m_carriers);
     m_compandor->setChecked(settings.m_compandor);
     m_callerId->setChecked(settings.m_sendCallerId);
+    m_callWaiting->setChecked(settings.m_callWaiting);
     m_clock->setChecked(settings.m_sendClock);
     m_smsc->setText(settings.m_smscNumber);
     {
@@ -1027,6 +1034,7 @@ void CellularNetworkDialog::read(CellularNetworkSettings& s) const
     s.m_carriers = m_carriers->text();
     s.m_compandor = m_compandor->isChecked();
     s.m_sendCallerId = m_callerId->isChecked();
+    s.m_callWaiting = m_callWaiting->isChecked();
     s.m_sendClock = m_clock->isChecked();
     s.m_smscNumber = m_smsc->text();
     s.m_smsCodepage = m_smsCodepage->currentIndex() > 0 ? m_smsCodepage->currentData().toString() : QString();

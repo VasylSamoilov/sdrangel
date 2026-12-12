@@ -107,6 +107,9 @@ public:
     qint32 getSmsKeep();
     void setSmsKeep(qint32 sms_keep);
 
+    qint32 getCallWaiting();
+    void setCallWaiting(qint32 call_waiting);
+
     QList<SWGCellularDialRule*>* getDialplan();
     void setDialplan(QList<SWGCellularDialRule*>* dialplan);
 
@@ -185,6 +188,9 @@ private:
 
     qint32 sms_keep;
     bool m_sms_keep_isSet;
+
+    qint32 call_waiting;
+    bool m_call_waiting_isSet;
 
     QList<SWGCellularDialRule*>* dialplan;
     bool m_dialplan_isSet;

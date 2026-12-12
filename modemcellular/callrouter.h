@@ -79,7 +79,8 @@ public:
             Alerting,
             Answer,
             Release,
-            Failed          // the call the leg placed failed: it hears the tone of cause
+            Failed,         // the call the leg placed failed: it hears the tone of cause
+            Waiting         // another call waits for the phone in its call callref (callerId: who calls)
         };
 
         Type type = Type::Release;
@@ -153,14 +154,40 @@ public:
     void audioFromMobile(CallRef callref, const float* samples, int count);
     void audioToMobile(CallRef callref, float* samples, int count);
 
+    // Call waiting (an option of the network): a call to a phone in a connected call waits instead of
+    // getting busy: the caller hears ringback, the phone the call waiting tone over its call and its
+    // leg is told (MobileLeg::callWaiting); after timeout seconds without an answer the caller is
+    // released (not reachable). One waiting or held call per phone; a third call is busy. except: a
+    // number that never takes a waiting call (the console's).
+    void setCallWaiting(bool on, double timeout = 30.0, const std::string& except = std::string());
+    enum class WaitingAction
+    {
+        Swap,           // take the waiting call holding the current one; with a held call: swap them
+        ReleaseAndTake, // end the current call, take the other (waiting or held)
+        Refuse          // refuse the waiting call: its caller hears busy
+    };
+    // The phone with this number acts on its waiting or held call. False if it has none (or Refuse
+    // without a waiting call). When the phone hangs up with a call waiting or held, it is called for
+    // that one again (it rings; held: its answer connects it without telling the far end again).
+    bool waitingAction(const std::string& number, WaitingAction action);
+
     size_t callCount() const { return m_calls.size(); }
     // a leg of a call has this reference
     bool hasCall(CallRef callref) const { return findCall(callref) != nullptr; }
 
 private:
     struct Call;
+    struct Line;
 
     Call* findCall(CallRef callref) const;
+    Call* findByA(CallRef refA) const;
+    CallRef waitableLine(MobileLeg* leg, const std::string& number) const;
+    void releaseCall(CallRef callref, Cause cause);
+    void audioToMobileOf(CallRef callref, float* samples, int count);
+    void phoneHangsUp(CallRef lineRef);
+    void recallPhone(Call* call, MobileLeg* leg, const std::string& number, CallRef oldRef);
+    void scheduleRecall(Call* call, MobileLeg* leg, const std::string& number, CallRef oldRef);
+    void onWaitTimeout(CallRef refA);
     CallRef allocateRef();
     std::unique_ptr<AudioEndpoint> makeFallbackEndpoint();
     std::unique_ptr<Call> takeCall(CallRef callref);
@@ -190,6 +217,11 @@ private:
     std::map<std::string, MobileLeg*> m_subscribers;
     std::multiset<std::string> m_busy;      // numbers taking part in a call
     std::vector<std::unique_ptr<Call>> m_calls;
+    // call waiting: by the reference of the phone's link (its side of the call it had first)
+    bool m_callWaiting = false;
+    double m_waitTimeout = 30.0;
+    std::string m_noWaiting;
+    std::map<CallRef, std::unique_ptr<Line>> m_lines;
 };
 
 } // namespace modemcellular

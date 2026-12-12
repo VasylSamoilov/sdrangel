@@ -117,6 +117,32 @@ struct CallRouter::Call
     std::unique_ptr<Timer> toneTimer;
     std::unique_ptr<Timer> checkTimer;      // a fallback endpoint: finished
     std::unique_ptr<Timer> limitTimer;      // a fallback endpoint: the time limit
+    // call waiting
+    std::string shown;          // the caller's number as the called phone is given it
+    CallRef line = 0;           // a call that waits or is held for a phone in another call: the phone's link
+                                // (no leg on its side: its speech goes by the link while it is the active one)
+    bool waiting = false;       // not taken by the phone yet (the caller hears ringback)
+    std::unique_ptr<Timer> waitTimer;
+    bool recalling = false;     // the phone hung up with this call held: it is called again for it
+    CallRef phoneRef = 0;       // recalling: the phone's new reference
+    std::unique_ptr<Timer> recallTimer;     // the phone is called again after its link has cleared
+};
+
+// The phone is called again for its other call this long after its link ended (its radio clears first).
+constexpr double kRecallDelay = 3.0;
+
+// The phone's link while it has a second call: the call it had first (on the link's reference) and
+// the waiting or held one, which of them it talks in, the call waiting tone.
+struct CallRouter::Line
+{
+    explicit Line(ToneSet toneSet) : tone(toneSet) {}
+
+    MobileLeg* leg = nullptr;
+    std::string number;
+    CallRef first = 0;          // refA of the call the link belongs to
+    CallRef other = 0;          // refA of the waiting or held call
+    bool otherActive = false;   // the phone talks in the other call (the first is held)
+    ToneGenerator tone;         // call waiting, over the phone's call while the other waits
 };
 
 CallRouter::CallRouter(TimerService& timers, ToneSet toneSet) :
@@ -177,11 +203,50 @@ void CallRouter::deliver(const Notification& n)
     case Notification::Type::Failed:
         n.leg->failed(n.callref, n.cause);
         break;
+    case Notification::Type::Waiting:
+        n.leg->callWaiting(n.callref, n.callerId);
+        break;
     }
 }
 
 void CallRouter::emitNotification(Notification&& notification)
 {
+    // The end of the call a phone's link belongs to (its far end hung up, the call limit) while it
+    // has a second call: talking in that one, the phone keeps the link for it; else the link ends
+    // and the phone is called again for the other.
+    Line* line = nullptr;
+    if ((notification.type == Notification::Type::Release) && !m_lines.empty())
+    {
+        auto it = m_lines.find(notification.callref);
+        if ((it != m_lines.end()) && (it->second->leg == notification.leg)) {
+            line = it->second.get();
+        }
+    }
+    if (line)
+    {
+        std::unique_ptr<Line> ended = std::move(m_lines[notification.callref]);
+        m_lines.erase(notification.callref);
+        Call* other = findByA(ended->other);
+        if (other && ended->otherActive && other->connected)
+        {
+            other->legB = ended->leg;
+            other->refB = notification.callref;
+            other->line = 0;
+            return;
+        }
+        const CallRef lineRef = notification.callref;
+        if (m_handler) {
+            m_handler(std::move(notification));
+        } else {
+            deliver(notification);
+        }
+        other = findByA(ended->other);
+        if (other) {
+            scheduleRecall(other, ended->leg, ended->number, lineRef);
+        }
+        return;
+    }
+
     if (m_handler) {
         m_handler(std::move(notification));
     } else {
@@ -241,6 +306,33 @@ std::vector<std::string> CallRouter::detach(MobileLeg& leg)
         else
         {
             ++it;
+        }
+    }
+
+    // a call waiting or held for a phone of this leg: its caller is released (not reachable)
+    for (auto it = m_lines.begin(); it != m_lines.end();)
+    {
+        if (it->second->leg != &leg)
+        {
+            ++it;
+            continue;
+        }
+        const CallRef other = it->second->other;
+        it = m_lines.erase(it);
+        if (Call* c = findByA(other))
+        {
+            c->line = 0;
+            if (c->waiting)
+            {
+                c->waiting = false;
+                c->waitTimer.reset();
+                farEnd(other, Cause::OutOfOrder);
+            }
+            else
+            {
+                std::unique_ptr<Call> ended = takeCall(other);
+                notify(Notification::Type::Release, ended->legA, ended->refA, Cause::OutOfOrder);
+            }
         }
     }
 
@@ -309,11 +401,66 @@ std::unique_ptr<CallRouter::Call> CallRouter::takeCall(CallRef callref)
             m_calls.erase(it);
             forgetBusy(call->numberA);
             forgetBusy(call->numberB);
+            // a waiting or held call that ends: the phone has its first call only again (it talks
+            // in that one, held or not)
+            if (call->line)
+            {
+                auto line = m_lines.find(call->line);
+                if ((line != m_lines.end()) && (line->second->other == call->refA)) {
+                    m_lines.erase(line);
+                }
+            }
             return call;
         }
     }
 
     return nullptr;
+}
+
+CallRouter::Call* CallRouter::findByA(CallRef refA) const
+{
+    if (refA == 0) {
+        return nullptr;
+    }
+    for (const auto& c : m_calls)
+    {
+        if (c->refA == refA) {
+            return c.get();
+        }
+    }
+    return nullptr;
+}
+
+void CallRouter::setCallWaiting(bool on, double timeout, const std::string& except)
+{
+    m_callWaiting = on;
+    m_waitTimeout = timeout;
+    m_noWaiting = except;
+}
+
+// The phone's side of a connected call it is in, if a call may wait for it there (none waits or is
+// held yet, it is not called again for one): 0 if not.
+CallRef CallRouter::waitableLine(MobileLeg* leg, const std::string& number) const
+{
+    if (!m_callWaiting || number.empty() || number == m_noWaiting) {
+        return 0;
+    }
+    for (const auto& c : m_calls)
+    {
+        if (!c->connected || c->recalling || c->line) {
+            continue;
+        }
+        CallRef side = 0;
+        if (c->legB == leg && c->numberB == number) {
+            side = c->refB;
+        } else if (c->legA == leg && c->numberA == number) {
+            side = c->refA;
+        }
+        if (side) {
+            return m_lines.count(side) ? 0 : side;
+        }
+    }
+    return 0;
 }
 
 void CallRouter::forgetBusy(const std::string& number)
@@ -348,7 +495,10 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
 
     MobileLeg* target = nullptr;
     bool busy = false;
+    CallRef waitOn = 0;         // call waiting: the link of the phone in its call
+    MobileLeg* waitLeg = nullptr;
     auto sub = m_subscribers.find(dialed);
+    call->shown = shownCaller.empty() ? callerId : shownCaller;
 
     if (refuse != Cause::Normal)
     {
@@ -370,9 +520,14 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
     }
     else if (sub != m_subscribers.end())
     {
-        if ((sub->second == &origin) || (m_busy.count(dialed) > 0)) {
-            busy = true;
-        } else {
+        if ((sub->second == &origin) || (m_busy.count(dialed) > 0))
+        {
+            waitOn = (sub->second == &origin) ? 0 : waitableLine(sub->second, dialed);
+            waitLeg = sub->second;
+            busy = waitOn == 0;
+        }
+        else
+        {
             target = sub->second;
         }
     }
@@ -406,6 +561,27 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
         call->endCause = Cause::Busy;
     }
 
+    if (waitOn)
+    {
+        // it waits for the phone in its call: the caller hears ringback, the phone the call waiting
+        // tone; the phone stays busy for a third call
+        call->line = waitOn;
+        call->waiting = true;
+        call->numberB = dialed;
+        m_busy.insert(dialed);
+        call->alertingPending = true;
+        std::unique_ptr<Line> line(new Line(m_toneSet));
+        line->leg = waitLeg;
+        line->number = dialed;
+        line->first = findCall(waitOn)->refA;
+        line->other = call->refA;
+        line->tone.setTone(Tone::CallWaiting);
+        m_lines[waitOn] = std::move(line);
+        const CallRef refA = call->refA;
+        call->waitTimer.reset(new Timer(m_timers, [this, refA] { onWaitTimeout(refA); }));
+        call->waitTimer->start(m_waitTimeout);
+    }
+
     if (!call->numberA.empty()) {
         m_busy.insert(callerId);
     }
@@ -428,6 +604,15 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
         n.callerType = n.callerId.empty() ? NumberType::NotAvailable : NumberType::Subscriber;
         n.dialed = dialed;
         emitNotification(std::move(n));     // may call back into the router; the call is not touched after this
+    }
+    else if (waitOn)
+    {
+        Notification n;
+        n.type = Notification::Type::Waiting;
+        n.leg = waitLeg;
+        n.callref = waitOn;
+        n.callerId = shownCaller.empty() ? callerId : shownCaller;
+        emitNotification(std::move(n));
     }
 
     return SetupResult{refA, Cause::Normal};
@@ -617,6 +802,10 @@ void CallRouter::alerting(CallRef callref)
 {
     Call* call = findCall(callref);
 
+    // the phone called again for a held call rings: the far end was answered long ago
+    if (call && call->recalling) {
+        return;
+    }
     if (!call || !call->legB || (call->refB != callref)) {
         return;
     }
@@ -632,6 +821,15 @@ void CallRouter::answer(CallRef callref)
 {
     Call* call = findCall(callref);
 
+    // the phone called again for a held call answers: they talk again (the far end is not told)
+    if (call && call->recalling && call->phoneRef == callref)
+    {
+        call->recalling = false;
+        call->phoneRef = 0;
+        call->toA.clear();
+        call->toB.clear();
+        return;
+    }
     if (!call || !call->legB || (call->refB != callref) || call->connected) {
         return;
     }
@@ -644,6 +842,17 @@ void CallRouter::answer(CallRef callref)
 }
 
 void CallRouter::release(CallRef callref, Cause cause)
+{
+    // the phone hangs up while it has a second call
+    if (m_lines.count(callref))
+    {
+        phoneHangsUp(callref);
+        return;
+    }
+    releaseCall(callref, cause);
+}
+
+void CallRouter::releaseCall(CallRef callref, Cause cause)
 {
     Call* call = findCall(callref);
 
@@ -668,9 +877,22 @@ void CallRouter::release(CallRef callref, Cause cause)
 
 void CallRouter::audioFromMobile(CallRef callref, const float* samples, int count)
 {
+    // a phone with a second call talks in the one that is active
+    if (!m_lines.empty())
+    {
+        auto line = m_lines.find(callref);
+        if (line != m_lines.end() && line->second->otherActive)
+        {
+            if (Call* other = findByA(line->second->other)) {
+                pushAudio(other->toA, samples, count);
+            }
+            return;
+        }
+    }
+
     Call* call = findCall(callref);
 
-    if (!call || !call->connected) {
+    if (!call || !call->connected || (call->recalling && call->phoneRef == callref)) {
         return;
     }
 
@@ -685,8 +907,42 @@ void CallRouter::audioFromMobile(CallRef callref, const float* samples, int coun
 
 void CallRouter::audioToMobile(CallRef callref, float* samples, int count)
 {
+    // a phone with a second call hears the one that is active, and the call waiting tone over it
+    // while the other waits
+    if (!m_lines.empty())
+    {
+        auto it = m_lines.find(callref);
+        if (it != m_lines.end())
+        {
+            Line& line = *it->second;
+            Call* other = findByA(line.other);
+            if (line.otherActive && other) {
+                popAudio(other->toB, samples, count);
+            } else {
+                audioToMobileOf(callref, samples, count);
+            }
+            if (other && other->waiting)
+            {
+                std::vector<float> tone(static_cast<size_t>(count));
+                line.tone.read(tone.data(), count);
+                for (int i = 0; i < count; i++) {
+                    samples[i] += tone[static_cast<size_t>(i)];
+                }
+            }
+            return;
+        }
+    }
+    audioToMobileOf(callref, samples, count);
+}
+
+void CallRouter::audioToMobileOf(CallRef callref, float* samples, int count)
+{
     Call* call = findCall(callref);
 
+    // the phone called again for a held call: nothing until it answers
+    if (call && call->recalling && call->phoneRef == callref) {
+        call = nullptr;
+    }
     if (!call)
     {
         std::fill(samples, samples + count, 0.0f);
@@ -713,6 +969,209 @@ void CallRouter::audioToMobile(CallRef callref, float* samples, int count)
     } else {
         popAudio(call->toB, samples, count);
     }
+}
+
+// ---- call waiting ----
+
+bool CallRouter::waitingAction(const std::string& number, WaitingAction action)
+{
+    auto it = std::find_if(m_lines.begin(), m_lines.end(),
+        [&number](const std::pair<const CallRef, std::unique_ptr<Line>>& l) { return l.second->number == number; });
+    if (it == m_lines.end()) {
+        return false;
+    }
+    const CallRef lineRef = it->first;
+    Line& line = *it->second;
+    Call* first = findByA(line.first);
+    Call* other = findByA(line.other);
+    if (!first || !other) {
+        return false;
+    }
+
+    switch (action)
+    {
+    case WaitingAction::Swap:
+        if (other->waiting)
+        {
+            // the waiting call is taken: its caller is answered, the first call is held
+            other->waiting = false;
+            other->waitTimer.reset();
+            line.tone.setTone(Tone::Off);
+            farAnswer(other->refA);
+            line.otherActive = true;
+        }
+        else
+        {
+            line.otherActive = !line.otherActive;
+        }
+        // what the held one said meanwhile is not played
+        other->toB.clear();
+        first->toA.clear();
+        first->toB.clear();
+        return true;
+
+    case WaitingAction::ReleaseAndTake:
+        if (line.otherActive)
+        {
+            // it ends the other call (it talks in it) and is back in its first one
+            m_lines.erase(it);
+            std::unique_ptr<Call> ended = takeCall(other->refA);
+            notify(Notification::Type::Release, ended->legA, ended->refA, Cause::Normal);
+            return true;
+        }
+        else
+        {
+            // it ends its first call; the other becomes its call on the link
+            const std::unique_ptr<Line> ended(std::move(it->second));
+            m_lines.erase(it);
+            if (other->waiting)
+            {
+                other->waiting = false;
+                other->waitTimer.reset();
+                farAnswer(other->refA);
+            }
+            std::unique_ptr<Call> gone = takeCall(first->refA);
+            if (gone->refA == lineRef)
+            {
+                if (gone->legB) {
+                    notify(Notification::Type::Release, gone->legB, gone->refB, Cause::Normal);
+                }
+            }
+            else
+            {
+                notify(Notification::Type::Release, gone->legA, gone->refA, Cause::Normal);
+            }
+            other->legB = ended->leg;
+            other->refB = lineRef;
+            other->line = 0;
+            other->toB.clear();
+            return true;
+        }
+
+    case WaitingAction::Refuse:
+        if (!other->waiting) {
+            return false;
+        }
+        m_lines.erase(it);
+        other->waiting = false;
+        other->waitTimer.reset();
+        other->line = 0;
+        farEnd(other->refA, Cause::Busy);
+        return true;
+    }
+    return false;
+}
+
+// The phone hangs up while it has a second call: the call it talks in ends (its far end is released);
+// it is called again for the other one.
+void CallRouter::phoneHangsUp(CallRef lineRef)
+{
+    const std::unique_ptr<Line> line(std::move(m_lines[lineRef]));
+    m_lines.erase(lineRef);
+    Call* other = findByA(line->other);
+
+    if (line->otherActive && other)
+    {
+        std::unique_ptr<Call> ended = takeCall(other->refA);
+        notify(Notification::Type::Release, ended->legA, ended->refA, Cause::Normal);
+        if (Call* first = findByA(line->first)) {
+            scheduleRecall(first, line->leg, line->number, lineRef);
+        }
+        return;
+    }
+    releaseCall(lineRef, Cause::Normal);
+    if ((other = findByA(line->other)) != nullptr) {
+        scheduleRecall(other, line->leg, line->number, lineRef);
+    }
+}
+
+// The call stays (its far end on hold or hearing ringback) until the phone is called again for it.
+void CallRouter::scheduleRecall(Call* call, MobileLeg* leg, const std::string& number, CallRef oldRef)
+{
+    const CallRef refA = call->refA;
+    call->waitTimer.reset();
+    // no call waits on its old reference meanwhile
+    if (!call->line) {
+        call->recalling = true;
+    }
+    call->recallTimer.reset(new Timer(m_timers, [this, refA, leg, number, oldRef] {
+        if (Call* c = findByA(refA)) {
+            recallPhone(c, leg, number, oldRef);
+        }
+    }));
+    call->recallTimer->start(kRecallDelay);
+}
+
+// The phone is called again for a call that waited or was held (its link ended): it rings; a call that
+// waited is answered by its answer as any call, a held one goes on without telling the far end again.
+void CallRouter::recallPhone(Call* call, MobileLeg* leg, const std::string& number, CallRef oldRef)
+{
+    const CallRef ref = allocateRef();
+    std::string shown;
+
+    if (call->line)
+    {
+        // the waiting or held call: the phone's side gets a leg now
+        call->line = 0;
+        call->legB = leg;
+        call->refB = ref;
+        call->waitTimer.reset();
+        shown = call->shown;
+        if (call->waiting) {
+            call->waiting = false;
+        } else {
+            call->recalling = true;
+            call->phoneRef = ref;
+        }
+    }
+    else
+    {
+        // the call the link belonged to, held: the phone's side gets a new reference
+        if (call->refA == oldRef)
+        {
+            call->refA = ref;
+            shown = call->dialled;
+            // its timers run on the calling side's reference
+            if (call->checkTimer)
+            {
+                call->checkTimer.reset(new Timer(m_timers, [this, ref] { onEndpointCheck(ref); }));
+                call->checkTimer->start(kEndpointCheck);
+            }
+            if (call->limitTimer) {
+                startLimit(ref);
+            }
+        }
+        else
+        {
+            call->refB = ref;
+            shown = call->shown;
+        }
+        call->recalling = true;
+        call->phoneRef = ref;
+    }
+
+    Notification n;
+    n.type = Notification::Type::Setup;
+    n.leg = leg;
+    n.callref = ref;
+    n.callerId = shown;
+    n.callerType = shown.empty() ? NumberType::NotAvailable : NumberType::Subscriber;
+    n.dialed = number;
+    emitNotification(std::move(n));
+}
+
+void CallRouter::onWaitTimeout(CallRef refA)
+{
+    Call* call = findByA(refA);
+
+    if (!call || !call->waiting) {
+        return;
+    }
+    // nobody took it: its caller is released (not reachable)
+    m_lines.erase(call->line);
+    call->waiting = false;
+    call->line = 0;
+    farEnd(refA, Cause::OutOfOrder);
 }
 
 } // namespace modemcellular

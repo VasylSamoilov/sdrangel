@@ -70,6 +70,8 @@ SWGCellularNetworkSettings::SWGCellularNetworkSettings() {
     m_sms_retry_isSet = false;
     sms_keep = 0;
     m_sms_keep_isSet = false;
+    call_waiting = 0;
+    m_call_waiting_isSet = false;
     dialplan = nullptr;
     m_dialplan_isSet = false;
     call_limit = 0;
@@ -128,6 +130,8 @@ SWGCellularNetworkSettings::init() {
     m_sms_retry_isSet = false;
     sms_keep = 0;
     m_sms_keep_isSet = false;
+    call_waiting = 0;
+    m_call_waiting_isSet = false;
     dialplan = new QList<SWGCellularDialRule*>();
     m_dialplan_isSet = false;
     call_limit = 0;
@@ -169,6 +173,7 @@ SWGCellularNetworkSettings::cleanup() {
     if(sms_codepage != nullptr) { 
         delete sms_codepage;
     }
+
 
 
     if(dialplan != nullptr) { 
@@ -235,6 +240,8 @@ SWGCellularNetworkSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&sms_retry, pJson["smsRetry"], "qint32", "");
     
     ::SWGSDRangel::setValue(&sms_keep, pJson["smsKeep"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&call_waiting, pJson["callWaiting"], "qint32", "");
     
     
     ::SWGSDRangel::setValue(&dialplan, pJson["dialplan"], "QList", "SWGCellularDialRule");
@@ -322,6 +329,9 @@ SWGCellularNetworkSettings::asJsonObject() {
     }
     if(m_sms_keep_isSet){
         obj->insert("smsKeep", QJsonValue(sms_keep));
+    }
+    if(m_call_waiting_isSet){
+        obj->insert("callWaiting", QJsonValue(call_waiting));
     }
     if(dialplan && dialplan->size() > 0){
         toJsonArray((QList<void*>*)dialplan, obj, "dialplan", "SWGCellularDialRule");
@@ -549,6 +559,16 @@ SWGCellularNetworkSettings::setSmsKeep(qint32 sms_keep) {
     this->m_sms_keep_isSet = true;
 }
 
+qint32
+SWGCellularNetworkSettings::getCallWaiting() {
+    return call_waiting;
+}
+void
+SWGCellularNetworkSettings::setCallWaiting(qint32 call_waiting) {
+    this->call_waiting = call_waiting;
+    this->m_call_waiting_isSet = true;
+}
+
 QList<SWGCellularDialRule*>*
 SWGCellularNetworkSettings::getDialplan() {
     return dialplan;
@@ -655,6 +675,9 @@ SWGCellularNetworkSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_sms_keep_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_call_waiting_isSet){
             isObjectUpdated = true; break;
         }
         if(dialplan && (dialplan->size() > 0)){

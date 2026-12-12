@@ -540,6 +540,7 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     msg->m_smsCodepage = network.m_smsCodepage;
     msg->m_smsRetryS = network.m_smsRetryS;
     msg->m_smsKeepS = network.m_smsKeepS;
+    msg->m_callWaiting = network.m_callWaiting;
     msg->m_rxChannel = rx;
     msg->m_rxPipe = usePipe(rx);
     msg->m_txChannel = tx;
@@ -1252,6 +1253,7 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
         *item->getSmsCodepage() = n.m_smsCodepage;
         item->setSmsRetry(n.m_smsRetryS);
         item->setSmsKeep(n.m_smsKeepS);
+        item->setCallWaiting(n.m_callWaiting ? 1 : 0);
         QList<SWGSDRangel::SWGCellularDialRule*> *rules = new QList<SWGSDRangel::SWGCellularDialRule*>();
         for (const CellularDialRule& r : n.m_dialplan) {
             rules->append(dialRuleToApi(r));
@@ -1449,6 +1451,9 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         }
         if (given("smsKeep")) {
             n.m_smsKeepS = std::max(n.m_smsRetryS, item->getSmsKeep());
+        }
+        if (given("callWaiting")) {
+            n.m_callWaiting = item->getCallWaiting() != 0;
         }
         if (given("dialplan") && item->getDialplan())
         {

@@ -41,6 +41,7 @@ struct ToneDef
     double modulation;          // Hz, 0 if the tone is not amplitude modulated
     int steps;
     Step cadence[4];
+    int repeats = 0;            // cycles it plays, then silence; 0: for ever
 };
 
 constexpr double kPeak = 0.25;
@@ -63,6 +64,15 @@ const ToneDef kUkCongestion       = {400.0, 0.0, 0.0, 4, {{400, true}, {350, fal
 const ToneDef kJapanRingback      = {400.0, 0.0, 16.0, 2, {{1000, true}, {2000, false}}};
 const ToneDef kJapanBusy          = {400.0, 0.0, 0.0, 2, {{500, true}, {500, false}}};
 
+// Call waiting, to a phone in a call (the annex of the ITU Operational Bulletin on E.180, position
+// 2010): United States 440 Hz 2x(0.3 on 10.0 off); Denmark (I) 425 Hz 0.2 on 0.2 off 0.2 on 3.6 off;
+// Japan (II) 400 Hz modulated at 16 Hz, 0.1 on 0.1 off 0.1 on 3.0 off. The list has none for the
+// United Kingdom: its 400 Hz with the American cadence (a choice).
+const ToneDef kAmericanCallWaiting = {440.0, 0.0, 0.0, 2, {{300, true}, {10000, false}}, 2};
+const ToneDef kDenmarkCallWaiting  = {425.0, 0.0, 0.0, 4, {{200, true}, {200, false}, {200, true}, {3600, false}}};
+const ToneDef kUkCallWaiting       = {400.0, 0.0, 0.0, 2, {{300, true}, {10000, false}}, 2};
+const ToneDef kJapanCallWaiting    = {400.0, 0.0, 16.0, 4, {{100, true}, {100, false}, {100, true}, {3000, false}}};
+
 const ToneDef* lookup(ToneSet toneSet, Tone tone)
 {
     switch (toneSet)
@@ -71,20 +81,24 @@ const ToneDef* lookup(ToneSet toneSet, Tone tone)
         if (tone == Tone::Ringback) { return &kAmericanRingback; }
         if (tone == Tone::Busy) { return &kAmericanBusy; }
         if (tone == Tone::Congestion) { return &kAmericanCongestion; }
+        if (tone == Tone::CallWaiting) { return &kAmericanCallWaiting; }
         break;
     case ToneSet::Denmark:
         if (tone == Tone::Ringback) { return &kDenmarkRingback; }
         if (tone == Tone::Busy) { return &kDenmarkBusy; }
         if (tone == Tone::Congestion) { return &kDenmarkCongestion; }
+        if (tone == Tone::CallWaiting) { return &kDenmarkCallWaiting; }
         break;
     case ToneSet::Uk:
         if (tone == Tone::Ringback) { return &kUkRingback; }
         if (tone == Tone::Busy) { return &kUkBusy; }
         if (tone == Tone::Congestion) { return &kUkCongestion; }
+        if (tone == Tone::CallWaiting) { return &kUkCallWaiting; }
         break;
     case ToneSet::Japan:
         if (tone == Tone::Ringback) { return &kJapanRingback; }
         if (tone == Tone::Busy || tone == Tone::Congestion) { return &kJapanBusy; }
+        if (tone == Tone::CallWaiting) { return &kJapanCallWaiting; }
         break;
     }
 
@@ -154,8 +168,9 @@ void ToneGenerator::read(float* samples, int count)
         }
 
         double value = 0.0;
+        const bool over = (def->repeats > 0) && (m_total >= cycle * def->repeats);
 
-        if (def->cadence[index].on)
+        if (def->cadence[index].on && !over)
         {
             const int64_t length = samplesOf(def->cadence[index].milliseconds);
             const int64_t fromStart = m_pos - start;

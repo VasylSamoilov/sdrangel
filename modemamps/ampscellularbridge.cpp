@@ -81,6 +81,16 @@ public:
         event.cause = cause;
         m_bridge.queue(std::move(event));
     }
+    // call waiting: the phone shows who waits (flash with info), it hears the tone in its call
+    void callWaiting(modemcellular::CallRef callref, const std::string& callerId) override
+    {
+        Event event;
+        event.type = Event::Type::Waiting;
+        event.number = m_number;
+        event.callref = callref;
+        event.callerId = callerId;
+        m_bridge.queue(std::move(event));
+    }
 
 private:
     // A new call starts with a new echo suppressor (its delay is measured again).
@@ -267,6 +277,13 @@ void AmpsCellularBridge::run()
                 m_cellular.release(event.callref, cause);
             } else {
                 leg.setCallref(event.callref);
+            }
+        }
+        else if (event.type == Event::Type::Waiting)
+        {
+            // the caller of a waiting call on the phone's display, in its call (553-A flash with info)
+            if (event.callref == leg.callref() && !event.callerId.empty()) {
+                m_amps.flashWithInfo(leg.number(), event.callerId.substr(0, 32));
             }
         }
         else if (event.callref == leg.callref())

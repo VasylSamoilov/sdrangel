@@ -233,6 +233,9 @@ CellularNetworkSettings:
     smsKeep:
       type: integer
       description: "NMT: seconds a short message stays in the queue (its time to live), then it is dropped (at least smsRetry)."
+    callWaiting:
+      type: integer
+      description: "Call waiting (1) or not (0): a call to a phone in a call waits (the caller hears ringback, the phone the call waiting tone; AMPS shows the caller) instead of busy, for 30 s. The phone takes it: AMPS a flash; NMT the register recall (a digit and Send in the call): 2 or Send alone holds the current call and takes the other (again: swaps), 1 ends the current call and takes the other, 0 refuses the waiting call. Hanging up with a call held or waiting, the phone is called again for it."
     dialplan:
       description: "The rules of the network's dialplan, in order: the first that matches a dialled number takes the call; a number no rule takes is refused as unknown. Given, it replaces all rules. Changing them does not restart the network."
       type: array

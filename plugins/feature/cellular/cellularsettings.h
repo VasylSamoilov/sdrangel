@@ -139,6 +139,7 @@ struct CellularNetworkSettings
     QString m_smsCodepage;      // "vendor/model/codepage" of protocol nmt (CellularSmsText), empty: GSM default
     int m_smsRetryS;            // NMT: a message the phone did not take is tried again after so many seconds
     int m_smsKeepS;             // NMT: and kept so long, then dropped (its time to live)
+    bool m_callWaiting;         // a call to a phone in a call waits (call waiting tone, the phone takes it)
     QList<CellularDialRule> m_dialplan;     // in order, the first that matches takes the call
     int m_callLimitS;           // the longest call of the network in seconds (any call), 0: no limit
 

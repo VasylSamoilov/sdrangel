@@ -116,6 +116,7 @@ private:
     QLineEdit *m_carriers;
     QCheckBox *m_compandor;
     QCheckBox *m_callerId;
+    QCheckBox *m_callWaiting;
     QCheckBox *m_clock;
     QLineEdit *m_smsc;
     QComboBox *m_smsCodepage;               // "vendor/model/codepage" of protocol nmt in the data

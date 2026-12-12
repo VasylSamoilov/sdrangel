@@ -84,6 +84,11 @@ public:
     void setAnswerDelay(double seconds);
     void setToneTimeout(double seconds);
     void setCallLimit(double seconds);
+    // Call waiting (see CallRouter): on or off, the time a call waits; the console takes none.
+    void setCallWaiting(bool on, double timeout = 30.0);
+    // The phone with this number acts on its waiting or held call (its flash, its register recall
+    // and digit). False if it has none.
+    bool waitingAction(const std::string& number, CallRouter::WaitingAction action);
     void setSubscriberListener(SubscriberListener listener);
     void setFlashListener(FlashListener listener);
 
@@ -155,6 +160,8 @@ private:
     SmsCentreCheck m_smsCentreCheck;
     RouteListener m_routeListener;
     FailureListener m_failureListener;
+    bool m_waitingOn = false;               // call waiting (m_mutex)
+    double m_waitingTimeout = 30.0;
     MobileLeg* m_sipLeg = nullptr;
     std::deque<Event> m_events;
     bool m_flushing;

@@ -637,15 +637,37 @@ void CellularWorker::setHandlers(Network& n)
     // call and sends digits. The standard leaves their meaning to the exchange (hold for enquiry,
     // conference ...); this tester has no such service yet: the digits are logged, the phone gets
     // "address complete" after the timeout (STUB: a service map would go here).
+    // Call waiting by the recall: R0 refuses the waiting call, R1 ends the current call and takes the
+    // other, R2 holds it and takes the other (again: swaps); R alone (Send without a digit) as R2.
     system.setRecallHandlers(
-        [this, id](const modemnmt::NmtSubscriber& subscriber, char digit) {
-            log(id, QString("register recall from %1: digit %2").arg(numberText(subscriber)).arg(QChar(digit)),
-                Cellular::MsgReportLog::Call);
-            return false;       // never enough: the recall ends by its timeout
+        [this, id, &n](const modemnmt::NmtSubscriber& subscriber, char digit) {
+            const QString who = numberText(subscriber);
+            if ((digit == '0' || digit == '1' || digit == '2') && n.cellular)
+            {
+                const modemcellular::CallRouter::WaitingAction action = digit == '0' ? modemcellular::CallRouter::WaitingAction::Refuse
+                    : digit == '1' ? modemcellular::CallRouter::WaitingAction::ReleaseAndTake : modemcellular::CallRouter::WaitingAction::Swap;
+                if (n.cellular->waitingAction(who.toStdString(), action))
+                {
+                    log(id, QString("call waiting: %1 R%2: %3").arg(who).arg(QChar(digit)).arg(digit == '0' ? "refuses the waiting call"
+                        : digit == '1' ? "ends its call and takes the other" : "holds its call and takes the other"), Cellular::MsgReportLog::Call);
+                    return true;
+                }
+            }
+            log(id, QString("register recall from %1: digit %2").arg(who).arg(QChar(digit)), Cellular::MsgReportLog::Call);
+            return false;       // not for call waiting: the recall ends by its timeout
         },
-        [this, id](const modemnmt::NmtSubscriber& subscriber, const std::string& digits) {
+        [this, id, &n](const modemnmt::NmtSubscriber& subscriber, const std::string& digits) {
+            const QString who = numberText(subscriber);
+            if (digits.empty() && n.cellular && n.cellular->waitingAction(who.toStdString(), modemcellular::CallRouter::WaitingAction::Swap))
+            {
+                log(id, QString("call waiting: %1 R: holds its call and takes the other").arg(who), Cellular::MsgReportLog::Call);
+                return;
+            }
+            if (digits.size() == 1 && (digits[0] == '0' || digits[0] == '1' || digits[0] == '2')) {
+                return;         // done at the digit (or nothing waited: logged there)
+            }
             log(id, QString("register recall from %1 over: \"%2\" (no exchange service for it yet)")
-                .arg(numberText(subscriber)).arg(QString::fromStdString(digits)), Cellular::MsgReportLog::Call);
+                .arg(who).arg(QString::fromStdString(digits)), Cellular::MsgReportLog::Call);
         });
     system.setMwiHandler([this, id](const modemnmt::NmtSubscriber& subscriber, uint8_t flags, modemnmt::NmtServiceEnd result) {
         log(id, QString("message waiting indicators 0x%1 to %2: %3").arg(flags, 2, 16, QChar('0'))
@@ -1073,6 +1095,7 @@ void CellularWorker::setRouting(Network& n)
 {
     const int id = n.id;
     n.cellular->setConsoleNumber(m_console.m_number.toStdString());
+    n.cellular->setCallWaiting(n.callWaiting);
     n.cellular->setRouteListener([this, id](const std::string& trace) {
         log(id, QString::fromStdString(trace), Cellular::MsgReportLog::Call);
     });
@@ -2346,6 +2369,7 @@ void CellularWorker::addNetwork(const MsgAddNetwork& add)
     n.smsCodepage = add.m_smsCodepage;
     n.smsRetryS = std::max(5, add.m_smsRetryS);
     n.smsKeepS = std::max(n.smsRetryS, add.m_smsKeepS);
+    n.callWaiting = add.m_callWaiting;
 
     if (add.m_ampsFamily)
     {
@@ -2761,7 +2785,14 @@ void CellularWorker::tryBindAmps(Network& n, const modemcellular::WireSpan& rxSp
             .arg(offsetHz >= 0.0 ? "+" : "").arg(offsetHz, 0, 'f', 0).arg(100.0 * spread, 0, 'f', 0)
             .arg(QTime::currentTime().toString());
     });
-    system.setFlashHandler([this, id, variant](const modemamps::AmpsSubscriber& s, const std::string& digits) {
+    system.setFlashHandler([this, id, variant, &n](const modemamps::AmpsSubscriber& s, const std::string& digits) {
+        // call waiting: a flash takes the waiting call holding the current one, or swaps them
+        if (digits.empty() && n.cellular && n.cellular->waitingAction(s.number(variant), modemcellular::CallRouter::WaitingAction::Swap))
+        {
+            log(id, QString("call waiting: %1 flash: takes the other call, the current one held").arg(QString::fromStdString(s.number(variant))),
+                Cellular::MsgReportLog::Call);
+            return;
+        }
         if (!digits.empty()) {
             log(id, QString("flash from %1 with the digits %2").arg(QString::fromStdString(s.number(variant))).arg(QString::fromStdString(digits)),
                 Cellular::MsgReportLog::Tone);

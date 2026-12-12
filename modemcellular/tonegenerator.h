@@ -31,7 +31,8 @@ enum class Tone
     Off,
     Ringback,
     Busy,
-    Congestion
+    Congestion,
+    CallWaiting             // to a phone in a call: another call waits for it
 };
 
 // Tone region. It follows the standard of the base station: NMT uses Denmark, AMPS uses

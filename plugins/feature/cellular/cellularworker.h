@@ -82,6 +82,7 @@ public:
         QString m_smsCodepage;                  // CellularSmsText key of the SMS sent, empty: GSM default
         int m_smsRetryS = 60;                   // a message the phone did not take: tried again after
         int m_smsKeepS = 24 * 3600;             // and kept so long
+        bool m_callWaiting = false;
         ChannelAPI *m_rxChannel = nullptr;
         MessageQueue *m_rxPipe = nullptr;       // what the receiver sends us
         ChannelAPI *m_txChannel = nullptr;
@@ -262,6 +263,7 @@ private:
         std::deque<QueuedSms> smsQueue;
         int smsRetryS = 60;
         int smsKeepS = 24 * 3600;
+        bool callWaiting = false;
         std::set<std::string> smsMemoryFull;    // phones that refused a message for their memory
         // per carrier on air: the call its speech was last reported for, and whether it was on
         struct SpeechSeen

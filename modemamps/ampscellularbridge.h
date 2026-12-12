@@ -67,7 +67,8 @@ private:
         enum class Type
         {
             Setup,
-            Release
+            Release,
+            Waiting                 // call waiting: callerId waits for the phone in its call
         };
         Type type = Type::Release;
         std::string number;

@@ -69,6 +69,30 @@ void CellularSystem::setCallLimit(double seconds)
     m_router.setCallLimit(seconds);
 }
 
+void CellularSystem::setCallWaiting(bool on, double timeout)
+{
+    std::string console;
+    {
+        std::lock_guard<std::mutex> lock(m_planMutex);
+        console = m_consoleNumber;
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_waitingOn = on;
+    m_waitingTimeout = timeout;
+    m_router.setCallWaiting(on, timeout, console);
+}
+
+bool CellularSystem::waitingAction(const std::string& number, CallRouter::WaitingAction action)
+{
+    bool done;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        done = m_router.waitingAction(number, action);
+    }
+    flush();
+    return done;
+}
+
 void CellularSystem::setSubscriberListener(SubscriberListener listener)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -170,8 +194,13 @@ void CellularSystem::setPager(Pager pager)
 
 void CellularSystem::setConsoleNumber(const std::string& number)
 {
-    std::lock_guard<std::mutex> lock(m_planMutex);
-    m_consoleNumber = number;
+    {
+        std::lock_guard<std::mutex> lock(m_planMutex);
+        m_consoleNumber = number;
+    }
+    // the console takes no waiting call
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_router.setCallWaiting(m_waitingOn, m_waitingTimeout, number);
 }
 
 void CellularSystem::setSmsCentreCheck(SmsCentreCheck check)

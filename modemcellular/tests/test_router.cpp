@@ -56,6 +56,7 @@ struct FakeLeg : public MobileLeg
     void proceeding(CallRef) override { events.push_back("proceeding"); }
     void alerting(CallRef) override { events.push_back("alerting"); }
     void answer(CallRef) override { events.push_back("answer"); }
+    void callWaiting(CallRef, const std::string& callerId) override { events.push_back("waiting:" + callerId); }
 
     void release(CallRef callref, Cause cause) override
     {
@@ -919,8 +920,176 @@ static void testOutsideLeg()
     }
 }
 
+// The amplitude of a frequency in a block (8 kHz).
+static double toneLevel(const std::vector<float>& v, double hz)
+{
+    double re = 0.0, im = 0.0;
+    for (size_t i = 0; i < v.size(); i++)
+    {
+        re += v[i] * std::cos(2.0 * M_PI * hz * i / kAudioSampleRate);
+        im += v[i] * std::sin(2.0 * M_PI * hz * i / kAudioSampleRate);
+    }
+    return v.empty() ? 0.0 : 2.0 * std::sqrt(re * re + im * im) / v.size();
+}
+
+// A connected call B -> A; C calls A: it waits (C rings back, A hears the call waiting tone over its
+// call and its leg is told); a fourth call is busy. A swaps: C is answered, A talks with C, B is held
+// (hears nothing); swaps back and forth. A hangs up talking with C: C is released, A is called again
+// for B (after its link clears), answers, and talks with B again without B being told.
+static void testCallWaiting()
+{
+    Fixture f;
+    f.router.setCallWaiting(true, 30.0);
+    FakeLeg a("A"), b("B"), c("C"), d("D");
+    f.router.registerSubscriber("100", a);
+    f.router.registerSubscriber("200", b);
+    f.router.registerSubscriber("300", c);
+    f.router.registerSubscriber("400", d);
+
+    const CallRouter::SetupResult rb = f.router.setup(b, "200", "100");
+    f.run();
+    const CallRef ra = a.lastRef;
+    f.router.alerting(ra);
+    f.router.answer(ra);
+    f.run();
+    CHECK(b.joined() == "proceeding,alerting,answer");
+
+    const CallRouter::SetupResult rc = f.router.setup(c, "300", "100");
+    f.run();
+    CHECK(rc.ok() && c.joined() == "proceeding,alerting");
+    CHECK(a.events.back() == "waiting:300");
+    // the call waiting tone (Denmark: 425 Hz, 0.2 s on first) over A's call
+    CHECK(toneLevel(readAudio(f.router, ra, 800), 425.0) > 0.1);
+    // a fourth call: busy
+    const CallRouter::SetupResult rd = f.router.setup(d, "400", "100");
+    f.run();
+    CHECK(rd.ok() && toneLevel(readAudio(f.router, rd.callref, 800), 425.0) > 0.1 && !silent(readAudio(f.router, rd.callref)));
+
+    // swap: C is answered; A talks with C, B hears nothing
+    CHECK(f.router.waitingAction("100", CallRouter::WaitingAction::Swap));
+    f.run();
+    CHECK(c.events.back() == "answer");
+    std::vector<float> word(160, 0.3f);
+    f.router.audioFromMobile(ra, word.data(), 160);
+    CHECK(peak(readAudio(f.router, rc.callref)) > 0.29f);
+    CHECK(silent(readAudio(f.router, rb.callref)));
+    f.router.audioFromMobile(rc.callref, word.data(), 160);
+    CHECK(peak(readAudio(f.router, ra)) > 0.29f);
+    // no call waiting tone once taken
+    CHECK(toneLevel(readAudio(f.router, ra, 800), 425.0) < 0.01);
+
+    // swap back: A talks with B
+    CHECK(f.router.waitingAction("100", CallRouter::WaitingAction::Swap));
+    f.router.audioFromMobile(ra, word.data(), 160);
+    CHECK(peak(readAudio(f.router, rb.callref)) > 0.29f);
+    CHECK(silent(readAudio(f.router, rc.callref)));
+    // and to C again
+    CHECK(f.router.waitingAction("100", CallRouter::WaitingAction::Swap));
+
+    // A hangs up talking with C: C is released; A is called again for B after 3 s
+    const size_t eventsA = a.events.size();
+    f.router.release(ra, Cause::Normal);
+    f.run();
+    CHECK(c.events.back() == "release:normal");
+    CHECK(a.events.size() == eventsA);
+    f.step(3100);
+    CHECK(a.events.size() == eventsA + 1 && a.events.back() == "setup:200:100:sub");
+    const CallRef again = a.lastRef;
+    CHECK(again != ra);
+    const size_t eventsB = b.events.size();
+    f.router.alerting(again);
+    f.router.answer(again);
+    f.run();
+    CHECK(b.events.size() == eventsB);          // B is not told anything: it was held
+    f.router.audioFromMobile(again, word.data(), 160);
+    CHECK(peak(readAudio(f.router, rb.callref)) > 0.29f);
+    // B hangs up: A is released
+    f.router.release(rb.callref, Cause::Normal);
+    f.run();
+    CHECK(a.events.back() == "release:normal");
+    CHECK(f.router.callCount() == 1);           // D's busy tone still plays
+    std::printf("call waiting: A %s; B %s; C %s\n", a.joined().c_str(), b.joined().c_str(), c.joined().c_str());
+}
+
+// The other actions: end the current call and take the waiting one; refuse it (busy); nobody takes it
+// (released after the timeout, the tone stops); the phone hangs up with one waiting: it rings for it.
+static void testCallWaitingActions()
+{
+    Fixture f;
+    f.router.setCallWaiting(true, 30.0);
+    FakeLeg a("A"), b("B"), c("C");
+    f.router.registerSubscriber("100", a);
+    f.router.registerSubscriber("200", b);
+    f.router.registerSubscriber("300", c);
+    auto connect = [&]() {
+        const CallRouter::SetupResult r = f.router.setup(b, "200", "100");
+        f.run();
+        f.router.alerting(a.lastRef);
+        f.router.answer(a.lastRef);
+        f.run();
+        return r;
+    };
+
+    // end and take: B is released, C answered on A's link
+    CallRouter::SetupResult rb = connect();
+    CallRef ra = a.lastRef;
+    CallRouter::SetupResult rc = f.router.setup(c, "300", "100");
+    f.run();
+    CHECK(f.router.waitingAction("100", CallRouter::WaitingAction::ReleaseAndTake));
+    f.run();
+    CHECK(b.events.back() == "release:normal" && c.events.back() == "answer");
+    std::vector<float> word(160, 0.3f);
+    f.router.audioFromMobile(ra, word.data(), 160);
+    CHECK(peak(readAudio(f.router, rc.callref)) > 0.29f);
+    CHECK(!f.router.waitingAction("100", CallRouter::WaitingAction::Swap));     // nothing waits now
+    f.router.release(ra, Cause::Normal);
+    f.run();
+    CHECK(c.events.back() == "release:normal" && f.router.callCount() == 0);
+
+    // refuse: C hears busy, A keeps B
+    rb = connect();
+    ra = a.lastRef;
+    rc = f.router.setup(c, "300", "100");
+    f.run();
+    CHECK(f.router.waitingAction("100", CallRouter::WaitingAction::Refuse));
+    f.run();
+    CHECK(toneLevel(readAudio(f.router, rc.callref, 800), 425.0) > 0.1);
+    CHECK(toneLevel(readAudio(f.router, ra, 800), 425.0) < 0.01);
+    f.router.release(rc.callref, Cause::Normal);
+    f.run();
+
+    // nobody takes it: after 30 s C hears the congestion tone, A's tone stops
+    rc = f.router.setup(c, "300", "100");
+    f.run();
+    f.step(30100);
+    CHECK(!f.router.waitingAction("100", CallRouter::WaitingAction::Swap));
+    CHECK(toneLevel(readAudio(f.router, ra, 800), 425.0) < 0.01);
+    CHECK(toneLevel(readAudio(f.router, rc.callref, 800), 425.0) > 0.1);
+    f.router.release(rc.callref, Cause::Normal);
+    f.run();
+
+    // A hangs up with C waiting: B is released, A rings for C; its answer answers C
+    rc = f.router.setup(c, "300", "100");
+    f.run();
+    const size_t eventsC = c.events.size();
+    f.router.release(ra, Cause::Normal);
+    f.run();
+    CHECK(b.events.back() == "release:normal");
+    f.step(3100);
+    CHECK(a.events.back() == "setup:300:100:sub");
+    f.router.answer(a.lastRef);
+    f.run();
+    CHECK(c.events.size() == eventsC + 1 && c.events.back() == "answer");
+    f.router.release(a.lastRef, Cause::Normal);
+    f.run();
+    CHECK(f.router.callCount() == 0);
+    (void) rb;
+}
+
 int main()
 {
+    testCallWaiting();
+    testCallWaitingActions();
     testOutsideLeg();
     testUnregisteredNumberGoesToMusic();
     testEchoFallbackReturnsAudio();
