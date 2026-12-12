@@ -181,7 +181,7 @@ CellularNetworkSettings:
       maximum: 1
     preset:
       type: string
-      description: "Write only: a network to start from, applied before the other fields given: nmt450, nmt900, amps-a (control channel 313, SID 1), amps-b (control channel 353, SID 40), tacs-a (control channel 43), tacs-b (control channel 343), jtacs (control channel 456) or empty. It sets the system, the carriers (a control channel and three voice or traffic channels next to it), the SID or AID, the name and the default dialplan."
+      description: "Write only: a network to start from, applied before the other fields given: nmt450, nmt900, amps-a (control channel 313, SID 1), amps-b (control channel 353, SID 40), tacs-a (control channel 43), tacs-b (control channel 343) or jtacs (control channel 456). It sets the system, the carriers (a control channel and three voice or traffic channels next to it), the SID or AID, the name and the default dialplan."
     system:
       type: integer
       description: "(0 NMT-450, 1 NMT-900, 2 AMPS, 3 TACS, 4 JTACS)"

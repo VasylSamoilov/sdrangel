@@ -334,6 +334,9 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     // AMPS: the system of the SID and the places it was assigned to
     m_sidPlace = new QLabel(page);
     m_sidPlace->setWordWrap(true);
+    // two lines always: the dialog does not change its size while the SID is stepped
+    m_sidPlace->setFixedHeight(2 * m_sidPlace->fontMetrics().lineSpacing() + 2);
+    m_sidPlace->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     m_sidPlace->setToolTip("AMPS: an odd SID is of system A, an even one of system B (TIA/EIA-553-A); the places "
         "this SID was assigned to. A phone whose home SID this is shows no roaming");
     form->addRow("", m_sidPlace);
@@ -600,7 +603,12 @@ void CellularNetworkDialog::showSidPlace()
         }
     }
     m_sidPlace->setText(text);
-    setRowShown(m_sidPlace, !text.isEmpty() && ampsFamily());
+    // the whole text also where two lines cut it (a narrow window)
+    m_sidPlace->setToolTip(QString("%1%2AMPS: an odd SID is of system A, an even one of system B (TIA/EIA-553-A); the "
+        "places this SID was assigned to. A phone whose home SID this is shows no roaming")
+        .arg(text).arg(text.isEmpty() ? "" : "\n\n"));
+    // the row stays for AMPS, also for a SID without places: the dialog keeps its size
+    setRowShown(m_sidPlace, ampsFamily() && ampsVariant() == modemamps::AmpsVariant::Amps);
 }
 
 void CellularNetworkDialog::setRowShown(QWidget *field, bool shown)
@@ -1892,7 +1900,7 @@ QWidget *CellularGUI::buildNetworks()
     copyMenu(m_networks);
     layout->addWidget(m_networks);
     QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a network from a preset (a system with its usual carriers: AMPS system A or B, "
-        "TACS band A or B, JTACS, NMT-450, NMT-900, or Empty); it is off until switched on");
+        "TACS band A or B, JTACS, NMT-450, NMT-900); its settings open, everything can be changed there; it is off until switched on");
     QToolButton *edit = iconButton(nullptr, ":/edit.png", "Edit the settings of the selected network");
     QToolButton *remove = iconButton(nullptr, ":/bin.png", "Remove the selected network (it stops if it runs)");
     layout->addWidget(flowRow(page, {add, edit, remove}));
@@ -1929,9 +1937,6 @@ QWidget *CellularGUI::buildNetworks()
         menu.setToolTipsVisible(true);
         for (const CellularNetworkSettings::Preset& p : CellularNetworkSettings::presets())
         {
-            if (QString(p.key) == "empty") {
-                menu.addSeparator();
-            }
             QAction *action = menu.addAction(p.label);
             action->setData(QString(p.key));
             action->setToolTip(p.about);
@@ -3579,11 +3584,13 @@ void CellularGUI::showDeviceFit()
         const double minHz = *std::min_element(u.frequencies.begin(), u.frequencies.end());
         const double maxHz = *std::max_element(u.frequencies.begin(), u.frequencies.end());
         const double needed = modemcellular::CarrierRadio::rateFor(u.frequencies, u.half);
-        line += QString("%1 MHz, %2 kS/s &nbsp; ").arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000);
+        // the rate the networks need together, always: how much room is left
+        line += QString("%1 MHz, %2 kS/s (%3 needed) &nbsp; ").arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
+            .arg(needed / 1e3, 0, 'f', 0);
         if (minHz - u.half >= low && maxHz + u.half <= high) {
             line += "<span style=\"color:#5fd07f;\"><b>fits</b></span>";
         } else if (rate < needed) {
-            line += bad.arg(QString("rate %1 kS/s at least").arg(needed / 1e3, 0, 'f', 0));
+            line += bad.arg("rate too low");
         }
         else
         {

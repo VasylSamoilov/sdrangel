@@ -124,8 +124,7 @@ const QList<CellularNetworkSettings::Preset>& CellularNetworkSettings::presets()
         {"tacs-b", "TACS band B", "Control channel 343, voice channels 346, 349, 352; AID 3600 (United Kingdom, band B)",
             SystemTacs, "343:cc, 346:vc, 349:vc, 352:vc", 3600},
         {"jtacs", "JTACS", "Control channel 456, voice channels 458, 460, 462; AID 1",
-            SystemJtacs, "456:cc, 458:vc, 460:vc, 462:vc", 0},
-        {"empty", "Empty", "No carriers: all of it set in the dialog", SystemNmt450, "", 0}
+            SystemJtacs, "456:cc, 458:vc, 460:vc, 462:vc", 0}
     };
     return list;
 }
@@ -140,9 +139,7 @@ bool CellularNetworkSettings::applyPreset(const QString& key)
             m_carriers = p.carriers;
             m_sid = p.sid;
             m_dialplan = CellularDialRule::defaults(!isAmpsFamily());
-            if (key != "empty") {
-                m_name = p.label;
-            }
+            m_name = p.label;
             return true;
         }
     }
