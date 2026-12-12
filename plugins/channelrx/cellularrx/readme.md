@@ -29,7 +29,7 @@ A table with one row per carrier of the networks on the device, in the order of 
 * Level: the received level as a bar from -100 to 0 dB of full scale with the number; amber within 10 dB of full scale (lower the gain of the device). Without a phone it shows the noise of the device at its gain; a phone that transmits stands out of it.
 * Speech: the level of the speech of the call from the phone: the last 2 s during the call, the whole call dimmed after it. Where the samples are from -40 to +4 dB of the reference, every sample of the call, with the limit as a dotted red line.
 
-The tooltip of a row has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The window is as high as the rows. A window narrower than 470 pixels shows rows of two lines with the status wrapped, without the MHz and Speech columns.
+The tooltip of a row has the network, the offset of the carrier from the center of the stream in kHz, the received level in dB of full scale and the numbers of the call's speech. The window is as high as the rows. A window narrower than 470 pixels shows two lines per carrier, the status on the second over the whole width, without the MHz and Speech columns.
 
 <h3>3: Scope</h3>
 

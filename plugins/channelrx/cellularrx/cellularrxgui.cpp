@@ -320,7 +320,7 @@ void CellularRxGUI::fitHeight()
 void CellularRxGUI::resizeEvent(QResizeEvent *event)
 {
     ChannelGUI::resizeEvent(event);
-    m_carriers->setCompact(width() < CellularCarrierTable::kCompactWidth);
+    m_carriers->setCompact(width() < CellularCarrierTable::kCompactWidth);   // its rows come with the next tick
     fitHeight();
 }
 

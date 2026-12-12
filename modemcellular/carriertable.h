@@ -155,7 +155,7 @@ public:
         horizontalHeader()->resizeSection(Channel, QFontMetrics(bold).horizontalAdvance("8888") + 10);
         horizontalHeader()->setSectionResizeMode(Measure, QHeaderView::Fixed);
         horizontalHeader()->setSectionResizeMode(Speech, QHeaderView::Fixed);
-        horizontalHeader()->resizeSection(Measure, fontMetrics().horizontalAdvance(receiver ? "-100 dB" : "100 ms, 99 late") + (receiver ? 30 : 10));
+        horizontalHeader()->resizeSection(Measure, fontMetrics().horizontalAdvance(receiver ? "-100 dB" : "100 ms, 9 late") + (receiver ? 30 : 10));
         horizontalHeader()->resizeSection(Speech, CellularSpeechPaint::detail::levelWidth() + 6);
         horizontalHeader()->setMinimumSectionSize(20);
         setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -168,22 +168,25 @@ public:
         fit();
     }
 
-    // A narrow window (below kCompactWidth): rows of two lines with the status wrapped, without the
-    // frequency and the speech (the tooltip of the row has the numbers). True when it changed: the
-    // window fits its height then.
+    // A narrow window (below kCompactWidth): two lines per carrier, the status on the second over
+    // the whole width, without the frequency and the speech (the tooltip of the row has the
+    // numbers). The rows are laid out anew with the next views.
     static constexpr int kCompactWidth = 470;
-    bool setCompact(bool compact)
+    void setCompact(bool compact)
     {
         if (compact == m_compact) {
-            return false;
+            return;
         }
         m_compact = compact;
         setColumnHidden(Frequency, compact);
         setColumnHidden(Speech, compact);
-        setWordWrap(compact);
-        verticalHeader()->setDefaultSectionSize(fontMetrics().height() * (compact ? 2 : 1) + 8);
+        setColumnHidden(Status, compact);
+        horizontalHeader()->setSectionResizeMode(Type, compact ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
+        m_keys.clear();
+        m_rows.clear();
+        clearSpans();
+        setRowCount(0);
         fit();
-        return true;
     }
 
     // The rows of these carriers, in the order of their ids (by network, then channel: they do not
@@ -234,7 +237,7 @@ private:
             }
             last = v.id / 10000;
         }
-        setRowCount(static_cast<int>(views.size()) + (networks > 1 ? networks : 0));
+        setRowCount(static_cast<int>(views.size()) * (m_compact ? 2 : 1) + (networks > 1 ? networks : 0));
         int row = 0;
         last = -1;
         for (const CellularCarrierView& v : views)
@@ -266,6 +269,13 @@ private:
             setCellWidget(row, Speech, new CellularSpeechCell(this));
             m_rows.push_back(row);
             row++;
+            if (m_compact)
+            {
+                // the status on a line of its own
+                setItem(row, 0, new QTableWidgetItem());
+                setSpan(row, 0, 1, ColumnCount);
+                row++;
+            }
         }
         fit();
     }
@@ -283,11 +293,13 @@ private:
         item(row, Channel)->setForeground(v.state == State::Idle ? text : palette().color(QPalette::WindowText));
         item(row, Type)->setText(v.type);
         item(row, Frequency)->setText(QString::number(v.frequency / 1e6, 'f', 4));
-        item(row, Status)->setText(v.stateText);
-        item(row, Status)->setIcon(QIcon(dot(colour, fontMetrics().ascent())));
-        for (int column = Type; column <= Status; column++) {
-            item(row, column)->setForeground(text);
-        }
+        QTableWidgetItem *status = m_compact ? item(row + 1, 0) : item(row, Status);
+        status->setText(v.stateText);
+        status->setIcon(QIcon(dot(colour, fontMetrics().ascent())));
+        status->setForeground(text);
+        status->setToolTip(v.tooltip);
+        item(row, Type)->setForeground(text);
+        item(row, Frequency)->setForeground(text);
         if (m_receiver)
         {
             static_cast<CellularLevelCell*>(cellWidget(row, Measure))->set(v.hasLevel, v.levelDb);
