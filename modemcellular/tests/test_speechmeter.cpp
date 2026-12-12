@@ -110,6 +110,34 @@ static void testClipped()
     std::printf("tone clipped at the limit: %.0f %% of the samples at the limit\n", 100.0 * s.limitShare());
 }
 
+// Speech with pauses (an echo between words): the silence is in no bin, so the bins of the speech
+// are the tallest; it still counts in the samples, the level and the p99.
+static void testSilence()
+{
+    SpeechMeter m(kLimit);
+    const std::vector<float> t = tone(1000.0, 1.0, 0.5);
+    const std::vector<float> silence(12000, 0.0f);
+
+    m.process(t.data(), static_cast<int>(t.size()));
+    m.process(silence.data(), static_cast<int>(silence.size()));
+    const SpeechStats& s = m.call();
+    uint64_t binned = 0;
+    for (uint64_t b : s.bins) {
+        binned += b;
+    }
+    CHECK(s.samples == 16000);
+    // the tone only: 1 kHz at 8 kHz puts a quarter of its samples exactly on 0, below the scale
+    CHECK(binned == 3000);
+    CHECK(s.bins[0] == 0);                                      // the lowest bin does not hold the pauses
+    CHECK(s.p99Db() > -2.0 && s.p99Db() <= 1.26);              // 25 % tone: its top still sets the p99
+    CHECK(std::fabs(s.levelDb() + 3.01 + 6.02) < 0.1);         // rms over the whole: a quarter of the energy
+
+    // only silence: the p99 is the bottom of the scale
+    SpeechMeter q(kLimit);
+    q.process(silence.data(), static_cast<int>(silence.size()));
+    CHECK(q.call().p99Db() == SpeechStats::kLowDb);
+}
+
 // A quiet signal is measured like any other (no gate): its level and its band show.
 static void testQuiet()
 {
@@ -151,6 +179,7 @@ int main()
     testReferenceTone();
     testBands();
     testClipped();
+    testSilence();
     testQuiet();
     testWindow();
 

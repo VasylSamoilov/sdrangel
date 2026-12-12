@@ -42,7 +42,9 @@ struct MODEMCELLULAR_API SpeechStats
     // band edges in Hz: 300-500, 500-800, 800-1200, 1200-2000, 2000-3000, 3000-3400
     static const std::array<double, kBands + 1> kBandEdges;
 
-    std::array<uint64_t, kBins> bins{};     // samples per level bin (below the scale: bin 0)
+    // samples per level bin; samples below the scale (silence) are in no bin, only in `samples`: the
+    // pauses of speech would fill the lowest bin and dwarf the speech in a drawing of the bins
+    std::array<uint64_t, kBins> bins{};
     uint64_t samples = 0;
     uint64_t atLimit = 0;                   // samples at or above the limit
     double energy = 0.0;                    // sum of the squared samples

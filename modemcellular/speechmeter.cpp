@@ -64,7 +64,14 @@ double SpeechStats::p99Db() const
         return kLowDb;
     }
     const double wanted = 0.99 * static_cast<double>(samples);
-    double counted = 0.0;
+    // the samples below the scale are in no bin: they count first
+    double counted = static_cast<double>(samples);
+    for (int i = 0; i < kBins; i++) {
+        counted -= static_cast<double>(bins[i]);
+    }
+    if (counted >= wanted) {
+        return kLowDb;
+    }
 
     for (int i = 0; i < kBins; i++)
     {
@@ -181,9 +188,12 @@ void SpeechMeter::endBlock()
     {
         const double a = std::fabs(static_cast<double>(m_block[i]));
         const double db = a > 0.0 ? 20.0 * std::log10(a) : -200.0;
-        const int bin = std::max(0, std::min(SpeechStats::kBins - 1, static_cast<int>(std::floor((db - SpeechStats::kLowDb) / kBinDb))));
 
-        block.bins[bin]++;
+        if (db >= SpeechStats::kLowDb)
+        {
+            const int bin = std::min(SpeechStats::kBins - 1, static_cast<int>(std::floor((db - SpeechStats::kLowDb) / kBinDb)));
+            block.bins[bin]++;
+        }
         if (db >= limitDb) {
             block.atLimit++;
         }
