@@ -951,6 +951,45 @@ static void testPriorityPhoneCall()
     }
 }
 
+// The area information (450-1 4.3.3.10): 11b has only T, its area bits 00 on the calling channel
+// and t3t4 the last two bits of Y1, so a priority phone of this base station is taken whatever its
+// area number, one of another traffic area not; 10c carries TY2, and a phone of another traffic
+// area that seizes the traffic channel is not taken.
+static void testAreaOfShortAndCalledFrames()
+{
+    const Phone phone;
+
+    for (int t3t4 = 1; t3t4 <= 2; t3t4++)
+    {
+        modemcellular::SampleClock clock(kRate);
+        NmtSystem system(clock);
+        ChannelConfig c = callingConfig(50);
+        c.areaNo = 2;                               // traffic area 0x11: t3t4 01, Y2 1
+        NmtChannel& cc = system.addChannel(c, kRate, 1.0);
+        system.addChannel(config(System::Nmt450, ChannelType::Tc, 100), kRate, 1.0);
+
+        Frame f = seizureFrame(cc, phone, MessageType::Frame11b);
+        f.areaInfo = static_cast<uint8_t>(t3t4);    // t1t2 00
+        phoneSends(cc, f, 40);
+        CHECK((system.callPhase(phone.country, phone.number) == Phase::Page) == (t3t4 == 1));
+    }
+
+    modemcellular::SampleClock clock(kRate);
+    NmtSystem system(clock);
+    system.addChannel(callingConfig(50), kRate, 1.0);
+    NmtChannel& tc = system.addChannel(config(System::Nmt450, ChannelType::Tc, 100), kRate, 1.0);
+    CHECK(system.startCall(phone.country, phone.number, "5551234", kNational));
+    Frame other = seizureFrame(tc, phone, MessageType::Frame10c);
+    other.areaInfo = 0x1;
+    other.trafficArea = 2;                          // traffic area 0x12, not ours
+    phoneSends(tc, other, 40);
+    CHECK(tc.state() == NmtChannel::State::Idle);
+    Frame ours = other;
+    ours.trafficArea = 1;
+    phoneSends(tc, ours, 40);
+    CHECK(tc.state() == NmtChannel::State::MtIdent);
+}
+
 // The called phone found a traffic channel by itself (10c): the call is bound to that channel and
 // the identity is requested there.
 static void testCalledPhoneSeizesTrafficChannel()
@@ -1365,6 +1404,7 @@ int main()
     testPhoneIsBusy();
     testRejectedAtOnce();
     testPriorityPhoneCall();
+    testAreaOfShortAndCalledFrames();
     testCalledPhoneSeizesTrafficChannel();
     testCallIsNotLost();
     testCallFlow();

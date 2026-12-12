@@ -487,6 +487,7 @@ private:
     void startCompandor(bool on);
     bool matchChannel(const Frame& frame) const;
     bool matchArea(const Frame& frame) const;
+    bool matchShortArea(const Frame& frame) const;
     bool matchSubscriber(const Frame& frame) const;
     static NmtSubscriber subscriberOf(const Frame& frame);
     bool isTrafficChannel() const;

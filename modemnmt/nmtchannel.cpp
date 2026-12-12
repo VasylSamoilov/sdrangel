@@ -1620,6 +1620,16 @@ bool NmtChannel::matchArea(const Frame& frame) const
     return true;
 }
 
+// The shortened frame 11b has only T: its area bits t1t2 are 00 on the calling channel, t3t4 the
+// last two bits of Y1 (450-1 4.3.3.10); no Y2. Only t3t4 is ours to check. Old phones send 0.
+bool NmtChannel::matchShortArea(const Frame& frame) const
+{
+    if (frame.areaInfo == 0 || m_config.trafficArea == 0) {
+        return true;
+    }
+    return (frame.areaInfo & 0x3) == ((m_config.trafficArea >> 4) & 0x3);
+}
+
 bool NmtChannel::matchSubscriber(const Frame& frame) const
 {
     if (!m_transaction) {
@@ -1784,12 +1794,16 @@ void NmtChannel::rxIdle(const Frame& frame)
     if (frame.mt == MessageType::Frame11b)
     {
         // the phone is paged to check who it is
-        if (isCallingChannel() && matchArea(frame)) {
+        if (isCallingChannel() && matchShortArea(frame)) {
             m_host->startPriorityCall(subscriber, *this);
         }
         return;
     }
     if (!isTrafficChannel()) {
+        return;
+    }
+    // 10b, 10c, 11a and 12 carry the area and traffic area of this base station (TY2)
+    if (!matchArea(frame)) {
         return;
     }
     if (frame.mt == MessageType::Frame10c)
@@ -1800,9 +1814,6 @@ void NmtChannel::rxIdle(const Frame& frame)
         if (transaction) {
             beginMtIdent(*transaction);
         }
-        return;
-    }
-    if (!matchArea(frame)) {
         return;
     }
 
