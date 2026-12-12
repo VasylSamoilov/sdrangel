@@ -211,7 +211,7 @@ void CellularTxGUI::tick()
     const double centre = static_cast<double>(m_cellularTx->getDeviceCenterFrequency());
     QString span = QString("%1 MHz, %2 kS/s").arg(centre / 1e6, 0, 'f', 4).arg(status.sampleRate / 1e3, 0, 'f', 1);
 
-    if (status.sampleRate <= 0.0) {
+    if (status.sampleRate <= 0.0 || !status.running) {
         span = "The device is not running";
     } else if (!status.supported) {
         span += QString(" - not usable: the rate has to be at least %1 kS/s").arg(modemcellular::CarrierRadio::kMinRate / 1e3, 0, 'f', 0);

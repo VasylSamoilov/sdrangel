@@ -84,6 +84,7 @@ public:
     // the speech from the phones of the calls on the carriers by id, as the controller sent it
     std::map<int, modemcellular::WireSpeech::Carrier> speech() const;
     qint64 getDeviceCenterFrequency() const { return m_centerFrequency; }
+    bool deviceRunning() const { return m_running; }
 
     static const char * const m_channelIdURI;
     static const char * const m_channelId;

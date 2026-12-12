@@ -296,6 +296,7 @@ CellularTx::Status CellularTx::status() const
     Status s;
 
     s.sampleRate = m_basebandSampleRate;
+    s.running = m_running;
     s.supported = modemcellular::CarrierRadio::rateSupported(m_basebandSampleRate);
     s.lead = m_lead;
     s.batches = m_batches;

@@ -56,6 +56,7 @@ public:
     struct Status
     {
         double sampleRate = 0.0;
+        bool running = false;           // the device runs
         bool supported = false;
         uint32_t lead = 0;
         uint64_t batches = 0;
