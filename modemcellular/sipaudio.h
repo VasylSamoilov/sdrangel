@@ -77,6 +77,7 @@ namespace sipaudio
         uint64_t lost() const { return m_lost; }        // samples played as silence for a missing packet
         uint64_t late() const { return m_late; }        // packets that came after their time
         uint64_t dropped() const { return m_dropped; }  // samples dropped above the limit
+        uint64_t underruns() const { return m_underruns; }  // times it ran dry while playing
 
     private:
         int m_depth;
@@ -89,6 +90,7 @@ namespace sipaudio
         uint64_t m_lost;
         uint64_t m_late;
         uint64_t m_dropped;
+        uint64_t m_underruns = 0;
     };
 
     // Touch tones into speech: a key is a 100 ms tone (the two frequencies of DTMF) and a 60 ms

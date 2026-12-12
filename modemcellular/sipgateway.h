@@ -1,0 +1,123 @@
+///////////////////////////////////////////////////////////////////////////////////
+// Copyright (C) 2026 Vasyl Samoilov                                             //
+//                                                                               //
+// This program is free software; you can redistribute it and/or modify          //
+// it under the terms of the GNU General Public License as published by          //
+// the Free Software Foundation as version 3 of the License, or                  //
+// (at your option) any later version.                                           //
+//                                                                               //
+// This program is distributed in the hope that it will be useful,               //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of                //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the                  //
+// GNU General Public License V3 for more details.                               //
+//                                                                               //
+// You should have received a copy of the GNU General Public License             //
+// along with this program. If not, see <http://www.gnu.org/licenses/>.          //
+///////////////////////////////////////////////////////////////////////////////////
+
+#ifndef MODEMCELLULAR_SIPGATEWAY_H_
+#define MODEMCELLULAR_SIPGATEWAY_H_
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "export.h"
+#include "sipaudio.h"
+
+namespace modemcellular
+{
+
+class CellularSystem;
+
+// How the networks reach the outside by SIP: as one account of a provider or a PBX (a user that
+// registers, with one number), or as a trunk to a PBX (a peer: calls in both ways with any number,
+// a registration if the peer wants one).
+struct MODEMCELLULAR_API SipSettings
+{
+    enum class Mode
+    {
+        Account,
+        Trunk
+    };
+
+    Mode mode = Mode::Trunk;
+    std::string server;             // Account: the registrar (host[:port]); Trunk: the peer (host[:port])
+    std::string user;               // Account: its user (its number); Trunk: the user to register (empty: none)
+    std::string authUser;           // the user of the digest authentication, empty: user
+    std::string password;
+    std::string displayName;        // Account: shown with its calls
+    bool registerTrunk = false;     // Trunk: register at the peer too
+    int registerSeconds = 600;
+    std::string localAddress;       // the address to use, empty: the one the system routes to the server by
+    int localPort = 5060;           // SIP over UDP; 0: any
+    int rtpPortMin = 16384;
+    int rtpPortMax = 32767;
+    // Trunk: the addresses calls may come from; empty: the peer's only
+    std::vector<std::string> allowed;
+    bool numberFromTo = false;      // Trunk: the called number from To, else from the request URI
+    // Account: the number an incoming call dials in the network (a phone, the console); empty: user
+    std::string incomingNumber;
+    int incomingNetwork = 0;        // the network incoming calls go to, 0: the first whose dialplan takes the number
+    std::vector<sipaudio::Codec> codecs{sipaudio::Codec::L16, sipaudio::Codec::Pcmu, sipaudio::Codec::Pcma};
+    int l16PayloadType = 96;        // the dynamic payload types of our offers (the far end's are used to send)
+    int eventPayloadType = 101;     // touch tone events (RFC 4733)
+};
+
+// The SIP connection of the networks: one SIP stack (UDP) and its own thread; for each network a
+// leg on its call router. A rule of a network's dialplan with the target SIP calls out on that
+// network's leg; a call that comes in is dialled into a network as a phone would dial. Speech in
+// RTP (L16, PCMU, PCMA, 20 ms), touch tones from the far end (RFC 4733 events, SIP INFO) as tones
+// to the phone.
+//
+// Threads: start(), stop(), addNetwork() and removeNetwork() from one thread (the owner); the
+// legs take the router's calls on any thread and pass them to the SIP thread; the events come
+// from the SIP thread.
+class MODEMCELLULAR_API SipGateway
+{
+public:
+    // a line for the log: the network (0: the connection itself) and what happened
+    using EventHandler = std::function<void(int network, const std::string& text)>;
+
+    SipGateway();
+    ~SipGateway();
+    SipGateway(const SipGateway&) = delete;
+    SipGateway& operator=(const SipGateway&) = delete;
+
+    void setEventHandler(EventHandler handler) { m_events = std::move(handler); }
+
+    // Starts the SIP thread with these settings (a running one stops first). False with why.
+    bool start(const SipSettings& settings, std::string& error);
+    // Ends the calls (BYE, or the refusal of a call not answered), unregisters, stops the thread;
+    // at most about 2 s for an unreachable far end.
+    void stop();
+    bool running() const { return m_thread.joinable(); }
+
+    // A network: its system gets the leg (a rule to SIP calls out on it). The system must outlive
+    // removeNetwork(). The same id again replaces the network.
+    void addNetwork(int id, CellularSystem& system);
+    // Its calls end, its system forgets the leg.
+    void removeNetwork(int id);
+
+    // "registered at host as user", "not registered: 403 Forbidden", "listening on 192.0.2.1:5060"
+    std::string status() const;
+    int callCount() const;
+    // the address and port the SIP stack listens on (after start)
+    std::string localAddress() const;
+    int localPort() const;
+
+    struct Impl;
+
+private:
+    std::unique_ptr<Impl> m_impl;
+    std::thread m_thread;
+    EventHandler m_events;
+};
+
+} // namespace modemcellular
+
+#endif // MODEMCELLULAR_SIPGATEWAY_H_

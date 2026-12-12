@@ -1,0 +1,1272 @@
+///////////////////////////////////////////////////////////////////////////////////
+// Copyright (C) 2026 Vasyl Samoilov                                             //
+//                                                                               //
+// This program is free software; you can redistribute it and/or modify          //
+// it under the terms of the GNU General Public License as published by          //
+// the Free Software Foundation as version 3 of the License, or                  //
+// (at your option) any later version.                                           //
+//                                                                               //
+// This program is distributed in the hope that it will be useful,               //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of                //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the                  //
+// GNU General Public License V3 for more details.                               //
+//                                                                               //
+// You should have received a copy of the GNU General Public License             //
+// along with this program. If not, see <http://www.gnu.org/licenses/>.          //
+///////////////////////////////////////////////////////////////////////////////////
+
+#include "sipgateway.h"
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <cstring>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <netdb.h>
+#include <sys/socket.h>
+#endif
+
+#include <re.h>
+
+#include "cellularsystem.h"
+#include "mobileleg.h"
+
+namespace modemcellular
+{
+
+namespace
+{
+
+std::string plText(const struct pl& p)
+{
+    return p.p ? std::string(p.p, p.l) : std::string();
+}
+
+std::string saText(const struct sa& sa, bool withPort)
+{
+    char buf[64] = {0};
+    sa_ntop(&sa, buf, sizeof(buf));
+    return withPort ? std::string(buf) + ":" + std::to_string(sa_port(&sa)) : std::string(buf);
+}
+
+// "host[:port]" as host and port (0: none)
+void splitHost(const std::string& text, std::string& host, int& port)
+{
+    const size_t colon = text.rfind(':');
+    if (colon != std::string::npos && text.find(':') == colon)
+    {
+        host = text.substr(0, colon);
+        port = std::atoi(text.substr(colon + 1).c_str());
+    }
+    else
+    {
+        host = text;
+        port = 0;
+    }
+}
+
+// the address of a host name or an IPv4/IPv6 literal (blocking: once, at the start)
+bool resolve(const std::string& host, int port, struct sa& out)
+{
+    if (sa_set_str(&out, host.c_str(), static_cast<uint16_t>(port)) == 0) {
+        return true;
+    }
+    struct addrinfo hints;
+    std::memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_DGRAM;
+    struct addrinfo *result = nullptr;
+    if (getaddrinfo(host.c_str(), nullptr, &hints, &result) != 0 || !result) {
+        return false;
+    }
+    const bool ok = sa_set_sa(&out, result->ai_addr) == 0;
+    freeaddrinfo(result);
+    if (ok) {
+        sa_set_port(&out, static_cast<uint16_t>(port));
+    }
+    return ok;
+}
+
+Cause causeOfCode(uint16_t code)
+{
+    switch (code)
+    {
+    case 486:
+    case 600:
+        return Cause::Busy;
+    case 404:
+    case 410:
+    case 484:
+    case 604:
+        return Cause::InvalidNumber;
+    case 408:
+    case 480:
+    case 487:
+    case 603:
+        return Cause::OutOfOrder;
+    default:
+        return Cause::TempFail;
+    }
+}
+
+void codeOfCause(Cause cause, uint16_t& code, const char *&reason)
+{
+    switch (cause)
+    {
+    case Cause::Busy:
+        code = 486;
+        reason = "Busy Here";
+        break;
+    case Cause::InvalidNumber:
+        code = 404;
+        reason = "Not Found";
+        break;
+    case Cause::NoChannel:
+    case Cause::TempFail:
+        code = 503;
+        reason = "Service Unavailable";
+        break;
+    case Cause::OutOfOrder:
+    case Cause::Normal:
+        code = 480;
+        reason = "Temporarily Unavailable";
+        break;
+    }
+}
+
+const char *causeText(Cause cause)
+{
+    switch (cause)
+    {
+    case Cause::Normal: return "normal";
+    case Cause::Busy: return "busy";
+    case Cause::NoChannel: return "no channel";
+    case Cause::OutOfOrder: return "not reachable";
+    case Cause::InvalidNumber: return "unknown number";
+    case Cause::TempFail: return "temporary failure";
+    }
+    return "?";
+}
+
+
+} // namespace
+
+struct SipGateway::Impl
+{
+    // what the legs and the owner hand to the SIP thread
+    struct Command
+    {
+        enum Kind
+        {
+            Setup,
+            Alerting,
+            Answer,
+            Release,
+            Failed,
+            RemoveNetwork,
+            Stop
+        };
+        Kind kind;
+        int network;
+        CallRef ref;
+        std::string caller;
+        std::string dialled;
+        Cause cause;
+    };
+
+    // The leg of one network on its router: the router's calls go to the SIP thread.
+    class Leg : public MobileLeg
+    {
+    public:
+        Leg(Impl& impl, int network, CellularSystem& system) : m_impl(impl), m_network(network), m_system(system) {}
+
+        void setup(CallRef callref, const std::string& callerId, NumberType, const std::string& dialed) override
+        {
+            // not running: the call cannot go out
+            if (!m_impl.post(Command{Command::Setup, m_network, callref, callerId, dialed, Cause::Normal})) {
+                m_system.release(callref, Cause::TempFail);
+            }
+        }
+        void proceeding(CallRef) override {}
+        void alerting(CallRef callref) override { m_impl.post(Command{Command::Alerting, m_network, callref, "", "", Cause::Normal}); }
+        void answer(CallRef callref) override { m_impl.post(Command{Command::Answer, m_network, callref, "", "", Cause::Normal}); }
+        void release(CallRef callref, Cause cause) override { m_impl.post(Command{Command::Release, m_network, callref, "", "", cause}); }
+        void failed(CallRef callref, Cause cause) override { m_impl.post(Command{Command::Failed, m_network, callref, "", "", cause}); }
+        bool numberBusyInCall() const override { return false; }
+
+    private:
+        Impl& m_impl;
+        int m_network;
+        CellularSystem& m_system;
+    };
+
+    struct Network
+    {
+        CellularSystem *system = nullptr;
+        std::unique_ptr<Leg> leg;
+    };
+
+    struct Call
+    {
+        Impl *impl = nullptr;
+        int id = 0;
+        int network = 0;
+        CallRef ref = 0;
+        bool outgoing = false;
+        std::string peer;                   // for the log: "+441234 -> 3222222"
+        struct sipsess *sess = nullptr;
+        struct sdp_session *sdp = nullptr;
+        struct sdp_media *sdpMedia = nullptr;
+        struct rtp_sock *rtp = nullptr;
+        struct telev *telev = nullptr;
+        bool alerted = false;
+        bool media = false;                 // speech flows (answered)
+        bool ended = false;
+        sipaudio::Codec txCodec = sipaudio::Codec::Pcmu;
+        int txPt = 0;
+        std::map<int, sipaudio::Codec> rxCodecs;    // by payload type
+        int eventPt = -1;
+        int lastEvent = -1;
+        struct sa remote;
+        bool latched = false;
+        uint32_t timestamp = 0;
+        bool marker = true;
+        sipaudio::JitterBuffer jitter;
+        sipaudio::ToneInserter tones;
+    };
+
+    explicit Impl(SipGateway::EventHandler& events) : m_events(events) {}
+
+    // ---- any thread ----
+
+    bool post(const Command& command)
+    {
+        std::lock_guard<std::mutex> lock(m_postMutex);
+        if (!m_mq) {
+            return false;
+        }
+        Command *c = new Command(command);
+        if (mqueue_push(m_mq, 0, c) != 0)
+        {
+            delete c;
+            return false;
+        }
+        return true;
+    }
+
+    void event(int network, const std::string& text)
+    {
+        if (m_events) {
+            m_events(network, text);
+        }
+    }
+
+    void setStatus(const std::string& status)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (status == m_status) {
+                return;
+            }
+            m_status = status;
+        }
+        event(0, "SIP: " + status);
+    }
+
+    // ---- the SIP thread ----
+
+    void run()
+    {
+        std::string error;
+        if (!open(error))
+        {
+            close();
+            std::lock_guard<std::mutex> lock(m_readyMutex);
+            m_startError = error.empty() ? "cannot start" : error;
+            m_ready = true;
+            m_readyChanged.notify_all();
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(m_readyMutex);
+            m_ready = true;
+            m_readyChanged.notify_all();
+        }
+        re_main(nullptr);
+        // after the stop: commands still queued are dropped
+        {
+            std::lock_guard<std::mutex> lock(m_postMutex);
+            m_closing = m_mq;
+            m_mq = nullptr;
+        }
+        close();
+    }
+
+    bool open(std::string& error)
+    {
+        if (libre_init() != 0)
+        {
+            error = "the SIP library does not start";
+            return false;
+        }
+        m_libre = true;
+        if (mqueue_alloc(&m_mq, onCommand, this) != 0)
+        {
+            error = "no queue";
+            return false;
+        }
+
+        // the server and the local address (routed to it)
+        std::string host;
+        int port;
+        splitHost(m_settings.server, host, port);
+        m_serverHost = host;
+        m_haveServer = !host.empty() && resolve(host, port ? port : 5060, m_serverAddress);
+        if (!host.empty() && !m_haveServer)
+        {
+            error = "cannot resolve " + host;
+            return false;
+        }
+        if (!m_settings.localAddress.empty())
+        {
+            if (sa_set_str(&m_laddr, m_settings.localAddress.c_str(), 0) != 0)
+            {
+                error = "not an address: " + m_settings.localAddress;
+                return false;
+            }
+        }
+        else if (!(m_haveServer && net_dst_source_addr_get(&m_serverAddress, &m_laddr) == 0)
+            && net_default_source_addr_get(AF_INET, &m_laddr) != 0)
+        {
+            error = "no local address";
+            return false;
+        }
+
+        // the name servers, for servers given by name (SRV, NAPTR)
+        char domain[256] = {0};
+        struct sa servers[4];
+        uint32_t count = 4;
+        if (dns_srv_get(domain, sizeof(domain), servers, &count) == 0 && count > 0) {
+            dnsc_alloc(&m_dnsc, nullptr, servers, count);
+        }
+        if (sip_alloc(&m_sip, m_dnsc, 32, 32, 32, "SDRangel", onExit, this) != 0)
+        {
+            error = "no SIP stack";
+            return false;
+        }
+        struct sa local = m_laddr;
+        sa_set_port(&local, static_cast<uint16_t>(std::max(0, m_settings.localPort)));
+        int err = sip_transp_add(m_sip, SIP_TRANSP_UDP, &local);
+        if (err != 0)
+        {
+            char e[64];
+            error = "cannot listen on " + saText(local, true) + ": " + str_error(err, e, sizeof(e));
+            return false;
+        }
+        sip_transp_laddr(m_sip, &local, SIP_TRANSP_UDP, nullptr);
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_localText = saText(local, false);
+            m_localPort = sa_port(&local);
+        }
+        if (sipsess_listen(&m_sock, m_sip, 32, onInvite, this) != 0 || sip_listen(&m_lsnr, m_sip, true, onRequest, this) != 0)
+        {
+            error = "cannot take calls";
+            return false;
+        }
+        setStatus("listening on " + saText(local, true));
+
+        // the registration
+        const bool account = m_settings.mode == SipSettings::Mode::Account;
+        if ((account || m_settings.registerTrunk) && !m_settings.user.empty() && m_haveServer)
+        {
+            const std::string server = "sip:" + m_settings.server;
+            const std::string aor = "sip:" + m_settings.user + "@" + m_settings.server;
+            err = sipreg_alloc(&m_reg, m_sip, server.c_str(), aor.c_str(),
+                m_settings.displayName.empty() ? nullptr : m_settings.displayName.c_str(), aor.c_str(),
+                static_cast<uint32_t>(std::max(60, m_settings.registerSeconds)), m_settings.user.c_str(), nullptr, 0, 0,
+                onAuth, this, false, onRegistered, this, nullptr, nullptr);
+            if (err == 0) {
+                err = sipreg_send(m_reg);
+            }
+            if (err != 0)
+            {
+                char e[64];
+                setStatus(std::string("not registered: ") + str_error(err, e, sizeof(e)));
+            }
+            else
+            {
+                setStatus("registering at " + m_settings.server + " as " + m_settings.user);
+            }
+        }
+
+        tmr_init(&m_tick);
+        tmr_init(&m_guard);
+        m_tickStart = std::chrono::steady_clock::now();
+        m_frames = 0;
+        tmr_start(&m_tick, 10, onTick, this);
+        return true;
+    }
+
+    void close()
+    {
+        tmr_cancel(&m_tick);
+        tmr_cancel(&m_guard);
+        for (auto& c : m_calls) {
+            freeCall(*c.second);
+        }
+        m_calls.clear();
+        m_reg = static_cast<struct sipreg *>(mem_deref(m_reg));
+        m_lsnr = static_cast<struct sip_lsnr *>(mem_deref(m_lsnr));
+        if (m_sock) {
+            sipsess_close_all(m_sock);
+        }
+        m_sock = static_cast<struct sipsess_sock *>(mem_deref(m_sock));
+        if (m_sip) {
+            sip_close(m_sip, true);
+        }
+        m_sip = static_cast<struct sip *>(mem_deref(m_sip));
+        m_dnsc = static_cast<struct dnsc *>(mem_deref(m_dnsc));
+        // the commands still queued: the queue's own memory is freed with it
+        m_closing = static_cast<struct mqueue *>(mem_deref(m_closing));
+        {
+            std::lock_guard<std::mutex> lock(m_postMutex);
+            m_mq = static_cast<struct mqueue *>(mem_deref(m_mq));
+        }
+        if (m_libre)
+        {
+            libre_close();
+            m_libre = false;
+        }
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_callCount = 0;
+    }
+
+    static void onExit(void *)
+    {
+        re_cancel();
+    }
+
+    static void onGuard(void *)
+    {
+        re_cancel();
+    }
+
+    static void onCommand(int, void *data, void *arg)
+    {
+        std::unique_ptr<Command> command(static_cast<Command *>(data));
+        static_cast<Impl *>(arg)->handle(*command);
+    }
+
+    Call *findCall(int network, CallRef ref)
+    {
+        for (auto& c : m_calls)
+        {
+            if (c.second->network == network && c.second->ref == ref && !c.second->ended) {
+                return c.second.get();
+            }
+        }
+        return nullptr;
+    }
+
+    // calls the system of the network if it is still there (false: gone)
+    template <typename F>
+    bool withSystem(int network, F f)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const auto it = m_networks.find(network);
+        if (it == m_networks.end()) {
+            return false;
+        }
+        f(*it->second.system, *it->second.leg);
+        return true;
+    }
+
+    void handle(const Command& command)
+    {
+        switch (command.kind)
+        {
+        case Command::Setup:
+            if (m_stopping || !callOut(command.network, command.ref, command.caller, command.dialled)) {
+                withSystem(command.network, [&](CellularSystem& s, Leg&) { s.release(command.ref, Cause::TempFail); });
+            }
+            break;
+        case Command::Alerting:
+            if (Call *c = findCall(command.network, command.ref))
+            {
+                if (!c->outgoing && c->sess && !c->alerted)
+                {
+                    c->alerted = true;
+                    sipsess_progress(c->sess, 180, "Ringing", REL100_DISABLED, nullptr, nullptr);
+                }
+            }
+            break;
+        case Command::Answer:
+            if (Call *c = findCall(command.network, command.ref))
+            {
+                if (!c->outgoing && c->sess && !c->media)
+                {
+                    struct mbuf *desc = nullptr;
+                    if (sdp_encode(&desc, c->sdp, false) == 0 && sipsess_answer(c->sess, 200, "OK", desc, nullptr) == 0)
+                    {
+                        startMedia(*c);
+                        event(c->network, "SIP: " + c->peer + ": answered (" + sipaudio::codecName(c->txCodec) + ")");
+                    }
+                    else
+                    {
+                        endCall(*c, true, Cause::TempFail, "the answer could not be sent");
+                    }
+                    mem_deref(desc);
+                }
+            }
+            break;
+        case Command::Release:
+        case Command::Failed:
+            if (Call *c = findCall(command.network, command.ref))
+            {
+                // the router's side is done (release) or ends with the tone (failed): no tone over SIP
+                const bool routerDone = command.kind == Command::Release;
+                if (!routerDone) {
+                    withSystem(c->network, [&](CellularSystem& s, Leg&) { s.release(c->ref, Cause::Normal); });
+                }
+                hangUp(*c, command.cause);
+                endCall(*c, false, command.cause, std::string(routerDone ? "released: " : "failed: ") + causeText(command.cause));
+            }
+            break;
+        case Command::RemoveNetwork:
+            for (auto& c : m_calls)
+            {
+                if (c.second->network == command.network && !c.second->ended)
+                {
+                    hangUp(*c.second, Cause::TempFail);
+                    endCall(*c.second, false, Cause::TempFail, "the network stopped");
+                }
+            }
+            break;
+        case Command::Stop:
+            stopAll();
+            break;
+        }
+    }
+
+    // the SIP side of a call ends: a call not answered is refused with the code of the cause, an
+    // answered one hangs up (BYE), one placed by us not yet answered is cancelled
+    void hangUp(Call& c, Cause cause)
+    {
+        if (!c.sess) {
+            return;
+        }
+        if (!c.outgoing && !c.media)
+        {
+            uint16_t code;
+            const char *reason;
+            codeOfCause(cause, code, reason);
+            sipsess_reject(c.sess, code, reason, nullptr);
+        }
+        // the session itself goes with the call: BYE or CANCEL from its destructor
+    }
+
+    // the call is over: the router is told (tellRouter) and the call is freed on the next tick
+    void endCall(Call& c, bool tellRouter, Cause cause, const std::string& why)
+    {
+        if (c.ended) {
+            return;
+        }
+        c.ended = true;
+        if (tellRouter) {
+            withSystem(c.network, [&](CellularSystem& s, Leg&) { s.release(c.ref, cause); });
+        }
+        // how the speech came: samples missing, packets late, samples dropped above the limit
+        std::string speech;
+        if (c.media)
+        {
+            speech = " (speech in: " + std::to_string(c.jitter.lost()) + " samples missing, " + std::to_string(c.jitter.late())
+                + " packets late, " + std::to_string(c.jitter.dropped()) + " samples dropped, " + std::to_string(c.jitter.underruns())
+                + " times run dry)";
+        }
+        event(c.network, "SIP: " + c.peer + ": " + why + speech);
+        m_dead.push_back(c.id);
+    }
+
+    void freeCall(Call& c)
+    {
+        c.sess = static_cast<struct sipsess *>(mem_deref(c.sess));
+        c.rtp = static_cast<struct rtp_sock *>(mem_deref(c.rtp));
+        c.sdpMedia = nullptr;
+        c.sdp = static_cast<struct sdp_session *>(mem_deref(c.sdp));
+        c.telev = static_cast<struct telev *>(mem_deref(c.telev));
+    }
+
+    void stopAll()
+    {
+        m_stopping = true;
+        for (auto& c : m_calls)
+        {
+            if (!c.second->ended)
+            {
+                hangUp(*c.second, Cause::TempFail);
+                endCall(*c.second, true, Cause::TempFail, "SIP stopped");
+            }
+        }
+        for (int id : m_dead)
+        {
+            const auto it = m_calls.find(id);
+            if (it != m_calls.end())
+            {
+                freeCall(*it->second);
+                m_calls.erase(it);
+            }
+        }
+        m_dead.clear();
+        // unregister (the destructor sends it), then wait for the transactions, at most 2 s
+        m_reg = static_cast<struct sipreg *>(mem_deref(m_reg));
+        tmr_start(&m_guard, 2000, onGuard, this);
+        if (m_sock) {
+            sipsess_close_all(m_sock);
+        }
+        sip_close(m_sip, false);
+    }
+
+    // ---- media ----
+
+    void addFormats(struct sdp_media *m)
+    {
+        for (sipaudio::Codec codec : m_settings.codecs)
+        {
+            const int pt = codec == sipaudio::Codec::L16 ? m_settings.l16PayloadType : sipaudio::staticPayloadType(codec);
+            sdp_format_add(nullptr, m, false, std::to_string(pt).c_str(), sipaudio::codecName(codec), 8000, 1, nullptr, nullptr,
+                nullptr, false, nullptr);
+        }
+        sdp_format_add(nullptr, m, false, std::to_string(m_settings.eventPayloadType).c_str(), "telephone-event", 8000, 1, nullptr, nullptr,
+            nullptr, false, "0-15");
+        sdp_media_set_lattr(m, true, "ptime", "20");
+    }
+
+    // after the far end's description: the codec to send (ours first, as the far end has it, with
+    // its payload type), the payload types to receive, the touch tone events, its address
+    bool negotiate(Call& c)
+    {
+        c.rxCodecs.clear();
+        bool chosen = false;
+        for (sipaudio::Codec codec : m_settings.codecs)
+        {
+            const struct sdp_format *f = sdp_media_rformat(c.sdpMedia, sipaudio::codecName(codec));
+            if (!f || f->srate != 8000) {
+                continue;
+            }
+            const int pt = std::atoi(f->id);
+            c.rxCodecs[pt] = codec;
+            const int ours = codec == sipaudio::Codec::L16 ? m_settings.l16PayloadType : sipaudio::staticPayloadType(codec);
+            c.rxCodecs[ours] = codec;
+            if (!chosen)
+            {
+                c.txCodec = codec;
+                c.txPt = pt;
+                chosen = true;
+            }
+        }
+        const struct sdp_format *e = sdp_media_rformat(c.sdpMedia, "telephone-event");
+        c.eventPt = e ? std::atoi(e->id) : m_settings.eventPayloadType;
+        const struct sa *raddr = sdp_media_raddr(c.sdpMedia);
+        if (raddr && sa_isset(raddr, SA_ALL) && !c.latched) {
+            c.remote = *raddr;
+        }
+        return chosen;
+    }
+
+    bool openMedia(Call& c)
+    {
+        if (rtp_listen(&c.rtp, IPPROTO_UDP, &m_laddr, static_cast<uint16_t>(m_settings.rtpPortMin),
+                static_cast<uint16_t>(m_settings.rtpPortMax), false, onRtp, nullptr, &c) != 0) {
+            return false;
+        }
+        if (sdp_session_alloc(&c.sdp, &m_laddr) != 0) {
+            return false;
+        }
+        if (sdp_media_add(&c.sdpMedia, c.sdp, "audio", sa_port(rtp_local(c.rtp)), "RTP/AVP") != 0) {
+            return false;
+        }
+        addFormats(c.sdpMedia);
+        telev_alloc(&c.telev, 20);
+        return true;
+    }
+
+    void startMedia(Call& c)
+    {
+        c.media = true;
+        c.jitter.reset();
+        c.marker = true;
+        c.timestamp = static_cast<uint32_t>(rand_u32());
+    }
+
+    static void onRtp(const struct sa *src, const struct rtp_header *hdr, struct mbuf *mb, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        if (c.ended) {
+            return;
+        }
+        // the far end's address as its packets come (behind a NAT it differs from its description)
+        if (!c.latched && src)
+        {
+            c.remote = *src;
+            c.latched = true;
+        }
+        if (hdr->pt == c.eventPt && c.telev)
+        {
+            int ev = -1;
+            bool end = false;
+            if (telev_recv(c.telev, mb, &ev, &end) == 0)
+            {
+                if (!end && ev != c.lastEvent)
+                {
+                    const char key = sipaudio::dtmfKey(ev);
+                    c.tones.key(key);
+                    c.impl->event(c.network, std::string("SIP: ") + c.peer + ": touch tone " + key);
+                }
+                c.lastEvent = end ? -1 : ev;
+            }
+            return;
+        }
+        const auto codec = c.rxCodecs.find(hdr->pt);
+        if (codec == c.rxCodecs.end()) {
+            return;
+        }
+        float samples[960];
+        const int n = sipaudio::decode(codec->second, mbuf_buf(mb), mbuf_get_left(mb), samples, 960);
+        c.jitter.put(hdr->ts, hdr->ssrc, samples, n);
+    }
+
+    static void onTick(void *arg)
+    {
+        Impl& impl = *static_cast<Impl *>(arg);
+        tmr_start(&impl.m_tick, 10, onTick, arg);
+        impl.tick();
+    }
+
+    // the frames due by the steady clock since the start (no drift); far behind (the thread
+    // stalled), it skips to now
+    void tick()
+    {
+        for (int id : m_dead)
+        {
+            const auto it = m_calls.find(id);
+            if (it != m_calls.end())
+            {
+                freeCall(*it->second);
+                m_calls.erase(it);
+            }
+        }
+        m_dead.clear();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_callCount = static_cast<int>(m_calls.size());
+        }
+        const auto elapsed = std::chrono::steady_clock::now() - m_tickStart;
+        const uint64_t due = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() / 20);
+        if (due > m_frames + 25) {
+            m_frames = due - 1;
+        }
+        while (m_frames < due)
+        {
+            frame();
+            m_frames++;
+        }
+    }
+
+    void frame()
+    {
+        float in[kAudioFrameSamples];
+        float out[kAudioFrameSamples];
+        std::vector<uint8_t> payload;
+        for (auto& entry : m_calls)
+        {
+            Call& c = *entry.second;
+            if (c.ended || !c.media || !c.rtp) {
+                continue;
+            }
+            c.jitter.get(in, kAudioFrameSamples);
+            c.tones.add(in, kAudioFrameSamples);
+            const bool there = withSystem(c.network, [&](CellularSystem& s, Leg&) {
+                s.audioFromMobile(c.ref, in, kAudioFrameSamples);
+                s.audioToMobile(c.ref, out, kAudioFrameSamples);
+            });
+            if (!there || !sa_isset(&c.remote, SA_ALL)) {
+                continue;
+            }
+            sipaudio::encode(c.txCodec, out, kAudioFrameSamples, payload);
+            struct mbuf *mb = mbuf_alloc(RTP_HEADER_SIZE + payload.size());
+            if (!mb) {
+                continue;
+            }
+            mb->pos = RTP_HEADER_SIZE;
+            mbuf_write_mem(mb, payload.data(), payload.size());
+            mb->pos = RTP_HEADER_SIZE;
+            rtp_send(c.rtp, &c.remote, false, c.marker, static_cast<uint8_t>(c.txPt), c.timestamp, 0, mb);
+            mem_deref(mb);
+            c.marker = false;
+            c.timestamp += kAudioFrameSamples;
+        }
+    }
+
+    // ---- calls out ----
+
+    bool callOut(int network, CallRef ref, const std::string& caller, const std::string& dialled)
+    {
+        if (!m_haveServer || dialled.empty())
+        {
+            event(network, "SIP: no server to call " + dialled + " at");
+            return false;
+        }
+        std::unique_ptr<Call> call(new Call());
+        Call& c = *call;
+        c.impl = this;
+        c.id = m_nextId++;
+        c.network = network;
+        c.ref = ref;
+        c.outgoing = true;
+        c.peer = (caller.empty() ? std::string("?") : caller) + " -> " + dialled;
+        if (!openMedia(c))
+        {
+            freeCall(c);
+            event(network, "SIP: " + c.peer + ": no RTP port");
+            return false;
+        }
+        const bool account = m_settings.mode == SipSettings::Mode::Account;
+        const std::string to = "sip:" + dialled + "@" + m_settings.server;
+        // an account calls as itself; a trunk with the phone's number
+        const std::string user = account ? m_settings.user : (caller.empty() ? std::string("anonymous") : caller);
+        const std::string domain = account ? m_settings.server : saText(m_laddr, false);
+        const std::string from = "sip:" + user + "@" + domain;
+        const std::string name = account ? m_settings.displayName : caller;
+        char *callid = nullptr;
+        str_x64dup(&callid, rand_u64());
+        const int err = sipsess_connect(&c.sess, m_sock, to.c_str(), name.empty() ? nullptr : name.c_str(), from.c_str(), user.c_str(),
+            nullptr, 0, "application/sdp", onAuth, this, false, callid, onOffer, onReoffer, onAnswer, onProgress, onEstablished,
+            onInfo, nullptr, onClose, &c, nullptr);
+        mem_deref(callid);
+        if (err != 0)
+        {
+            char e[64];
+            event(network, "SIP: " + c.peer + ": " + str_error(err, e, sizeof(e)));
+            freeCall(c);
+            return false;
+        }
+        event(network, "SIP: " + c.peer + ": calling " + to);
+        m_calls[c.id] = std::move(call);
+        return true;
+    }
+
+    static int onOffer(struct mbuf **descp, const struct sa *, const struct sa *, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        return sdp_encode(descp, c.sdp, true);
+    }
+
+    // a new offer in the call (re-INVITE): answered with what we have
+    static int onReoffer(struct mbuf **descp, const struct sip_msg *msg, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        if (mbuf_get_left(msg->mb))
+        {
+            const int err = sdp_decode(c.sdp, msg->mb, true);
+            if (err != 0) {
+                return err;
+            }
+            if (!c.impl->negotiate(c)) {
+                return EPROTO;
+            }
+        }
+        return sdp_encode(descp, c.sdp, !mbuf_get_left(msg->mb));
+    }
+
+    static int onAnswer(const struct sip_msg *msg, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        const int err = sdp_decode(c.sdp, msg->mb, false);
+        if (err != 0) {
+            return err;
+        }
+        if (!c.impl->negotiate(c))
+        {
+            c.impl->event(c.network, "SIP: " + c.peer + ": no common codec");
+            return EPROTO;
+        }
+        return 0;
+    }
+
+    static void onProgress(const struct sip_msg *msg, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        // 180 and 183 alike: the phone hears the ringback (no early media)
+        if ((msg->scode == 180 || msg->scode == 183) && !c.alerted && !c.ended)
+        {
+            c.alerted = true;
+            c.impl->withSystem(c.network, [&](CellularSystem& s, Leg&) { s.alerting(c.ref); });
+            c.impl->event(c.network, "SIP: " + c.peer + ": " + std::to_string(msg->scode) + " " + plText(msg->reason));
+        }
+    }
+
+    static void onEstablished(const struct sip_msg *, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        if (c.ended || c.media) {
+            return;
+        }
+        if (c.outgoing)
+        {
+            c.impl->startMedia(c);
+            c.impl->withSystem(c.network, [&](CellularSystem& s, Leg&) { s.answer(c.ref); });
+            c.impl->event(c.network, "SIP: " + c.peer + ": answered (" + sipaudio::codecName(c.txCodec) + ")");
+        }
+    }
+
+    // touch tones as SIP INFO (application/dtmf-relay "Signal=5", application/dtmf "5")
+    static void onInfo(struct sip *sip, const struct sip_msg *msg, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        const std::string body = mbuf_get_left(msg->mb) ? std::string(reinterpret_cast<const char *>(mbuf_buf(msg->mb)), mbuf_get_left(msg->mb)) : std::string();
+        char key = 0;
+        const size_t signal = body.find("Signal=");
+        if (signal != std::string::npos && signal + 7 < body.size()) {
+            key = body[signal + 7];
+        } else if (!body.empty()) {
+            key = body[0];
+        }
+        double low, high;
+        if (key && sipaudio::dtmfFrequencies(key, low, high) && !c.ended)
+        {
+            c.tones.key(key);
+            c.impl->event(c.network, std::string("SIP: ") + c.peer + ": touch tone " + key + " (INFO)");
+        }
+        sip_reply(sip, msg, 200, "OK");
+    }
+
+    static void onClose(int err, const struct sip_msg *msg, void *arg)
+    {
+        Call& c = *static_cast<Call *>(arg);
+        if (c.ended) {
+            return;
+        }
+        Cause cause = Cause::Normal;
+        std::string why = "hung up";
+        if (!c.media)
+        {
+            // not answered: the far end refused, or nothing answered
+            cause = msg && msg->scode >= 300 ? causeOfCode(msg->scode) : (c.outgoing ? Cause::TempFail : Cause::Normal);
+            char e[64];
+            why = msg && msg->scode >= 300 ? std::to_string(msg->scode) + " " + plText(msg->reason)
+                : std::string(c.outgoing ? "no answer: " : "cancelled: ") + str_error(err, e, sizeof(e));
+        }
+        c.impl->endCall(c, true, cause, why);
+    }
+
+    // ---- calls in ----
+
+    static bool onRequest(const struct sip_msg *msg, void *arg)
+    {
+        Impl& impl = *static_cast<Impl *>(arg);
+        // a keep-alive of the peer (OPTIONS): we are here
+        if (pl_strcmp(&msg->met, "OPTIONS") == 0)
+        {
+            sip_treply(nullptr, impl.m_sip, msg, 200, "OK");
+            return true;
+        }
+        return false;
+    }
+
+    bool allowed(const struct sa& source) const
+    {
+        if (m_settings.mode == SipSettings::Mode::Account) {
+            return true;        // through the registrar
+        }
+        if (m_settings.allowed.empty()) {
+            return m_haveServer && sa_cmp(&source, &m_serverAddress, SA_ADDR);
+        }
+        for (const std::string& a : m_settings.allowed)
+        {
+            struct sa s;
+            if (sa_set_str(&s, a.c_str(), 0) == 0 && sa_cmp(&source, &s, SA_ADDR)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // the network an incoming number goes to: the one chosen, else the first whose dialplan takes it
+    int networkFor(const std::string& caller, const std::string& number)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_settings.incomingNetwork != 0) {
+            return m_networks.count(m_settings.incomingNetwork) ? m_settings.incomingNetwork : 0;
+        }
+        for (const auto& n : m_networks)
+        {
+            const Dialplan::Result r = n.second.system->route(caller, number);
+            if (r.rule > 0 && r.target != DialRule::Target::Refuse && r.target != DialRule::Target::Sip) {
+                return n.first;
+            }
+        }
+        return 0;
+    }
+
+    static void onInvite(const struct sip_msg *msg, void *arg)
+    {
+        static_cast<Impl *>(arg)->invite(msg);
+    }
+
+    void invite(const struct sip_msg *msg)
+    {
+        if (m_stopping)
+        {
+            sip_treply(nullptr, m_sip, msg, 503, "Service Unavailable");
+            return;
+        }
+        if (!allowed(msg->src))
+        {
+            event(0, "SIP: a call from " + saText(msg->src, true) + " refused: not an allowed address");
+            sip_treply(nullptr, m_sip, msg, 403, "Forbidden");
+            return;
+        }
+        const bool account = m_settings.mode == SipSettings::Mode::Account;
+        const std::string number = account ? (m_settings.incomingNumber.empty() ? m_settings.user : m_settings.incomingNumber)
+            : plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+        const std::string caller = plText(msg->from.uri.user);
+        const int network = number.empty() ? 0 : networkFor(caller, number);
+        if (network == 0)
+        {
+            event(0, "SIP: a call from " + caller + " to " + number + " refused: no network takes the number");
+            sip_treply(nullptr, m_sip, msg, 404, "Not Found");
+            return;
+        }
+        if (!mbuf_get_left(msg->mb))
+        {
+            // an INVITE without an offer is not taken (the offer would be in our 200)
+            sip_treply(nullptr, m_sip, msg, 488, "Not Acceptable Here");
+            return;
+        }
+
+        std::unique_ptr<Call> call(new Call());
+        Call& c = *call;
+        c.impl = this;
+        c.id = m_nextId++;
+        c.network = network;
+        c.peer = (caller.empty() ? std::string("?") : caller) + " -> " + number;
+        if (!openMedia(c) || sdp_decode(c.sdp, msg->mb, true) != 0 || !negotiate(c))
+        {
+            event(network, "SIP: " + c.peer + ": refused: no common codec");
+            freeCall(c);
+            sip_treply(nullptr, m_sip, msg, 488, "Not Acceptable Here");
+            return;
+        }
+        // 183 at once: the transaction is ours (a repeated INVITE is not a new call); 180 when the
+        // phone rings, 200 when it answers
+        if (sipsess_accept(&c.sess, m_sock, msg, 183, "Session Progress", REL100_DISABLED, number.c_str(), "application/sdp",
+                nullptr, onAuth, this, false, onReoffer, onAnswer, onEstablished, onInfo, nullptr, onClose, &c, nullptr) != 0)
+        {
+            freeCall(c);
+            sip_treply(nullptr, m_sip, msg, 500, "Server Internal Error");
+            return;
+        }
+        CallRouter::SetupResult result{0, Cause::TempFail};
+        withSystem(network, [&](CellularSystem& s, Leg& leg) { result = s.setup(leg, caller, number); });
+        event(network, "SIP: " + c.peer + ": call in (" + sipaudio::codecName(c.txCodec) + ")");
+        if (!result.ok())
+        {
+            uint16_t code;
+            const char *reason;
+            codeOfCause(result.cause, code, reason);
+            sipsess_reject(c.sess, code, reason, nullptr);
+            c.ended = true;
+            event(network, "SIP: " + c.peer + ": refused: " + causeText(result.cause));
+            m_dead.push_back(c.id);
+        }
+        else
+        {
+            c.ref = result.callref;
+        }
+        m_calls[c.id] = std::move(call);
+    }
+
+    // ---- registration ----
+
+    static int onAuth(char **username, char **password, const char *, void *arg)
+    {
+        Impl& impl = *static_cast<Impl *>(arg);
+        if (impl.m_settings.password.empty()) {
+            return EAUTH;
+        }
+        const std::string& user = impl.m_settings.authUser.empty() ? impl.m_settings.user : impl.m_settings.authUser;
+        int err = str_dup(username, user.c_str());
+        err |= str_dup(password, impl.m_settings.password.c_str());
+        return err;
+    }
+
+    static void onRegistered(int err, const struct sip_msg *msg, void *arg)
+    {
+        Impl& impl = *static_cast<Impl *>(arg);
+        if (err != 0)
+        {
+            char e[64];
+            impl.setStatus(std::string("not registered: ") + str_error(err, e, sizeof(e)));
+        }
+        else if (msg && msg->scode >= 200 && msg->scode < 300)
+        {
+            impl.setStatus("registered at " + impl.m_settings.server + " as " + impl.m_settings.user);
+        }
+        else if (msg && msg->scode >= 300 && msg->scode != 401 && msg->scode != 407)
+        {
+            impl.setStatus("not registered: " + std::to_string(msg->scode) + " " + plText(msg->reason));
+        }
+    }
+
+    // ---- state ----
+
+    SipGateway::EventHandler& m_events;
+    SipSettings m_settings;
+    std::mutex m_mutex;                 // the networks, the status, the counts
+    std::map<int, Network> m_networks;
+    std::string m_status;
+    std::string m_localText;
+    int m_localPort = 0;
+    int m_callCount = 0;
+
+    std::mutex m_postMutex;             // m_mq
+    struct mqueue *m_mq = nullptr;
+    struct mqueue *m_closing = nullptr;
+
+    std::mutex m_readyMutex;
+    std::condition_variable m_readyChanged;
+    bool m_ready = false;
+    std::string m_startError;
+
+    // the SIP thread only
+    bool m_libre = false;
+    struct sip *m_sip = nullptr;
+    struct sipsess_sock *m_sock = nullptr;
+    struct sip_lsnr *m_lsnr = nullptr;
+    struct sipreg *m_reg = nullptr;
+    struct dnsc *m_dnsc = nullptr;
+    struct tmr m_tick;
+    struct tmr m_guard;
+    struct sa m_laddr;
+    struct sa m_serverAddress;
+    std::string m_serverHost;
+    bool m_haveServer = false;
+    bool m_stopping = false;
+    std::map<int, std::unique_ptr<Call>> m_calls;
+    std::vector<int> m_dead;
+    int m_nextId = 1;
+    std::chrono::steady_clock::time_point m_tickStart;
+    uint64_t m_frames = 0;
+};
+
+SipGateway::SipGateway() :
+    m_impl(new Impl(m_events))
+{
+}
+
+SipGateway::~SipGateway()
+{
+    stop();
+    std::vector<int> ids;
+    {
+        std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+        for (const auto& n : m_impl->m_networks) {
+            ids.push_back(n.first);
+        }
+    }
+    for (int id : ids) {
+        removeNetwork(id);
+    }
+}
+
+bool SipGateway::start(const SipSettings& settings, std::string& error)
+{
+    stop();
+    Impl& impl = *m_impl;
+    impl.m_settings = settings;
+    impl.m_stopping = false;
+    impl.m_ready = false;
+    impl.m_startError.clear();
+    impl.m_status.clear();
+    m_thread = std::thread([&impl]() { impl.run(); });
+    std::unique_lock<std::mutex> lock(impl.m_readyMutex);
+    impl.m_readyChanged.wait(lock, [&impl]() { return impl.m_ready; });
+    if (!impl.m_startError.empty())
+    {
+        error = impl.m_startError;
+        lock.unlock();
+        m_thread.join();
+        return false;
+    }
+    return true;
+}
+
+void SipGateway::stop()
+{
+    if (!m_thread.joinable()) {
+        return;
+    }
+    m_impl->post(Impl::Command{Impl::Command::Stop, 0, 0, "", "", Cause::Normal});
+    m_thread.join();
+}
+
+void SipGateway::addNetwork(int id, CellularSystem& system)
+{
+    removeNetwork(id);
+    Impl::Network n;
+    n.system = &system;
+    n.leg.reset(new Impl::Leg(*m_impl, id, system));
+    system.setSipLeg(n.leg.get());
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    m_impl->m_networks[id] = std::move(n);
+}
+
+void SipGateway::removeNetwork(int id)
+{
+    Impl::Network n;
+    {
+        std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+        const auto it = m_impl->m_networks.find(id);
+        if (it == m_impl->m_networks.end()) {
+            return;
+        }
+        n = std::move(it->second);
+        m_impl->m_networks.erase(it);
+    }
+    // the router forgets the leg (its calls end there), then the SIP side of them ends
+    n.system->setSipLeg(nullptr);
+    n.system->detach(*n.leg);
+    m_impl->post(Impl::Command{Impl::Command::RemoveNetwork, id, 0, "", "", Cause::Normal});
+}
+
+std::string SipGateway::status() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    return m_impl->m_status;
+}
+
+int SipGateway::callCount() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    return m_impl->m_callCount;
+}
+
+std::string SipGateway::localAddress() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    return m_impl->m_localText;
+}
+
+int SipGateway::localPort() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    return m_impl->m_localPort;
+}
+
+} // namespace modemcellular

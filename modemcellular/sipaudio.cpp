@@ -293,6 +293,7 @@ void JitterBuffer::get(float *samples, int count)
         {
             // run dry: fill again before playing on
             m_playing = false;
+            m_underruns++;
             return;
         }
         const auto& first = *m_packets.begin();
