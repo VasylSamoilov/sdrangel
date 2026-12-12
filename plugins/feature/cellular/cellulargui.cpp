@@ -71,6 +71,7 @@
 #include "maincore.h"
 
 #include "ampsesn.h"
+#include "ampsstations.h"
 #include "nmtplan.h"
 
 #include "cellularbook.h"
@@ -328,6 +329,13 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     m_sid->setToolTip("The system identification SID (TACS, JTACS: area identification AID) of the network; the phone "
         "shows home or roaming by it. TACS and JTACS 0: the default (TACS band A 2051, band B 3600 by the control channel, JTACS 1)");
     form->addRow("SID", m_sid);
+    // AMPS: the system of the SID and the places it was assigned to
+    m_sidPlace = new QLabel(page);
+    m_sidPlace->setWordWrap(true);
+    m_sidPlace->setToolTip("AMPS: an odd SID is of system A, an even one of system B (TIA/EIA-553-A); the places "
+        "this SID was assigned to. A phone whose home SID this is shows no roaming");
+    form->addRow("", m_sidPlace);
+    connect(m_sid, QOverload<int>::of(&QSpinBox::valueChanged), this, [this]() { showSidPlace(); });
     m_dcc = new QSpinBox(page);
     m_dcc->setRange(0, 3);
     m_dcc->setToolTip("The digital colour code DCC of the control channel 0..3; the phones send it back");
@@ -345,7 +353,7 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     }
     m_ampsPower->setToolTip("The power level the phones send with 0..7, 4 dB apart, 0 the strongest");
     form->addRow("Phone power", m_ampsPower);
-    m_ampsRows = {m_sid, m_dcc, m_scc, m_ampsPower};
+    m_ampsRows = {m_sid, m_sidPlace, m_dcc, m_scc, m_ampsPower};
     m_country = new QComboBox(page);
     m_country->setToolTip("The frequency plan of the country (the channel numbers, the country digit of the traffic area)");
     form->addRow("Country", m_country);
@@ -506,11 +514,8 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
                     fits = fits && !issue.error;
                 }
             }
-            if (!fits)
-            {
-                m_carriers->setText(variant == modemamps::AmpsVariant::Tacs ? "323:cc, 326:vc, 329:vc, 332:vc"
-                    : variant == modemamps::AmpsVariant::Jtacs ? "418:cc, 420:vc, 422:vc, 424:vc"
-                    : "353:cc, 356:vc, 359:vc, 362:vc");
+            if (!fits) {
+                m_carriers->setText(CellularNetworkSettings::defaultCarriers(m_system->currentIndex()));
             }
         }
         else
@@ -572,6 +577,28 @@ modemamps::AmpsVariant CellularNetworkDialog::ampsVariant() const
     return n.ampsVariant();
 }
 
+void CellularNetworkDialog::showSidPlace()
+{
+    QString text;
+
+    if (ampsFamily() && ampsVariant() == modemamps::AmpsVariant::Amps)
+    {
+        const int sid = m_sid->value();
+        const char system = modemamps::ampsSidSystem(sid);
+
+        if (system)
+        {
+            text = QString("System %1").arg(system);
+            const QString places = QString::fromStdString(modemamps::ampsSidPlaces(sid));
+            if (!places.isEmpty()) {
+                text += QString(": %1").arg(places);
+            }
+        }
+    }
+    m_sidPlace->setText(text);
+    m_sidPlace->setVisible(!text.isEmpty());
+}
+
 void CellularNetworkDialog::showSystem()
 {
     const bool isAmps = ampsFamily();
@@ -601,6 +628,7 @@ void CellularNetworkDialog::showSystem()
             label->setVisible(isAmps);
         }
     }
+    showSidPlace();
     // the grid and its legend: the types of the system
     static const QString others = "<span style=\"background-color:#4a4a4a;\">&nbsp;other network&nbsp;</span> "
         "<span style=\"background-color:#1c1c1c; color:#777777;\">&nbsp;outside the devices&nbsp;</span>";
@@ -619,8 +647,8 @@ void CellularNetworkDialog::showSystem()
         : QString("The channels of the country plan by frequency (each row starts at the downlink frequency on its left). "
             "Click: free, CC, TC, CC/TC; right click: any type and the supervisory tone of a traffic channel. "
             "Grey: used by another network on the same devices; dark: outside the span of the devices"));
-    const QString example = variant == modemamps::AmpsVariant::Tacs ? "323:cc, 326:vc, 329:vc; one carrier: 323:ccvc"
-        : variant == modemamps::AmpsVariant::Jtacs ? "418:cc, 420:vc, 422:vc; one carrier: 418:ccvc"
+    const QString example = variant == modemamps::AmpsVariant::Tacs ? "43:cc, 46:vc, 49:vc; one carrier: 43:ccvc"
+        : variant == modemamps::AmpsVariant::Jtacs ? "456:cc, 458:vc, 460:vc; one carrier: 456:ccvc"
         : "353:cc, 356:vc, 359:vc; one carrier: 353:ccvc";
     m_carriers->setToolTip(isAmps
         ? QString("The channels as text: channel:type[:sat], comma separated. Types: cc (control and paging, %1), vc (voice), "
@@ -1278,6 +1306,22 @@ QWidget *CellularGUI::buildPhones()
     m_phones->setToolTip("The phones the tester knows (its book) and the ones the networks hear. "
         "Double click: the record of the phone; right click: actions on it");
     m_phones->setContextMenuPolicy(Qt::CustomContextMenu);
+    // while the list is empty: how a phone gets into it
+    QLabel *hint = new QLabel("<b>No phone yet.</b> Start a network (Networks: + adds one from a preset) and switch the phone "
+        "on: it registers by itself and is listed here.<br>If it does not come:<br>"
+        "&bull; AMPS, TACS: a phone may look on one system only. Try the other preset (system or band A, B).<br>"
+        "&bull; NMT: a phone looks for the country it is set to (the digit Y1 of the network). Try the other "
+        "countries, or the roaming setting of the phone.<br>"
+        "&bull; The Log lists every frame heard from a phone, also when it is refused.", page);
+    hint->setWordWrap(true);
+    hint->setTextFormat(Qt::RichText);
+    hint->setContentsMargins(6, 6, 6, 6);
+    hint->setMinimumWidth(0);
+    layout->addWidget(hint);
+    const auto showHint = [this, hint]() { hint->setVisible(m_phones->rowCount() == 0); };
+    connect(m_phones->model(), &QAbstractItemModel::rowsInserted, hint, showHint);
+    connect(m_phones->model(), &QAbstractItemModel::rowsRemoved, hint, showHint);
+    connect(m_phones->model(), &QAbstractItemModel::modelReset, hint, showHint);
     layout->addWidget(m_phones);
     QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a phone to the book by its number");
     QToolButton *edit = iconButton(nullptr, ":/edit.png", "The record of the selected phone");
@@ -1707,7 +1751,8 @@ QWidget *CellularGUI::buildNetworks()
         {"    centre the transmitter on 880.7250 MHz", "Y1=8 test", "NMT-450", "FI - Finland", "8 (test)", "12", "10:cctc, 18:tc:1", "R10 / T11"});
     copyMenu(m_networks);
     layout->addWidget(m_networks);
-    QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a network (off until switched on)");
+    QToolButton *add = iconButton(nullptr, ":/plus.png", "Add a network from a preset (a system with its usual carriers: AMPS system A or B, "
+        "TACS band A or B, JTACS, NMT-450, NMT-900, or Empty); it is off until switched on");
     QToolButton *edit = iconButton(nullptr, ":/edit.png", "Edit the settings of the selected network");
     QToolButton *remove = iconButton(nullptr, ":/bin.png", "Remove the selected network (it stops if it runs)");
     layout->addWidget(flowRow(page, {add, edit, remove}));
@@ -1738,8 +1783,37 @@ QWidget *CellularGUI::buildNetworks()
             }
         }
     });
-    connect(add, &QToolButton::clicked, this, [this]() {
-        const int id = m_settings.addNetwork().m_id;
+    // a network of a preset: its system, carriers and identification, then its dialog for the rest
+    connect(add, &QToolButton::clicked, this, [this, add]() {
+        QMenu menu(this);
+        menu.setToolTipsVisible(true);
+        for (const CellularNetworkSettings::Preset& p : CellularNetworkSettings::presets())
+        {
+            if (QString(p.key) == "empty") {
+                menu.addSeparator();
+            }
+            QAction *action = menu.addAction(p.label);
+            action->setData(QString(p.key));
+            action->setToolTip(p.about);
+        }
+        const QAction *chosen = menu.exec(add->mapToGlobal(QPoint(0, add->height())));
+        if (!chosen) {
+            return;
+        }
+        CellularNetworkSettings& n = m_settings.addNetwork();
+        const int id = n.m_id;
+        n.applyPreset(chosen->data().toString());
+        // not the name of a network there is
+        QStringList names;
+        for (const CellularNetworkSettings& other : m_settings.m_networks) {
+            if (other.m_id != id) {
+                names.append(other.m_name);
+            }
+        }
+        const QString base = n.m_name;
+        for (int k = 2; names.contains(n.m_name); k++) {
+            n.m_name = QString("%1 (%2)").arg(base).arg(k);
+        }
         displaySettings();
         applySettings();
         editNetwork(id);

@@ -1455,6 +1455,8 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         const CellularNetworkSettings *existing = settings.network(id);
         CellularNetworkSettings n = existing ? *existing : CellularNetworkSettings(id);
 
+        // a preset first (system, carriers, identification, name, rules): the fields given change it
+        const bool preset = given("preset") && item->getPreset() && n.applyPreset(*item->getPreset());
         if (given("name") && item->getName()) {
             n.m_name = *item->getName();
         }
@@ -1536,7 +1538,7 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
                 }
             }
         }
-        else if (!existing)
+        else if (!existing || preset)
         {
             n.m_dialplan = CellularDialRule::defaults(!n.isAmpsFamily());     // a new network: the defaults of its system
         }

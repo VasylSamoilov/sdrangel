@@ -53,6 +53,9 @@ public:
     qint32 getEnabled();
     void setEnabled(qint32 enabled);
 
+    QString* getPreset();
+    void setPreset(QString* preset);
+
     qint32 getSystem();
     void setSystem(qint32 system);
 
@@ -134,6 +137,9 @@ private:
 
     qint32 enabled;
     bool m_enabled_isSet;
+
+    QString* preset;
+    bool m_preset_isSet;
 
     qint32 system;
     bool m_system_isSet;

@@ -80,6 +80,7 @@ private:
     modemamps::AmpsVariant ampsVariant() const;
     // AMPS shows its own fields, NMT its own (the rows of the other system are hidden)
     void showSystem();
+    void showSidPlace();
     void showAmpsBandwidth();
     static QString spanRows(double downMin, double downMax, double upMin, double upMax, double span, int needed);
     QString describeDevice(const char *name, int index, bool tx, const std::vector<double>& frequencies, double half,
@@ -91,6 +92,7 @@ private:
     QList<QWidget*> m_nmtRows;              // the fields only NMT has
     QList<QWidget*> m_ampsRows;             // and AMPS
     QSpinBox *m_sid;
+    QLabel *m_sidPlace;
     QSpinBox *m_dcc;
     QComboBox *m_scc;
     QComboBox *m_ampsPower;

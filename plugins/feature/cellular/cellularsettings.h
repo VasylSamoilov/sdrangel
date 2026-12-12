@@ -149,6 +149,24 @@ struct CellularNetworkSettings
 
     explicit CellularNetworkSettings(int id = 1);
     void resetToDefaults();
+
+    // A network to start from: a system with carriers that work on one device at the least rate (a
+    // control channel and three voice or traffic channels next to it) and the identification of
+    // its band. The rest is as it was.
+    struct Preset
+    {
+        const char *key;        // "amps-a", for the API
+        const char *label;      // "AMPS system A"
+        const char *about;      // one line: what it sets
+        int system;
+        const char *carriers;
+        int sid;                // AMPS family: SID or AID (0: the default of the band)
+    };
+    static const QList<Preset>& presets();
+    // false: no preset of this key
+    bool applyPreset(const QString& key);
+    // the carriers a system starts with (those of its first preset)
+    static QString defaultCarriers(int system);
     QByteArray serialize() const;
     bool deserialize(const QByteArray& data);
 

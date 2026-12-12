@@ -34,6 +34,8 @@ SWGCellularNetworkSettings::SWGCellularNetworkSettings() {
     m_name_isSet = false;
     enabled = 0;
     m_enabled_isSet = false;
+    preset = nullptr;
+    m_preset_isSet = false;
     system = 0;
     m_system_isSet = false;
     sid = 0;
@@ -94,6 +96,8 @@ SWGCellularNetworkSettings::init() {
     m_name_isSet = false;
     enabled = 0;
     m_enabled_isSet = false;
+    preset = new QString("");
+    m_preset_isSet = false;
     system = 0;
     m_system_isSet = false;
     sid = 0;
@@ -149,6 +153,9 @@ SWGCellularNetworkSettings::cleanup() {
         delete name;
     }
 
+    if(preset != nullptr) { 
+        delete preset;
+    }
 
 
 
@@ -204,6 +211,8 @@ SWGCellularNetworkSettings::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&name, pJson["name"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&enabled, pJson["enabled"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&preset, pJson["preset"], "QString", "QString");
     
     ::SWGSDRangel::setValue(&system, pJson["system"], "qint32", "");
     
@@ -275,6 +284,9 @@ SWGCellularNetworkSettings::asJsonObject() {
     }
     if(m_enabled_isSet){
         obj->insert("enabled", QJsonValue(enabled));
+    }
+    if(preset != nullptr && *preset != QString("")){
+        toJsonValue(QString("preset"), preset, obj, QString("QString"));
     }
     if(m_system_isSet){
         obj->insert("system", QJsonValue(system));
@@ -377,6 +389,16 @@ void
 SWGCellularNetworkSettings::setEnabled(qint32 enabled) {
     this->enabled = enabled;
     this->m_enabled_isSet = true;
+}
+
+QString*
+SWGCellularNetworkSettings::getPreset() {
+    return preset;
+}
+void
+SWGCellularNetworkSettings::setPreset(QString* preset) {
+    this->preset = preset;
+    this->m_preset_isSet = true;
 }
 
 qint32
@@ -621,6 +643,9 @@ SWGCellularNetworkSettings::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_enabled_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(preset && *preset != QString("")){
             isObjectUpdated = true; break;
         }
         if(m_system_isSet){

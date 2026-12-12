@@ -106,6 +106,60 @@ void CellularNetworkSettings::resetToDefaults()
     m_txDeviceSetIndex = 1;
 }
 
+const QList<CellularNetworkSettings::Preset>& CellularNetworkSettings::presets()
+{
+    // AMPS: the dedicated control channels are 313 to 333 (system A) and 334 to 354 (system B); a
+    // phone set to one system only looks there. TACS: 23 to 43 and 323 to 343.
+    static const QList<Preset> list = {
+        {"nmt450", "NMT-450", "Calling and traffic channel 1, traffic channel 5; the country and its traffic area in the dialog",
+            SystemNmt450, "1:cctc, 5:tc", 0},
+        {"nmt900", "NMT-900", "Calling and traffic channel 1, traffic channel 5; the country and its traffic area in the dialog",
+            SystemNmt900, "1:cctc, 5:tc", 0},
+        {"amps-a", "AMPS system A", "Control channel 313, voice channels 310, 307, 304; SID 1 (odd: system A)",
+            SystemAmps, "313:cc, 310:vc, 307:vc, 304:vc", 1},
+        {"amps-b", "AMPS system B", "Control channel 353, voice channels 356, 359, 362; SID 40 (even: system B)",
+            SystemAmps, "353:cc, 356:vc, 359:vc, 362:vc", 40},
+        {"tacs-a", "TACS band A", "Control channel 43, voice channels 46, 49, 52; AID 2051 (United Kingdom, band A)",
+            SystemTacs, "43:cc, 46:vc, 49:vc, 52:vc", 2051},
+        {"tacs-b", "TACS band B", "Control channel 343, voice channels 346, 349, 352; AID 3600 (United Kingdom, band B)",
+            SystemTacs, "343:cc, 346:vc, 349:vc, 352:vc", 3600},
+        {"jtacs", "JTACS", "Control channel 456, voice channels 458, 460, 462; AID 1",
+            SystemJtacs, "456:cc, 458:vc, 460:vc, 462:vc", 0},
+        {"empty", "Empty", "No carriers: all of it set in the dialog", SystemNmt450, "", 0}
+    };
+    return list;
+}
+
+bool CellularNetworkSettings::applyPreset(const QString& key)
+{
+    for (const Preset& p : presets())
+    {
+        if (key == p.key)
+        {
+            m_system = p.system;
+            m_carriers = p.carriers;
+            m_sid = p.sid;
+            m_dialplan = CellularDialRule::defaults(!isAmpsFamily());
+            if (key != "empty") {
+                m_name = p.label;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+QString CellularNetworkSettings::defaultCarriers(int system)
+{
+    for (const Preset& p : presets())
+    {
+        if (p.system == system) {
+            return p.carriers;
+        }
+    }
+    return QString();
+}
+
 bool CellularFarEnd::operator==(const CellularFarEnd& o) const
 {
     return m_echoDelayMs == o.m_echoDelayMs && m_echoLevelDb == o.m_echoLevelDb && m_echoAnnounce == o.m_echoAnnounce
