@@ -1033,7 +1033,16 @@ QString CellularNetworkDialog::describeDevice(const char *name, int index, bool 
     QString s = QString("%1%2: %3 MHz, %4 kS/s &nbsp; ").arg(tx ? "T" : "R").arg(index)
         .arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000);
     const double needed = modemcellular::CarrierRadio::rateFor(frequencies, half);
-    if (fits) {
+    const double clear = fits && !modemcellular::CarrierRadio::mirrorsClear(frequencies, half, centre)
+        ? modemcellular::CarrierRadio::centreFor(frequencies, half, rate) : 0.0;
+    if (clear > 0.0 && modemcellular::CarrierRadio::mirrorsClear(frequencies, half, clear))
+    {
+        // it takes them, but a carrier is on the device's mirror of another (or on its centre)
+        suggested = clear;
+        s += QString("<span style=\"color:#e0b040;\"><b>mirror: Centre: %1 MHz</b></span>")
+            .arg(clear / 1e6, 0, 'f', 4);
+    }
+    else if (fits) {
         s += "<span style=\"color:#5fd07f;\"><b>fits</b></span>";
     }
     else if (rate > 0 && rate < needed)
@@ -3587,7 +3596,17 @@ void CellularGUI::showDeviceFit()
         // the rate the networks need together, always: how much room is left
         line += QString("%1 MHz, %2 kS/s (%3 needed) &nbsp; ").arg(centre / 1e6, 0, 'f', 4).arg(rate / 1000)
             .arg(needed / 1e3, 0, 'f', 0);
-        if (minHz - u.half >= low && maxHz + u.half <= high) {
+        const bool fits = minHz - u.half >= low && maxHz + u.half <= high;
+        const double clear = fits && !modemcellular::CarrierRadio::mirrorsClear(u.frequencies, u.half, centre)
+            ? modemcellular::CarrierRadio::centreFor(u.frequencies, u.half, rate) : 0.0;
+        if (clear > 0.0 && modemcellular::CarrierRadio::mirrorsClear(u.frequencies, u.half, clear))
+        {
+            // it takes them, but a carrier is on the device's mirror of another ("mirror"): a phone of one
+            // network can be heard by the other (or on the device's centre)
+            m_fitCentres[index] = clear;
+            line += QString("<span style=\"color:#e0b040;\"><b>mirror: Centre: %1 MHz</b></span>")
+                .arg(clear / 1e6, 0, 'f', 4);
+        } else if (fits) {
             line += "<span style=\"color:#5fd07f;\"><b>fits</b></span>";
         } else if (rate < needed) {
             line += bad.arg("rate too low");

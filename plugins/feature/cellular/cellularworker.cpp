@@ -2636,6 +2636,7 @@ void CellularWorker::unbind(Network& n)
     n.boundTx = modemcellular::WireSpan();
     // the pace is measured again from the next start
     n.keepUpSince = 0;
+    n.keepUpSamples = 0;
     n.keepUpPercent = 100;
     n.slowWindows = 0;
 }
@@ -2683,6 +2684,39 @@ QStringList CellularWorker::neighbours(const Network& network) const
 {
     QStringList out;
 
+    // A carrier on the receiver's mirror of another (2 x centre - f, of this network or of another
+    // on the receiver): the image of a phone there reaches it. The colour codes refuse a phone of
+    // another network; Centre takes the carriers off the mirrors.
+    if (network.rx && network.rx->haveSpan)
+    {
+        const double centre = network.rx->span.centre;
+        const auto halfOf = [](const Network& n) {
+            return n.ampsStation ? modemamps::ampsAir(n.ampsStation->config().variant).passband : 12.5e3;
+        };
+        for (const CarrierView& mine : carrierViews(network))
+        {
+            for (const std::unique_ptr<Network>& other : m_networks)
+            {
+                if (other->rx != network.rx || (other.get() != &network && !running(*other))) {
+                    continue;
+                }
+                const double half = std::max(halfOf(network), halfOf(*other));
+                for (const CarrierView& theirs : carrierViews(*other))
+                {
+                    const bool same = other.get() == &network && theirs.channel == mine.channel;
+                    if (mine.planned && !same && std::fabs(2.0 * centre - theirs.uplink - mine.uplink) < 2.0 * half)
+                    {
+                        out.append(QString("channel %1 is on the receiver's mirror of channel %2%3 (centre %4 MHz): a phone there is "
+                            "also heard on it, weaker (Centre moves the device off the mirrors; turn on its IQ correction)")
+                            .arg(mine.channel).arg(theirs.channel)
+                            .arg(other.get() == &network ? QString() : QString(" of network %1").arg(other->id))
+                            .arg(centre / 1e6, 0, 'f', 4));
+                    }
+                }
+            }
+        }
+    }
+
     for (const std::unique_ptr<Network>& other : m_networks)
     {
         if (other.get() == &network || !running(*other) || (other->rx != network.rx && other->tx != network.tx)) {
@@ -2714,9 +2748,10 @@ QStringList CellularWorker::neighbours(const Network& network) const
     return out;
 }
 
-// 2 s of the stream against the wall clock. A receiver that processes less than kKeepUpLimit %
-// of real time loses the rest at its FIFO; kSlowWindows such windows in a row take the network off
-// with the reason and the way out (fewer carriers or a lower rate).
+// About 2 s of the stream against the wall clock. Less than kKeepUpLimit % of real time (the
+// receiver's channel, or the networks' processing here) loses the rest at the receiver's FIFO;
+// kSlowWindows such windows in a row take the network off with the reason and the way out (fewer
+// carriers or a lower rate).
 bool CellularWorker::keepUp(Network& n)
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -2724,11 +2759,13 @@ bool CellularWorker::keepUp(Network& n)
     if (n.keepUpSince == 0)
     {
         n.keepUpSince = now;
+        n.keepUpSamples = 0;
         return false;
     }
     const qint64 elapsed = now - n.keepUpSince;
     n.keepUpSince = now;
-    const qint64 window = static_cast<qint64>(kBlocksPerKeepUp) * 10;      // ms of the stream
+    const qint64 window = n.keepUpSamples * 1000 / modemnmt::NmtBaseStation::kAudioRate;     // ms of the stream
+    n.keepUpSamples = 0;
     n.keepUpPercent = elapsed > 0 ? static_cast<int>(std::min<qint64>(100, 100 * window / elapsed)) : 100;
     if (n.keepUpPercent >= kKeepUpLimit)
     {
@@ -2736,7 +2773,7 @@ bool CellularWorker::keepUp(Network& n)
         return false;
     }
     const size_t carriers = m_rx.carriers.size();
-    const QString what = QString("the receiver falls behind: it processes %1 % of the stream at %2 kS/s with %3 carriers")
+    const QString what = QString("the receiver falls behind: it and the networks process %1 % of the stream at %2 kS/s with %3 carriers")
         .arg(n.keepUpPercent).arg(n.rx->span.sampleRate / 1e3, 0, 'f', 0).arg(carriers);
     if (++n.slowWindows == 1) {
         log(n.id, "warning: " + what);
@@ -2765,8 +2802,9 @@ void CellularWorker::tryBind(Network& n)
     if (n.tooSlow)
     {
         // off for a receiver too slow: until a device changes its rate or centre (a changed
-        // network is a new one)
-        if (sameSpan(n.rx->span, n.slowRx) && sameSpan(n.tx->span, n.slowTx)) {
+        // network is a new one); a device stopped (rate 0) and started again is the same
+        if (n.rx->span.sampleRate <= 0.0 || n.tx->span.sampleRate <= 0.0
+            || (sameSpan(n.rx->span, n.slowRx) && sameSpan(n.tx->span, n.slowTx))) {
             return;
         }
         n.tooSlow = false;
@@ -3062,6 +3100,11 @@ void CellularWorker::processBatch(Radio& radio)
         flushQuietTraces(n);
         flushTones(false);
 
+        n.keepUpSamples += m_rx.length;
+        if (++n.batches % kBlocksPerKeepUp == 0 && keepUp(n)) {
+            continue;                   // the network went off: its batch does not go out
+        }
+
         // the audio of all networks on one transmitter goes as one batch
         modemcellular::CarrierBatch& out = m_txOut[n.tx];
         if (out.carriers.empty())
@@ -3091,9 +3134,6 @@ void CellularWorker::processBatch(Radio& radio)
             channel++;
         }
 
-        if (++n.batches % kBlocksPerKeepUp == 0 && keepUp(n)) {
-            continue;                   // the network went off: its batch is gone
-        }
         if (n.batches % kBlocksPerReport == 0) {
             reportStatus(n);
         }

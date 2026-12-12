@@ -83,6 +83,9 @@ static void testRates()
         const double c = CarrierRadio::centreFor(ab, 15e3, 2.4e6);
         CHECK(clearOf(ab, 15e3, 2.4e6, c));
         CHECK(std::fabs(c - 834.99e6) < 100e3);
+        // the middle takes them all but is not clear (the GUI offers Centre there too); the found one is
+        CHECK(!CarrierRadio::mirrorsClear(ab, 15e3, 834.99e6) && CarrierRadio::mirrorsClear(ab, 15e3, c));
+        CHECK(std::fabs(CarrierRadio::mirrorClearance(ab, 834.99e6)) < 1.0);
         std::printf("AMPS A and B at 2400 kS/s: centre %.4f MHz (the middle 834.9900 mirrors them)\n", c / 1e6);
     }
     {
@@ -107,6 +110,7 @@ static void testRates()
     // no room to move: the only centre that takes them
     CHECK(CarrierRadio::centreFor({100.0e6, 100.03e6, 100.06e6}, 15e3, 120e3) == 100.03e6);
     CHECK(CarrierRadio::centreFor({}, 15e3, 1e6) == 0.0);
+    CHECK(CarrierRadio::centreFor({100.0e6, 100.1e6}, 0.0, 1e6) == 100.05e6);     // no band: the middle, no search
     // the rate carriers need: span with their bands over the usable part, whole kS/s, at least 96 kS/s
     CHECK(CarrierRadio::rateFor({880.59e6, 880.68e6, 880.77e6, 880.86e6}, 15e3) == 400e3);
     CHECK(CarrierRadio::rateFor({463.0e6, 463.1e6}, 12.5e3) == 167e3);

@@ -701,9 +701,9 @@ void AmpsSystem::satChanged(int channel, int scc)
     {
         t->timer.stop();
         t->kind = TimerKind::None;
-        registeredByAccess(t->subscriber);
         setState(t, State::Call);
         c.mode = AmpsMode::Audio;
+        registeredByAccess(AmpsSubscriber(t->subscriber));     // last: its listener may end the transaction
         return;
     }
     if (scc == c.config.scc && t->state == State::MtAssignConfirm)
@@ -711,10 +711,10 @@ void AmpsSystem::satChanged(int channel, int scc)
         // the phone is on the voice channel: the alert order
         t->timer.stop();
         t->kind = TimerKind::None;
-        registeredByAccess(t->subscriber);
         t->alertTry = 1;
         setState(t, State::MtAlert);
         c.mode = AmpsMode::Frame;
+        registeredByAccess(AmpsSubscriber(t->subscriber));     // last: its listener may end the transaction
         return;
     }
     if (t->state != State::Call) {

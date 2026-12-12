@@ -306,6 +306,7 @@ private:
         // at its FIFO). Falling behind for kSlowWindows windows takes the network off; it stays
         // off until a device changes its rate or centre, or the network is set again.
         qint64 keepUpSince = 0;                 // ms since the epoch at the start of the window, 0: none
+        qint64 keepUpSamples = 0;               // the stream's audio samples processed in the window
         int keepUpPercent = 100;                // of the last window
         int slowWindows = 0;                    // windows in a row below kKeepUpLimit
         bool tooSlow = false;

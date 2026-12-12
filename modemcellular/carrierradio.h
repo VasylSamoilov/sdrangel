@@ -72,6 +72,9 @@ public:
     // carriers off the DC of the device. No such centre: the one with the most room (rate 0:
     // unknown, a band around the middle; a rate too low for the span: the middle).
     static double centreFor(const std::vector<double>& frequencies, double half, double rate);
+    // the distance of the nearest mirror to a carrier at this centre; clear: two half bands or more
+    static double mirrorClearance(const std::vector<double>& frequencies, double centre);
+    static bool mirrorsClear(const std::vector<double>& frequencies, double half, double centre);
     // the part of a stream its carriers may use (as the base stations take it), and the lowest
     // rate (whole kS/s, at least kMinRate) whose usable part takes carriers at these frequencies
     static constexpr double kUsableFraction = 0.75;

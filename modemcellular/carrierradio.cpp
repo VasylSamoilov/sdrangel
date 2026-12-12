@@ -150,6 +150,28 @@ double CarrierRadio::resampleRatio(double streamRate)
     return std::fabs(ratio - 1.0) < 1e-9 ? 1.0 : ratio;
 }
 
+// How far the mirrors are from the carriers: a quadrature receiver (and transmitter) puts a weak
+// image of every signal at the opposite offset from the centre, 2 x centre - f. On a carrier it is
+// received there (a phone of one network heard by another: the image of a strong phone decodes) or
+// transmitted there. A carrier's own mirror is twice its distance to the centre, so this also
+// keeps carriers off the DC of the device.
+double CarrierRadio::mirrorClearance(const std::vector<double>& frequencies, double centre)
+{
+    double nearest = 1e12;
+    for (double f : frequencies)
+    {
+        for (double g : frequencies) {
+            nearest = std::min(nearest, std::fabs(2.0 * centre - f - g));
+        }
+    }
+    return nearest;
+}
+
+bool CarrierRadio::mirrorsClear(const std::vector<double>& frequencies, double half, double centre)
+{
+    return mirrorClearance(frequencies, centre) >= 2.0 * half;
+}
+
 double CarrierRadio::centreFor(const std::vector<double>& frequencies, double half, double rate)
 {
     if (frequencies.empty()) {
@@ -158,21 +180,10 @@ double CarrierRadio::centreFor(const std::vector<double>& frequencies, double ha
     const double low = *std::min_element(frequencies.begin(), frequencies.end());
     const double high = *std::max_element(frequencies.begin(), frequencies.end());
     const double middle = (low + high) / 2.0;
-    // How far the mirrors are from the carriers: a quadrature receiver (and transmitter) puts a weak
-    // image of every signal at the opposite offset from the centre, 2 x centre - f. On a carrier
-    // it is received there (a phone of one network heard by another: the image of a strong phone
-    // decodes) or transmitted there. A carrier's own mirror is twice its distance to the centre,
-    // so this also keeps carriers off the DC of the device.
-    const auto clearance = [&frequencies](double centre) {
-        double nearest = 1e12;
-        for (double f : frequencies)
-        {
-            for (double g : frequencies) {
-                nearest = std::min(nearest, std::fabs(2.0 * centre - f - g));
-            }
-        }
-        return nearest;
-    };
+    if (half <= 0.0) {
+        return std::round(middle);
+    }
+    const auto clearance = [&frequencies](double centre) { return mirrorClearance(frequencies, centre); };
     const double usable = kUsableFraction * rate / 2.0;
     // the centres that take the carriers (rate 0: unknown, a band around the middle)
     double from = middle - 4.0 * half;
