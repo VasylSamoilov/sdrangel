@@ -928,6 +928,11 @@ void Cellular::handlePipeToBeDeleted(int reason, QObject *object)
     {
         stopNetwork(id);
         report(id, "stopped: its radio channel was removed");
+        // it waits for a channel in its device set (not tried here: the channel is going still)
+        m_waiting[id] = QString();
+    }
+    if (!m_waiting.empty() && !m_retry.isActive()) {
+        m_retry.start();
     }
 }
 
