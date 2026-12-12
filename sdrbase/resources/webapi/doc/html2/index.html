@@ -5720,6 +5720,10 @@ margin-bottom: 20px;
       "type" : "string",
       "description" : "The number the phones send short messages to; empty for none."
     },
+    "smsCodepage" : {
+      "type" : "string",
+      "description" : "NMT: the character set of the short messages to the phones, as vendor/model/codepage of the paging codepages of protocol nmt (generic/generic/cyrillic, nokia/generic/cyrillic, generic/generic/baltic, generic/generic/central, generic/generic/western, generic/generic/thai); empty for the GSM default alphabet. A message with a character the set has not is refused."
+    },
     "dialplan" : {
       "type" : "array",
       "description" : "The rules of the network's dialplan, in order: the first that matches a dialled number takes the call; a number no rule takes is refused as unknown. Given, it replaces all rules. Changing them does not restart the network.",

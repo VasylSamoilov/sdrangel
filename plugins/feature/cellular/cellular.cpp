@@ -45,6 +45,7 @@
 
 #include "ampsesn.h"
 #include "cellularbook.h"
+#include "cellularsmstext.h"
 #include "cellularworker.h"
 #include "cellular.h"
 
@@ -1246,6 +1247,7 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
         item->setSendCallerId(n.m_sendCallerId ? 1 : 0);
         item->setSendClock(n.m_sendClock ? 1 : 0);
         *item->getSmscNumber() = n.m_smscNumber;
+        *item->getSmsCodepage() = n.m_smsCodepage;
         QList<SWGSDRangel::SWGCellularDialRule*> *rules = new QList<SWGSDRangel::SWGCellularDialRule*>();
         for (const CellularDialRule& r : n.m_dialplan) {
             rules->append(dialRuleToApi(r));
@@ -1430,6 +1432,12 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         }
         if (given("smscNumber") && item->getSmscNumber()) {
             n.m_smscNumber = *item->getSmscNumber();
+        }
+        if (given("smsCodepage") && item->getSmsCodepage())
+        {
+            // kept as the set it stands for: an unknown one is the GSM default (empty), as a GET shows
+            const RadioPagingCharset::Codepage& c = CellularSmsText::codepage(CellularSmsText::keyOf(*item->getSmsCodepage()));
+            n.m_smsCodepage = (&c == RadioPagingCharset::defaultFor("nmt")) ? QString() : CellularSmsText::keyText(c.key());
         }
         if (given("dialplan") && item->getDialplan())
         {

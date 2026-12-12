@@ -98,6 +98,9 @@ public:
     QString* getSmscNumber();
     void setSmscNumber(QString* smsc_number);
 
+    QString* getSmsCodepage();
+    void setSmsCodepage(QString* sms_codepage);
+
     QList<SWGCellularDialRule*>* getDialplan();
     void setDialplan(QList<SWGCellularDialRule*>* dialplan);
 
@@ -167,6 +170,9 @@ private:
 
     QString* smsc_number;
     bool m_smsc_number_isSet;
+
+    QString* sms_codepage;
+    bool m_sms_codepage_isSet;
 
     QList<SWGCellularDialRule*>* dialplan;
     bool m_dialplan_isSet;
