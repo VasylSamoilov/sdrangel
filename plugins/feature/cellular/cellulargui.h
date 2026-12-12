@@ -209,7 +209,7 @@ private:
     void renderLog();
     QString networkName(int id) const;
     int selectedNetwork() const;
-    void editNetwork(int id);
+    bool editNetwork(int id);
     void requestAction(int network, const QString& number, int action, const QString& text, int value);
     void phoneMenu(const QPoint& pos);
     void openSettings();
@@ -222,6 +222,7 @@ private:
     MessageQueue m_inputMessageQueue;
     bool m_doApplySettings;
     unsigned int m_tickCount;
+    bool m_shownRunning = false;        // the state of the tester the header and the tabs show
 
     ButtonSwitch *m_startStop;
     QLabel *m_summary;

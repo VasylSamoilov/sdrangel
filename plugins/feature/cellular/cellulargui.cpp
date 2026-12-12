@@ -1829,7 +1829,23 @@ QWidget *CellularGUI::buildNetworks()
         }
         displaySettings();
         applySettings();
-        editNetwork(id);
+        if (!editNetwork(id))
+        {
+            // its dialog was cancelled: no network was wanted
+            for (int i = 0; i < m_settings.m_networks.size(); i++)
+            {
+                if (m_settings.m_networks[i].m_id == id)
+                {
+                    m_settings.m_networks.removeAt(i);
+                    break;
+                }
+            }
+            m_status.remove(id);
+            displaySettings();
+            applySettings();
+            showCarriers();
+            showSummary();
+        }
     });
     connect(edit, &QToolButton::clicked, this, [this]() {
         if (const int id = selectedNetwork()) {
@@ -1941,12 +1957,13 @@ void CellularGUI::openSettings()
 }
 
 // The dialog edits a copy; settings that came meanwhile are kept, the network is found again by its id.
-void CellularGUI::editNetwork(int id)
+// true when the dialog was taken with OK
+bool CellularGUI::editNetwork(int id)
 {
     const CellularNetworkSettings *current = m_settings.network(id);
 
     if (!current) {
-        return;
+        return false;
     }
     // the channels other networks take on the same receiver or transmitter; a channel number is a
     // frequency only in its plan: networks of the same system (NMT: and country)
@@ -1980,7 +1997,7 @@ void CellularGUI::editNetwork(int id)
     }
     CellularNetworkDialog dialog(*current, others, this);
     if (dialog.exec() != QDialog::Accepted) {
-        return;
+        return false;
     }
     const auto it = std::find_if(m_settings.m_networks.begin(), m_settings.m_networks.end(),
         [id](const CellularNetworkSettings& n) { return n.m_id == id; });
@@ -1990,6 +2007,7 @@ void CellularGUI::editNetwork(int id)
         displaySettings();
         applySettings();
     }
+    return true;
 }
 
 int CellularGUI::selectedNetwork() const
@@ -3286,6 +3304,7 @@ void CellularGUI::showStatus(const Cellular::MsgReportStatus& report)
 void CellularGUI::showCarriers()
 {
     int row = 0;
+    bool changed = false;
     QList<QPair<double, double>> spans;
     QList<CellularBandStrip::Carrier> bars;
 
@@ -3330,6 +3349,7 @@ void CellularGUI::showCarriers()
             setCell(m_carriers, row, CarType, c.type);
             setCell(m_carriers, row, CarDownlink, QString::number(c.downlink / 1e6, 'f', 4));
             setCell(m_carriers, row, CarUplink, QString::number(c.uplink / 1e6, 'f', 4));
+            changed = changed || !m_carriers->item(row, CarState) || m_carriers->item(row, CarState)->text() != c.state;
             setCell(m_carriers, row, CarState, c.state);
             setCell(m_carriers, row, CarRxLevel, on ? QString::number(c.rxLevel, 'f', 1) : QString());
             setCell(m_carriers, row, CarTxFill, on ? QString::number(c.txFillMs, 'f', 0) : QString());
@@ -3343,6 +3363,10 @@ void CellularGUI::showCarriers()
         }
     }
     m_carriers->setRowCount(row);
+    // a state is read whole (why a carrier is off): its row takes the lines it needs
+    if (changed) {
+        m_carriers->resizeRowsToContents();
+    }
     m_strip->setData(spans, bars);
 }
 
@@ -3375,6 +3399,7 @@ void CellularGUI::showSummary()
 void CellularGUI::showNetworkStates()
 {
     const bool running = m_cellular->getState() == Feature::StRunning;
+    bool changed = false;
 
     for (int row = 0; row < m_networks->rowCount() && row < m_settings.m_networks.size(); row++)
     {
@@ -3414,10 +3439,15 @@ void CellularGUI::showNetworkStates()
         }
         const bool apply = m_doApplySettings;
         m_doApplySettings = false;      // the text is no change of the tick
+        changed = changed || item->text() != text;
         item->setText(text);
         item->setForeground(colour);
         item->setToolTip(it != m_status.constEnd() && running && n.m_enabled ? it->summary : text);
         m_doApplySettings = apply;
+    }
+    // a reason is read whole: its row takes the lines it needs
+    if (changed) {
+        m_networks->resizeRowsToContents();
     }
 }
 
@@ -3971,10 +4001,11 @@ void CellularGUI::tick()
     if (++m_tickCount % 10 != 0) {
         return;
     }
-    // the tester may stop by itself
+    // the tester was started or stopped, by its button or by itself
     const bool running = m_cellular->getState() == Feature::StRunning;
-    if (m_startStop->isChecked() != running)
+    if (m_startStop->isChecked() != running || m_shownRunning != running)
     {
+        m_shownRunning = running;
         m_doApplySettings = false;
         m_startStop->setChecked(running);
         m_doApplySettings = true;
