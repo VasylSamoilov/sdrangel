@@ -459,6 +459,8 @@ private:
     void announce(const MsgReportStatus& report);
     void unannounce(int network);       // -1: all
     void publishRecord(const MessageRecord& record);
+    bool usesRadio(const ChannelAPI *channel) const;
+    int otherUserOf(const ChannelAPI *channel) const;
     // opens or closes the file of the log after the settings changed
     void applyLogFile();
     void keepReport(const MsgReportStatus& report);

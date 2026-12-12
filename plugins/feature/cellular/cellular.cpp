@@ -24,6 +24,7 @@
 
 #include "channel/channelapi.h"
 #include "device/deviceset.h"
+#include "feature/featureset.h"
 #include "maincore.h"
 #include "pipes/messagepipes.h"
 #include "pipes/objectpipe.h"
@@ -353,9 +354,14 @@ int Cellular::webapiRun(bool run, SWGSDRangel::SWGDeviceState& response, QString
 void Cellular::report(int network, const QString& text)
 {
     qInfo().noquote() << QString("Cellular: network %1: %2").arg(network).arg(text);
-    writeLog(network, text, MsgReportLog::Event);
+    // what keeps a network off or may trouble it has the badge of a warning, and is an event of
+    // the Message Center
+    const MsgReportLog::Kind kind = (text.startsWith("error:") || text.startsWith("warning:")) ? MsgReportLog::Warning
+        : (text.startsWith("started") || text == "stopped") ? MsgReportLog::Network : MsgReportLog::Event;
+    writeLog(network, text, kind);
+    publishEvent(network, text, kind);
     if (getMessageQueueToGUI()) {
-        getMessageQueueToGUI()->push(MsgReportLog::create(network, text));
+        getMessageQueueToGUI()->push(MsgReportLog::create(network, text, kind));
     }
 }
 
@@ -589,6 +595,35 @@ ChannelAPI *Cellular::findRadio(int deviceSetIndex, bool tx, QString& error)
     return found;
 }
 
+bool Cellular::usesRadio(const ChannelAPI *channel) const
+{
+    for (const auto& a : m_active)
+    {
+        if (a.second.rx == channel || a.second.tx == channel) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A Cellular Rx or Cellular Tx channel takes its carriers from one tester: another Cellular feature
+// that has networks on it keeps it (each feature on its own device sets). Its index, -1 for none.
+int Cellular::otherUserOf(const ChannelAPI *channel) const
+{
+    for (FeatureSet *featureSet : MainCore::instance()->getFeatureeSets())
+    {
+        for (int i = 0; i < featureSet->getNumberOfFeatures(); i++)
+        {
+            const Cellular *other = qobject_cast<const Cellular*>(featureSet->getFeatureAt(i));
+
+            if (other && other != this && other->usesRadio(channel)) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 // the pipe of what the radio sends us, registered with its first network
 MessageQueue *Cellular::usePipe(ChannelAPI *channel)
 {
@@ -678,6 +713,15 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     if (!rx || !tx)
     {
         report(network.m_id, "error: " + error);
+        return;
+    }
+    const int rxUser = otherUserOf(rx);
+    const int txUser = rxUser < 0 ? otherUserOf(tx) : -1;
+    if (rxUser >= 0 || txUser >= 0)
+    {
+        report(network.m_id, QString("error: the %1 channel of device set %2 serves the Cellular feature F:%3: a second "
+            "tester needs its own device sets").arg(rxUser >= 0 ? "Cellular Rx" : "Cellular Tx")
+            .arg(rxUser >= 0 ? network.m_rxDeviceSetIndex : network.m_txDeviceSetIndex).arg(rxUser >= 0 ? rxUser : txUser));
         return;
     }
 
