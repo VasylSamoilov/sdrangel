@@ -27,6 +27,7 @@
 #include "maincore.h"
 #include "pipes/messagepipes.h"
 #include "pipes/objectpipe.h"
+#include "util/messageendpoint.h"
 
 #include "SWGDeviceState.h"
 #include "SWGFeatureSettings.h"
@@ -445,6 +446,90 @@ void Cellular::publishEvent(int network, const QString& text, MsgReportLog::Kind
     }
 }
 
+// A network on the air is an endpoint of the Message Center: a receiver named as the channel of
+// its records, with the protocol of its system and the fields its records carry. Registered when
+// the network comes on the air, its status every 5 s (a Message Center started later learns it,
+// one that hears nothing sets it offline), unregistered when the network goes off.
+void Cellular::announce(const MsgReportStatus& report)
+{
+    const int id = report.m_network;
+    const auto known = m_announced.find(id);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+    if (!report.m_onAir)
+    {
+        if (known != m_announced.end()) {
+            unannounce(id);
+        }
+        return;
+    }
+    if (known != m_announced.end() && now - known->second.at < 5000) {
+        return;
+    }
+    MessageEndpoint endpoint;
+    {
+        QMutexLocker locker(&m_settingsMutex);
+        const CellularNetworkSettings *n = m_settings.network(id);
+        if (!n) {
+            return;
+        }
+        static const char *const systems[] = {"nmt", "nmt", "amps", "tacs", "jtacs"};
+        endpoint.m_channel = QString("Cellular %1").arg(n->m_name);
+        endpoint.m_protocols = QStringList{systems[std::max(0, std::min(4, n->m_system))]};
+    }
+    // a network renamed while on the air: the old name leaves
+    if (known != m_announced.end() && known->second.channel != endpoint.m_channel) {
+        unannounce(id);
+    }
+    const bool first = m_announced.find(id) == m_announced.end();
+    endpoint.m_role = MessageEndpoint::Receiver;
+    endpoint.m_status = report.m_calls > 0 ? MessageEndpoint::Busy : MessageEndpoint::Idle;
+    endpoint.m_lastSeen = now;
+    endpoint.m_capabilities.insert("registered", report.m_registered);
+    endpoint.m_capabilities.insert("calls", report.m_calls);
+    for (const QString& protocol : endpoint.m_protocols)
+    {
+        endpoint.m_fields.append(QVariantMap{{"key", "network"}, {"name", "Network"}, {"protocol", protocol}, {"type", "text"}});
+        endpoint.m_fields.append(QVariantMap{{"key", "event_kind"}, {"name", "Kind of event"}, {"protocol", protocol},
+            {"type", "list"}, {"values", QStringList{"call", "phone", "indicator", "network", "warning"}}});
+    }
+    m_announced[id] = Announced{endpoint.m_channel, now};
+    publishRecord(MessageEndpoint::toRecord(endpoint, first ? "register" : "status"));
+}
+
+void Cellular::unannounce(int network)
+{
+    for (auto it = m_announced.begin(); it != m_announced.end(); )
+    {
+        if (network >= 0 && it->first != network)
+        {
+            ++it;
+            continue;
+        }
+        MessageEndpoint endpoint;
+        endpoint.m_channel = it->second.channel;
+        endpoint.m_role = MessageEndpoint::Receiver;
+        endpoint.m_status = MessageEndpoint::Offline;
+        endpoint.m_lastSeen = QDateTime::currentMSecsSinceEpoch();
+        publishRecord(MessageEndpoint::toRecord(endpoint, "unregister"));
+        it = m_announced.erase(it);
+    }
+}
+
+void Cellular::publishRecord(const MessageRecord& record)
+{
+    QList<ObjectPipe*> pipes;
+    MainCore::instance()->getMessagePipes().getMessagePipes(this, MessageRecord::m_pipeName, pipes);
+
+    for (const auto& pipe : pipes)
+    {
+        MessageQueue *messageQueue = qobject_cast<MessageQueue*>(pipe->m_element);
+        if (messageQueue) {
+            messageQueue->push(MainCore::MsgMessageRecord::create(this, record));
+        }
+    }
+}
+
 void Cellular::applyLogFile()
 {
     bool enabled;
@@ -571,6 +656,7 @@ void Cellular::stop()
     }
     m_active.clear();
     dropReport(-1);
+    unannounce(-1);
     m_running = false;
     setState(StIdle);
     report(0, "stopped");
@@ -631,6 +717,7 @@ void Cellular::stopNetwork(int id)
     releasePipe(it->second.tx);
     m_active.erase(it);
     dropReport(id);
+    unannounce(id);
 }
 
 void Cellular::keepReport(const MsgReportStatus& report)
@@ -900,6 +987,7 @@ bool Cellular::handleMessage(const Message& cmd)
         if (m_active.find(report.m_network) != m_active.end()) {
             keepReport(report);
         }
+        announce(report);
         // the phones of the book the network heard: their last sighting
         if (const CellularNetworkSettings *network = m_settings.network(report.m_network))
         {

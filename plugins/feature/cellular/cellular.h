@@ -52,6 +52,7 @@ struct CellularCallSpeech
 class WebAPIAdapterInterface;
 class ChannelAPI;
 class ObjectPipe;
+struct MessageRecord;
 class CellularWorker;
 
 // The controller of the cellular base stations: it holds the networks and all their protocol
@@ -448,6 +449,16 @@ private:
     // a line of the log into the file (the GUI gets it too, by its own way)
     void writeLog(int network, const QString& text, MsgReportLog::Kind kind);
     void publishEvent(int network, const QString& text, MsgReportLog::Kind kind);
+    // the networks announced to the Message Center as endpoints: the name they went by, when last
+    struct Announced
+    {
+        QString channel;
+        qint64 at = 0;
+    };
+    std::map<int, Announced> m_announced;
+    void announce(const MsgReportStatus& report);
+    void unannounce(int network);       // -1: all
+    void publishRecord(const MessageRecord& record);
     // opens or closes the file of the log after the settings changed
     void applyLogFile();
     void keepReport(const MsgReportStatus& report);
