@@ -25,6 +25,38 @@
 namespace modemcellular
 {
 
+namespace
+{
+
+// The sum of x[k] * taps[k]: four partial sums, so that the multiply-adds do not wait for one
+// another (one sum makes each wait for the one before; any compiler, no fast math needed)
+inline std::complex<float> dot(const std::complex<float>* x, const float* taps, size_t n)
+{
+    float re0 = 0.0f, re1 = 0.0f, re2 = 0.0f, re3 = 0.0f;
+    float im0 = 0.0f, im1 = 0.0f, im2 = 0.0f, im3 = 0.0f;
+    size_t k = 0;
+
+    for (; k + 4 <= n; k += 4)
+    {
+        re0 += x[k].real() * taps[k];
+        im0 += x[k].imag() * taps[k];
+        re1 += x[k + 1].real() * taps[k + 1];
+        im1 += x[k + 1].imag() * taps[k + 1];
+        re2 += x[k + 2].real() * taps[k + 2];
+        im2 += x[k + 2].imag() * taps[k + 2];
+        re3 += x[k + 3].real() * taps[k + 3];
+        im3 += x[k + 3].imag() * taps[k + 3];
+    }
+    for (; k < n; k++)
+    {
+        re0 += x[k].real() * taps[k];
+        im0 += x[k].imag() * taps[k];
+    }
+    return {(re0 + re1) + (re2 + re3), (im0 + im1) + (im2 + im3)};
+}
+
+} // namespace
+
 std::vector<float> designLowpass(double cutoff, double sampleRate, int taps)
 {
     // SDRangel's Blackman windowed sinc gives the first half of the symmetric taps, the middle
@@ -82,15 +114,7 @@ void FirDecimator::process(const std::complex<float>* in, size_t count, std::vec
         m_phase = 0;
 
         // the oldest sample is at m_pos
-        const std::complex<float>* h = &m_history[m_pos];
-        float re = 0.0f;
-        float im = 0.0f;
-        for (size_t k = 0; k < n; k++)
-        {
-            re += h[k].real() * m_taps[k];
-            im += h[k].imag() * m_taps[k];
-        }
-        out.emplace_back(re, im);
+        out.push_back(dot(&m_history[m_pos], m_taps.data(), n));
     }
 }
 
@@ -131,16 +155,8 @@ void FirInterpolator::process(const std::complex<float>* in, size_t count, std::
         m_pos = m_pos + 1 == n ? 0 : m_pos + 1;
 
         const std::complex<float>* x = &m_history[m_pos];
-        for (const std::vector<float>& branch : m_phases)
-        {
-            float re = 0.0f;
-            float im = 0.0f;
-            for (size_t k = 0; k < n; k++)
-            {
-                re += x[k].real() * branch[k];
-                im += x[k].imag() * branch[k];
-            }
-            out.emplace_back(re, im);
+        for (const std::vector<float>& branch : m_phases) {
+            out.push_back(dot(x, branch.data(), n));
         }
     }
 }

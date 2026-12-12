@@ -21,7 +21,6 @@
 #include <cmath>
 
 #include "dsp/interpolator.h"
-#include "dsp/nco.h"
 #include "dsp/phasediscri.h"
 
 namespace modemcellular
@@ -73,6 +72,48 @@ std::vector<float> channelTaps(const CarrierTuning& t)
 
     return designLowpass((t.passband + stop) / 2.0, kMidRate, lowpassTaps(stop - t.passband, kMidRate));
 }
+
+// The oscillator of a carrier at the stream rate: a phasor turned by a fixed step each sample,
+// one complex multiply in double (written out: std::complex's operator checks for NaN on some
+// compilers), its length set back to 1 every 1024 samples. The frequency is exact and there is no
+// table lookup or call per sample: at the stream rate, for every carrier, a table oscillator took
+// a fifth of the time of the receiver and the transmitter.
+class Rotator
+{
+public:
+    void setFreq(double hz, double rate)
+    {
+        const double w = 2.0 * kPi * hz / rate;
+        m_stepRe = std::cos(w);
+        m_stepIm = std::sin(w);
+        m_re = 1.0;
+        m_im = 0.0;
+        m_count = 0;
+    }
+
+    std::complex<float> next()
+    {
+        const std::complex<float> out(static_cast<float>(m_re), static_cast<float>(m_im));
+        const double re = m_re * m_stepRe - m_im * m_stepIm;
+        m_im = m_re * m_stepIm + m_im * m_stepRe;
+        m_re = re;
+        if (++m_count == 1024)
+        {
+            const double length = std::sqrt(m_re * m_re + m_im * m_im);
+            m_re /= length;
+            m_im /= length;
+            m_count = 0;
+        }
+        return out;
+    }
+
+private:
+    double m_stepRe = 1.0;
+    double m_stepIm = 0.0;
+    double m_re = 1.0;
+    double m_im = 0.0;
+    int m_count = 0;
+};
 
 // a carrier that stays as it was: same id, same place, same filters
 bool sameTuning(const CarrierTuning& a, const CarrierTuning& b)
@@ -163,7 +204,7 @@ struct CarrierReceiver::Carrier
         stage2(2, channelTaps(t)),
         ratio(resampleRatio)
     {
-        nco.setFreq(static_cast<Real>(-t.offset), static_cast<Real>(rate));
+        nco.setFreq(-t.offset, rate);
         // the phase step between two samples, in Hz
         discriminator.setFMScaling(static_cast<Real>(CarrierRadio::kAudioRate / 2.0));
         if (ratio != 1.0) {
@@ -192,7 +233,7 @@ struct CarrierReceiver::Carrier
         }
     }
 
-    NCO nco;                                    // SDRangel's oscillator and discriminator
+    Rotator nco;                                // the oscillator; SDRangel's discriminator
     PhaseDiscriminators discriminator;
     FirDecimator stage1;
     FirDecimator stage2;
@@ -322,7 +363,7 @@ void CarrierReceiver::feed(const std::complex<float>* samples, size_t count)
     {
         const std::unique_ptr<Carrier>& c = m_carriers[index];
         for (size_t i = 0; i < count; i++) {
-            m_mixed[i] = samples[i] * c->nco.nextIQ();
+            m_mixed[i] = samples[i] * c->nco.next();
         }
         c->stage.clear();
         c->stage1.process(m_mixed.data(), count, c->stage);
@@ -380,7 +421,7 @@ struct CarrierTransmitter::Carrier
         stage2(factor, streamTaps(t, rate, factor, kMidRate * resampleRatio)),
         ratio(resampleRatio)
     {
-        nco.setFreq(static_cast<Real>(t.offset), static_cast<Real>(rate));
+        nco.setFreq(t.offset, rate);
         if (ratio != 1.0) {
             createResampler(resampler, t, kMidRate);
         }
@@ -407,7 +448,7 @@ struct CarrierTransmitter::Carrier
         }
     }
 
-    NCO nco;                                    // SDRangel's oscillator
+    Rotator nco;                                // the oscillator
     FirInterpolator stage1;
     FirInterpolator stage2;
     Interpolator resampler;                     // SDRangel's polyphase resampler, if the rate needs it
@@ -563,13 +604,23 @@ void CarrierTransmitter::renderBlock()
             }
             sized = true;
         }
-        for (size_t i = 0; i < out && i < m_up.size(); i++)
+        const size_t n = std::min(out, m_up.size());
+        if (up == 0 && down == 0)
         {
-            const double rise = up > 0 || down > 0 ? m_rise[i] : 1.0;   // only a ramp needs it
+            // no carrier comes up or goes down: every carrier has the same share all the block
+            const float level = on > 0 ? static_cast<float>(CarrierRadio::kTxLevel / static_cast<double>(on)) : 0.0f;
+            for (size_t i = 0; i < n; i++) {
+                m_pending[start + i] += m_up[i] * c.nco.next() * level;
+            }
+            continue;
+        }
+        for (size_t i = 0; i < n; i++)
+        {
+            const double rise = m_rise[i];
             const double weights = static_cast<double>(on) + static_cast<double>(up) * rise + static_cast<double>(down) * (1.0 - rise);
             const double weight = c.ramp == Carrier::Ramp::On ? 1.0 : (c.ramp == Carrier::Ramp::Up ? rise : 1.0 - rise);
             const float level = weights > 0.0 ? static_cast<float>(CarrierRadio::kTxLevel * weight / weights) : 0.0f;
-            m_pending[start + i] += m_up[i] * c.nco.nextIQ() * level;
+            m_pending[start + i] += m_up[i] * c.nco.next() * level;
         }
         if (c.ramp == Carrier::Ramp::Up) {
             c.ramp = Carrier::Ramp::On;
