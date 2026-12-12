@@ -77,10 +77,15 @@ AmpsChannel::AmpsChannel(AmpsSystem& system, int index, double sampleRate) :
             m.offsetHz = m_signalOffset / m_signalBursts;
             m.spread = swing > 0.0 ? std::sqrt(std::max(0.0, square - swing * swing)) / swing : 0.0;
         }
-        char signal[96];
-        std::snprintf(signal, sizeof(signal), " (data %.1f kHz, %.0f %%, %+.0f Hz, spread %.0f %%)", m.deviationHz / 1e3,
-            100.0 * m.deviationHz / m_air.fskDeviation, m.offsetHz, 100.0 * m.spread);
-        trace(false, describeRecc(m_system.config().variant, m) + (m.deviationHz > 0.0 ? std::string(signal) : std::string()));
+        // the words it came in: an origination without a word of digits has no number at all
+        char signal[128];
+        if (m.deviationHz > 0.0) {
+            std::snprintf(signal, sizeof(signal), " (%d words, data %.1f kHz, %.0f %%, %+.0f Hz, spread %.0f %%)", m.words,
+                m.deviationHz / 1e3, 100.0 * m.deviationHz / m_air.fskDeviation, m.offsetHz, 100.0 * m.spread);
+        } else {
+            std::snprintf(signal, sizeof(signal), " (%d words)", m.words);
+        }
+        trace(false, describeRecc(m_system.config().variant, m) + signal);
         m_system.receivedRecc(m_index, m);
     });
     m_assembler.setDropSink([this](const char *reason) { trace(false, std::string("(a message dropped: ") + reason + ")"); });
@@ -170,7 +175,7 @@ bool AmpsChannel::burst(const ReverseBurst& b)
             m_signalSquare += swing * swing;
         }
         m_signalBits += static_cast<int>(b.halves.size());
-        m_signalOffset += m_dcAverage;
+        m_signalOffset += m_dcNow;
         m_signalBursts++;
         return m_assembler.word(b.word(), b.first);
     }
@@ -285,12 +290,15 @@ void AmpsChannel::receive(const float* samples, int length)
 {
     m_received += static_cast<uint64_t>(length);       // the time of the tone's end: this block's end
     m_filtered.resize(static_cast<size_t>(length));
+    m_dcTrack.resize(static_cast<size_t>(length));
     for (int i = 0; i < length; i++)
     {
         m_filtered[static_cast<size_t>(i)] = static_cast<float>(m_dcFilter.process(samples[i]));
         // what the DC filter takes away, averaged over about 10 ms: the phone's frequency offset
-        // (the Manchester data has no DC of its own)
+        // (the Manchester data has no DC of its own), kept for each sample: a burst takes the value
+        // of when it ended, not of the block's end (the phone may have stopped by then: noise)
         m_dcAverage += m_dcAlpha * ((samples[i] - m_filtered[static_cast<size_t>(i)]) - m_dcAverage);
+        m_dcTrack[static_cast<size_t>(i)] = static_cast<float>(m_dcAverage);
     }
 
     const AmpsMode mode = m_system.mode(m_index);
@@ -325,18 +333,31 @@ void AmpsChannel::receive(const float* samples, int length)
     case AmpsMode::Off:
         break;
     case AmpsMode::Control:
-        m_reverse.process(s, length);
+        reverse(s, length);
         break;
     case AmpsMode::Audio:
     case AmpsMode::Frame:
         m_sat.process(s, length);
-        m_reverse.process(s, length);
+        reverse(s, length);
         m_rxSpeech.process(s, length);
         break;
     case AmpsMode::Silence:
         m_sat.process(s, length);
-        m_reverse.process(s, length);
+        reverse(s, length);
         break;
+    }
+}
+
+// The reverse receiver in pieces of about 1 ms: a burst it finds ends in the piece, and the offset
+// it takes (m_dcNow) is the one at the piece's end.
+void AmpsChannel::reverse(const float* s, int length)
+{
+    const int piece = std::max(1, static_cast<int>(m_sampleRate / 1000.0));
+    for (int pos = 0; pos < length; pos += piece)
+    {
+        const int n = std::min(piece, length - pos);
+        m_dcNow = m_dcTrack[static_cast<size_t>(pos + n - 1)];
+        m_reverse.process(s + pos, n);
     }
 }
 

@@ -78,6 +78,7 @@ public:
 
 private:
     bool burst(const ReverseBurst& burst);
+    void reverse(const float* samples, int length);
     void trace(bool toPhone, const std::string& text);
     void meterMode(AmpsMode mode);
 
@@ -101,6 +102,8 @@ private:
     std::vector<float> m_filtered;
     double m_dcAlpha;                   // of the average of what the DC filter takes away (10 ms)
     double m_dcAverage = 0.0;
+    std::vector<float> m_dcTrack;       // m_dcAverage after each sample of the block
+    double m_dcNow = 0.0;               // at the end of the piece the reverse receiver works on
     // the signal of the bursts of the message being received
     double m_signalSwing = 0.0;
     double m_signalSquare = 0.0;
