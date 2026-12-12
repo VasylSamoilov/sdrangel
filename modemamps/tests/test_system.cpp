@@ -441,6 +441,19 @@ static void testFlashCalledAddress()
     CHECK(digits.size() == 3);                                  // the flash, not its late digits
     CHECK(logged("2162177526: called address 9 not asked for (no Send Called-Address in the 10 s after a flash), not acted on"));
     CHECK(n.system.transactions().size() == 1 && n.clears == 0);
+
+    // a flash without new digits: the phone answers with the number of its call (555), which is
+    // no digits of the flash
+    n.system.signallingTone(kVc, true);
+    n.wait(0.4);
+    n.system.signallingTone(kVc, false);
+    n.wait(1.0);
+    n.system.nextFvc(kVc, w);
+    n.system.nextFvc(kVc, w);
+    n.system.receivedRvcCalledAddress(kVc, "555");
+    CHECK(digits.size() == 4);                                  // the flash alone
+    CHECK(logged("2162177526: flash: no new digits (the phone answered with the number of its call, 555)"));
+    CHECK(!logged("2162177526: flash with 555"));
     // (while the phone rings its tone is on all the time and orders go: testOrders)
 }
 

@@ -117,6 +117,7 @@ struct AmpsSystem::Transaction
     int pageTry = 1;
     int alertTry = 1;
     std::string callerId;               // of a call to the phone
+    std::string dialled;                // of a call from the phone: the number it dialled
     std::vector<uint64_t> fvcWords;     // the words of an FVC message still to go (alert with info)
     std::vector<uint64_t> fvcOrders;    // orders of the tester to go on the FVC (audit, power, message waiting)
     AmpsMode afterOrders = AmpsMode::Off;   // the mode of the voice channel before them, Off none
@@ -364,6 +365,7 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         log(subscriber.number(m_config.variant) + ": call to " + m.dialled);
         Transaction* t = create(subscriber, State::MoAssign, channel);
         t->voiceChannel = vc;
+        t->dialled = m.dialled;
         return;
     }
 
@@ -1126,6 +1128,14 @@ void AmpsSystem::receivedRvcCalledAddress(int channel, const std::string& digits
     }
     t->calledAddressAsked = false;
     t->flashTimer.stop();
+    // a phone asked after a flash without new digits answers with the number of its call (seen
+    // on the air): a flash without digits
+    if (!digits.empty() && digits == t->dialled)
+    {
+        log(t->subscriber.number(m_config.variant) + ": flash: no new digits (the phone answered with the number of its call, "
+            + digits + ")");
+        return;
+    }
     log(t->subscriber.number(m_config.variant) + ": flash with " + (digits.empty() ? std::string("no digits") : digits));
     if (m_flashHandler && !digits.empty()) {
         m_flashHandler(t->subscriber, digits);
