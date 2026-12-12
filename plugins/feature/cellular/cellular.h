@@ -25,6 +25,7 @@
 #include <QMutex>
 #include <QStringList>
 #include <QThread>
+#include <QTimer>
 
 #include "feature/feature.h"
 #include "util/message.h"
@@ -423,6 +424,10 @@ private:
     CellularWorker *m_worker;
     bool m_running;
     std::map<int, Active> m_active;             // the networks that run, by id
+    // the networks that wait for their radio (no channel in the device set, a channel that serves
+    // another tester), with the reason said: tried again every 2 s, the timer runs only for them
+    std::map<int, QString> m_waiting;
+    QTimer m_retry;
     std::map<ChannelAPI*, Pipe> m_pipes;        // the radios in use
     mutable QMutex m_reportMutex;
     QString m_sipStatus;            // the SIP connection's last state (m_reportMutex)
@@ -447,7 +452,9 @@ private:
     void releasePipe(ChannelAPI *channel);
     void report(int network, const QString& text);
     // a network that cannot start: the reason in the log and as its state (Networks tab, API report)
-    void refuse(int network, const QString& reason);
+    // again: the reason may go without a change of the settings (a channel is added, the other
+    // tester stops), so the network is tried again
+    void refuse(int network, const QString& reason, bool again = false);
     // a line of the log into the file (the GUI gets it too, by its own way)
     void writeLog(int network, const QString& text, MsgReportLog::Kind kind);
     void publishEvent(int network, const QString& text, MsgReportLog::Kind kind);
@@ -470,6 +477,7 @@ private:
 
 private slots:
     void handlePipeToBeDeleted(int reason, QObject *object);
+    void retryWaiting();
 };
 
 #endif // INCLUDE_FEATURE_CELLULAR_H_

@@ -202,6 +202,8 @@ Cellular::Cellular(WebAPIAdapterInterface *webAPIAdapterInterface) :
     setObjectName(m_featureId);
     m_state = StIdle;
     m_errorMessage = "Cellular error";
+    m_retry.setInterval(2000);
+    connect(&m_retry, &QTimer::timeout, this, &Cellular::retryWaiting);
 }
 
 Cellular::~Cellular()
@@ -690,6 +692,8 @@ void Cellular::stop()
         releasePipe(a.second.tx);
     }
     m_active.clear();
+    m_waiting.clear();
+    m_retry.stop();
     dropReport(-1);
     unannounce(-1);
     m_running = false;
@@ -697,8 +701,25 @@ void Cellular::stop()
     report(0, "stopped");
 }
 
-void Cellular::refuse(int network, const QString& reason)
+void Cellular::refuse(int network, const QString& reason, bool again)
 {
+    if (again)
+    {
+        const auto it = m_waiting.find(network);
+        const bool said = it != m_waiting.end() && it->second == reason;
+
+        m_waiting[network] = reason;
+        if (!m_retry.isActive()) {
+            m_retry.start();
+        }
+        if (said) {     // tried again with the same answer: it is said once
+            return;
+        }
+    }
+    else
+    {
+        m_waiting.erase(network);
+    }
     report(network, "error: " + reason);
     MsgReportStatus *status = MsgReportStatus::create(network);
     status->m_summary = "Off: " + reason;
@@ -725,7 +746,7 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     ChannelAPI *tx = rx ? findRadio(network.m_txDeviceSetIndex, true, error) : nullptr;
     if (!rx || !tx)
     {
-        refuse(network.m_id, error);
+        refuse(network.m_id, error, true);
         return;
     }
     const int rxUser = otherUserOf(rx);
@@ -734,9 +755,10 @@ void Cellular::startNetwork(const CellularNetworkSettings& network)
     {
         refuse(network.m_id, QString("the %1 channel of device set %2 serves the Cellular feature F:%3: a second "
             "tester needs its own device sets").arg(rxUser >= 0 ? "Cellular Rx" : "Cellular Tx")
-            .arg(rxUser >= 0 ? network.m_rxDeviceSetIndex : network.m_txDeviceSetIndex).arg(rxUser >= 0 ? rxUser : txUser));
+            .arg(rxUser >= 0 ? network.m_rxDeviceSetIndex : network.m_txDeviceSetIndex).arg(rxUser >= 0 ? rxUser : txUser), true);
         return;
     }
+    m_waiting.erase(network.m_id);
 
     CellularWorker::MsgAddNetwork *msg = CellularWorker::MsgAddNetwork::create();
     msg->m_id = network.m_id;
@@ -820,11 +842,15 @@ void Cellular::applyNetworks()
             it = m_active.find(it->first) == m_active.end() ? m_reports.erase(it) : std::next(it);
         }
     }
+    m_waiting.clear();      // the settings changed: a reason that stays is said anew
     for (const CellularNetworkSettings& n : m_settings.m_networks)
     {
         if (n.m_enabled && m_active.find(n.m_id) == m_active.end()) {
             startNetwork(n);
         }
+    }
+    if (m_waiting.empty()) {
+        m_retry.stop();
     }
     // a network that runs takes a changed dialplan as it goes (no restart)
     for (auto& a : m_active)
@@ -841,6 +867,31 @@ void Cellular::applyNetworks()
             msg->m_callLimitS = n->m_callLimitS;
             m_worker->getInputMessageQueue()->push(msg);
         }
+    }
+}
+
+// The networks that wait for their radio are tried again: the channel may be there now, or free.
+void Cellular::retryWaiting()
+{
+    if (!m_running)
+    {
+        m_retry.stop();
+        return;
+    }
+    const std::map<int, QString> waiting = m_waiting;   // startNetwork changes the list
+
+    for (const auto& w : waiting)
+    {
+        const CellularNetworkSettings *n = m_settings.network(w.first);
+
+        if (!n || !n->m_enabled || m_active.find(w.first) != m_active.end()) {
+            m_waiting.erase(w.first);
+        } else {
+            startNetwork(*n);
+        }
+    }
+    if (m_waiting.empty()) {
+        m_retry.stop();
     }
 }
 
