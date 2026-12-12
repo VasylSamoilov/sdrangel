@@ -535,9 +535,19 @@ CallRouter::SetupResult CallRouter::setup(MobileLeg& origin, const std::string& 
     }
     else if (called)
     {
-        if ((called == &origin) || (called->numberBusyInCall() && m_busy.count(dialed) > 0)) {
+        if (called == &origin)
+        {
             busy = true;
-        } else {
+        }
+        else if (called->numberBusyInCall() && m_busy.count(dialed) > 0)
+        {
+            // the leg a dialplan rule names ("a phone, to the phone") waits like a subscriber
+            waitOn = waitableLine(called, dialed);
+            waitLeg = called;
+            busy = waitOn == 0;
+        }
+        else
+        {
             target = called;
         }
     }

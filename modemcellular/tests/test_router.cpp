@@ -1011,6 +1011,32 @@ static void testCallWaiting()
     std::printf("call waiting: A %s; B %s; C %s\n", a.joined().c_str(), b.joined().c_str(), c.joined().c_str());
 }
 
+// The same with the called leg named by the caller (a dialplan rule "a phone, to the phone"): the
+// call waits, it is not busy.
+static void testCallWaitingNamedLeg()
+{
+    Fixture f;
+    f.router.setCallWaiting(true, 30.0);
+    FakeLeg a("A"), b("B"), c("C");
+    f.router.registerSubscriber("100", a);
+    f.router.registerSubscriber("200", b);
+    f.router.registerSubscriber("300", c);
+
+    f.router.setup(b, "200", "100", &a);
+    f.run();
+    const CallRef ra = a.lastRef;
+    f.router.alerting(ra);
+    f.router.answer(ra);
+    f.run();
+    CHECK(b.joined() == "proceeding,alerting,answer");
+
+    const CallRouter::SetupResult rc = f.router.setup(c, "300", "100", &a);
+    f.run();
+    CHECK(rc.ok() && c.joined() == "proceeding,alerting");
+    CHECK(a.events.back() == "waiting:300");
+    CHECK(toneLevel(readAudio(f.router, ra, 800), 425.0) > 0.1);
+}
+
 // The other actions: end the current call and take the waiting one; refuse it (busy); nobody takes it
 // (released after the timeout, the tone stops); the phone hangs up with one waiting: it rings for it.
 static void testCallWaitingActions()
@@ -1089,6 +1115,7 @@ static void testCallWaitingActions()
 int main()
 {
     testCallWaiting();
+    testCallWaitingNamedLeg();
     testCallWaitingActions();
     testOutsideLeg();
     testUnregisteredNumberGoesToMusic();
