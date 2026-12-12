@@ -1,4 +1,5 @@
 ///////////////////////////////////////////////////////////////////////////////////
+// Copyright (C) 2016 Andreas Eversberg <jolly@eversberg.eu>                     //
 // Copyright (C) 2026 Vasyl Samoilov <vasyl.samoilov@gmail.com>                  //
 //                                                                               //
 // This program is free software; you can redistribute it and/or modify          //
