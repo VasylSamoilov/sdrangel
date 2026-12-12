@@ -9,6 +9,8 @@ The feature holds the networks and all their protocol state. The radio part is d
 * [Cellular Rx](../../channelrx/cellularrx/readme.md) on the receiving device set: it receives the carriers of the phones.
 * [Cellular Tx](../../channeltx/cellulartx/readme.md) on the transmitting device set: it transmits the carriers of the base stations.
 
+The NMT and AMPS family protocol and signal processing are rewritten from osmocom-analog by Andreas Eversberg (https://osmocom.org/projects/osmocom-analog, GPL), with thanks.
+
 A network is one base station with its own carriers, registered phones, calls and event log. Several networks may run at the same time, on the same radios or on different ones. A network uses exactly one receiving and one transmitting device set, which may be on different SDRs.
 
 <h2>Setting up</h2>
