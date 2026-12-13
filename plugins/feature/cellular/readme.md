@@ -65,12 +65,12 @@ The SIP connection of the networks, one for all, in one dialog. The button is bo
 
 * Calls by SIP: on or off.
 * Connection: an account (a provider or a PBX: a user that registers, with one number; incoming calls dial one number of the network, calls out show the account) or a trunk to a PBX (a peer: calls in both ways with any number; calls out show the phone's number).
-* Server: the registrar of an account, the peer of a trunk (host or address, port 5060 if none).
+* Server: the registrar of an account, the peer of a trunk (host or address, port 5060 if none). A host name is looked up by DNS (not in the hosts file).
 * User, Auth user, Password: the account (a trunk registers with them if Register at the peer is ticked); the password is kept in the settings as written.
 * Name: shown with the account's calls. Registration: how long a registration lasts before it is renewed.
 * Incoming calls to: the number an incoming call of the account dials (a phone, the console's number); empty: the user. The called number from To: a trunk takes the number an incoming call dials from the To header, else from the request URI.
 * Incoming network: the network incoming calls are dialled into, or the first whose dialplan takes the number.
-* Calls from: the addresses calls are taken from; others are refused (403), so no phone on the air is paged for anyone who reaches the port. Empty: the server's address only (a provider whose calls come from other addresses: list them).
+* Calls from: the addresses calls are taken from; others are refused (403), so no phone on the air is paged for anyone who reaches the port. Empty: the server's address only (a provider whose calls come from other addresses: list them). The speech of a call is taken only from the address of the far end's session description (from that address, the first port it comes from). While no network is on the air, calls, messages and notices are refused (503).
 * Codecs: the order offered (L16 PCMU PCMA).
 * Local address, SIP port, RTP ports: where the connection listens; empty address: the one the system routes to the server.
 
