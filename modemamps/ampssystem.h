@@ -281,6 +281,7 @@ private:
     void goIdle(int channel);
     Transaction* transactionOf(uint32_t min1, uint16_t min2);
     Transaction* transactionOn(int channel);
+    bool held(int channel) const;
     int freeVoiceChannel() const;
     int pagingChannel() const;
     bool voiceRole(int channel) const;

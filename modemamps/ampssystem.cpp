@@ -221,6 +221,19 @@ AmpsSystem::Transaction* AmpsSystem::transactionOn(int channel)
     return nullptr;
 }
 
+// a voice channel a transaction holds: designated from the moment it is chosen (the designation
+// waiting or on the air, the channel not keyed yet), or reserved for a handoff
+bool AmpsSystem::held(int channel) const
+{
+    for (const auto& t : m_transactions)
+    {
+        if (channel >= 0 && (t->voiceChannel == channel || t->handoffTo == channel)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // a free voice channel, else the combined channel (CC/PC/VC) that stops
 // being the control channel for the call
 int AmpsSystem::freeVoiceChannel() const
@@ -230,6 +243,9 @@ int AmpsSystem::freeVoiceChannel() const
     for (size_t i = 0; i < m_channels.size(); i++)
     {
         const Channel& c = m_channels[i];
+        if (held(static_cast<int>(i))) {
+            continue;
+        }
         if (c.config.type == AmpsChannelType::Voice && !c.busy && c.mode == AmpsMode::Off) {
             return static_cast<int>(i);
         }
@@ -1248,7 +1264,7 @@ AmpsSystem::OrderResult AmpsSystem::handoff(const std::string& number, int chann
     for (size_t i = 0; i < m_channels.size(); i++)
     {
         const Channel& c = m_channels[i];
-        if (c.config.type != AmpsChannelType::Voice || c.busy || static_cast<int>(i) == t->channel) {
+        if (c.config.type != AmpsChannelType::Voice || c.busy || static_cast<int>(i) == t->channel || held(static_cast<int>(i))) {
             continue;
         }
         if (channel == 0 || c.config.channel == channel)

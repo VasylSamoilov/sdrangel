@@ -989,8 +989,45 @@ static void testCombinedBehindPage()
         && system.mode(0) == AmpsMode::Audio && system.toneGateWanted(0));
 }
 
+// A voice channel designated is held from then on, not only when it is keyed: two calls before
+// either designation goes out get two channels; a handoff does not take a channel designated
+// to another phone
+static void testVoiceChannelHeld()
+{
+    Network n;
+    FoccMessage m;
+    const auto second = [](uint8_t t, uint8_t order, uint8_t ordq, const std::string& dialled) {
+        ReccMessage r = phone(t, order, ordq, dialled);
+        r.min1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2171111");
+        return r;
+    };
+
+    n.system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+    n.system.receivedRecc(kCc, second(1, kOrderPage, 0, "556"));
+    CHECK(n.calls.size() == 2);
+    CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 356);
+    CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 359
+        && field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of(AmpsVariant::Amps, "2171111"));
+    CHECK(!n.system.nextFocc(kCc, m));
+    n.system.satChanged(kVc, 0);
+    n.system.satChanged(2, 0);
+    CHECK(n.system.transactions().size() == 2 && n.clears == 0 && n.system.transactions()[0].state == AmpsSystem::State::Call
+        && n.system.transactions()[1].state == AmpsSystem::State::Call);
+
+    // the first phone's call on 356, the second's designation of 359 not out yet: no handoff to 359,
+    // and no third call (no channel free)
+    Network h;
+    connect(h);
+    h.system.receivedRecc(kCc, second(1, kOrderPage, 0, "556"));
+    CHECK(h.system.handoff("2162177526", 0) == AmpsSystem::OrderResult::Invalid);
+    modemcellular::Cause cause = modemcellular::Cause::Normal;
+    CHECK(!h.system.startCall("2162170000", &cause) && cause == modemcellular::Cause::NoChannel);
+    CHECK(h.system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 359);
+}
+
 int main()
 {
+    testVoiceChannelHeld();
     testQueueBehindPage();
     testCombinedBehindPage();
     testCallToPhone();
