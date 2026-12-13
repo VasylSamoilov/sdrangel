@@ -18,6 +18,7 @@
 #include "carrierradio.h"
 
 #include <algorithm>
+#include <numeric>
 #include <cmath>
 
 #include "dsp/interpolator.h"
@@ -160,9 +161,9 @@ double CarrierRadio::mirrorClearance(const std::vector<double>& frequencies, dou
     double nearest = 1e12;
     for (double f : frequencies)
     {
-        for (double g : frequencies) {
-            nearest = std::min(nearest, std::fabs(2.0 * centre - f - g));
-        }
+        nearest = std::accumulate(frequencies.begin(), frequencies.end(), nearest, [centre, f](double room, double g) {
+            return std::min(room, std::fabs(2.0 * centre - f - g));
+        });
     }
     return nearest;
 }
