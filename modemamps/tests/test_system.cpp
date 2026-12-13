@@ -1033,7 +1033,8 @@ static void testRegistrationEndsTransaction()
     FoccMessage m;
     const ReccMessage registration = phone(1, kOrderRegistration, 0, "");
 
-    // paged, waiting for the page response
+    // paged, waiting for the page response: the phone came on line, its call stays; the
+    // registration is confirmed, it is paged again, and its page response gets the voice channel
     {
         Network n;
         Mt mt;
@@ -1042,9 +1043,37 @@ static void testRegistrationEndsTransaction()
         n.system.nextFocc(kCc, m);
         n.system.nextFocc(kCc, m);
         n.system.receivedRecc(kCc, registration);
-        CHECK(mt.failed.size() == 1 && !mt.failed.empty() && mt.failed[0] == modemcellular::Cause::TempFail && n.clears == 0);
+        CHECK(mt.failed.empty() && n.clears == 0 && n.system.transactions().size() == 1);
         CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderRegistration);
-        CHECK(!n.system.nextFocc(kCc, m) && n.system.transactions().empty());
+        CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderPage);
+        n.system.receivedRecc(kCc, phone(0, kOrderPage, 0, ""));
+        CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 356);
+        CHECK(mt.failed.empty());
+    }
+    // the same while its page is on the air: confirmed after it, then paged again
+    {
+        Network n;
+        Mt mt;
+        mtHandlers(n, mt);
+        CHECK(n.system.startCall("2162177526"));
+        n.system.nextFocc(kCc, m);
+        n.system.receivedRecc(kCc, registration);
+        CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderRegistration);
+        CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderPage);
+        CHECK(mt.failed.empty());
+    }
+    // paged, and the phone powers down: the call fails
+    {
+        Network n;
+        Mt mt;
+        mtHandlers(n, mt);
+        CHECK(n.system.startCall("2162177526"));
+        n.system.nextFocc(kCc, m);
+        n.system.nextFocc(kCc, m);
+        ReccMessage powerDown = phone(1, kOrderRegistration, 3, "");
+        powerDown.msgType = 1;
+        n.system.receivedRecc(kCc, powerDown);
+        CHECK(mt.failed.size() == 1 && !mt.failed.empty() && mt.failed[0] == modemcellular::Cause::TempFail && n.clears == 0);
     }
     // in the conversation: cleared, the voice channel off
     {

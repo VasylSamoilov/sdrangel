@@ -116,6 +116,7 @@ struct AmpsSystem::Transaction
     double stStart = -1.0;              // the signalling tone came on, -1 not on
     bool mt = false;                    // a call to the phone, not answered yet
     int pageTry = 1;
+    bool registerAckFirst = false;      // a paged phone registered: its confirmation (order, ordq, msgType) goes before the page
     int alertTry = 1;
     std::string callerId;               // of a call to the phone
     std::string dialled;                // of a call from the phone: the number it dialled
@@ -339,7 +340,33 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         // (553-A 2.6.3.7, 2.6.3.9): the network is told as for any end of the call (a call to the
         // phone not answered yet fails, a call the network knows is cleared); not for a release
         // already told, nor the orders of an idle phone.
-        if (Transaction* old = transactionOf(m.min1, m.min2))
+        // A phone being paged that registers (not a power down) has come on line: the call to it
+        // stays; its registration is confirmed, then it is paged again with all its tries (after the
+        // confirmation it returns to Idle, 2.6.3.9, where a page with its MIN takes it to the System
+        // Access Task with a page response, 2.6.2.2).
+        Transaction* paged = transactionOf(m.min1, m.min2);
+        if (paged && (!paged->mt || m.msgType == 1
+            || (paged->state != State::Page && paged->state != State::PageSend && paged->state != State::PageReply))) {
+            paged = nullptr;
+        }
+        if (paged)
+        {
+            log(subscriber.number(m_config.variant) + ": registers while it is paged, paged again");
+            paged->timer.stop();
+            paged->kind = TimerKind::None;
+            paged->subscriber.esn = m.esn;
+            paged->subscriber.scm = m.scm;
+            paged->channel = channel;
+            paged->pageTry = 1;
+            paged->registerAckFirst = true;
+            paged->msgType = m.msgType;
+            paged->ordq = m.ordq;
+            paged->order = m.order;
+            if (paged->state == State::PageReply) {
+                setState(paged, State::Page);
+            }
+        }
+        else if (Transaction* old = transactionOf(m.min1, m.min2))
         {
             const int on = old->channel;
             const bool voice = voiceRole(on);
@@ -356,10 +383,13 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
                 goIdle(on);
             }
         }
-        Transaction* t = create(subscriber, State::RegisterAck, channel);
-        t->msgType = m.msgType;
-        t->ordq = m.ordq;
-        t->order = m.order;
+        if (!paged)
+        {
+            Transaction* t = create(subscriber, State::RegisterAck, channel);
+            t->msgType = m.msgType;
+            t->ordq = m.ordq;
+            t->order = m.order;
+        }
         if (m.msgType == 1) {
             m_registered.erase(subscriber.number(m_config.variant));
         } else {
@@ -454,6 +484,13 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
                 again = true;
                 break;
             case State::PageSend:
+                // the phone registered while this page was on the air: its confirmation, then
+                // the page again
+                if (t->registerAckFirst)
+                {
+                    setState(t, State::Page);
+                    break;
+                }
                 // sent: the time for the response (8 s, 4 s for the second page), and the
                 // round trip of the radio
                 setState(t, State::PageReply);
@@ -507,6 +544,13 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
             message = FoccMessage::order(si.dcc, s.min1, s.min2, t->order, t->ordq, t->msgType);
             return true;
         case State::Page:
+            if (t->registerAckFirst)
+            {
+                // the registration's confirmation first (the page stays to go next)
+                t->registerAckFirst = false;
+                message = FoccMessage::order(si.dcc, s.min1, s.min2, t->order, t->ordq, t->msgType);
+                return true;
+            }
             setState(t, State::PageSend);
             message = FoccMessage::order(si.dcc, s.min1, s.min2, kOrderPage, 0, 0);
             return true;
