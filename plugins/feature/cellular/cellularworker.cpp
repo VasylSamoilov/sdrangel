@@ -1524,12 +1524,14 @@ void CellularWorker::setSip(const CellularSip& sip)
         sipVoiceMail(number, waiting, newMessages);
     });
     std::string error;
+    // whether a connection before was still ending as this one starts (it may hold the port)
+    reapSip();
+    const bool retiring = !m_sipRetiring.empty();
     if (!m_sipGateway->start(s, error))
     {
         m_sipGateway.reset();
-        // the connection before may still hold the port while it ends: once more a little later
-        reapSip();
-        if (!m_sipRetiring.empty() && !m_sipRetried)
+        // the connection before may have held the port while it ended: once more a little later
+        if (retiring && !m_sipRetried)
         {
             m_sipRetried = true;
             QTimer::singleShot(700, this, [this]() { setSip(m_sip); });
