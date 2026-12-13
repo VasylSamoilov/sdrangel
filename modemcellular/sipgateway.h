@@ -18,6 +18,7 @@
 #ifndef MODEMCELLULAR_SIPGATEWAY_H_
 #define MODEMCELLULAR_SIPGATEWAY_H_
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
@@ -71,6 +72,26 @@ struct MODEMCELLULAR_API SipSettings
     // last one still unanswered when the next is due) "unreachable". 0: none. An account sends
     // none: its registration shows the state.
     int keepAliveSeconds = 60;
+};
+
+// The health of the SIP connection at a glance
+enum class SipHealth
+{
+    Off,        // not started
+    Pending,    // started, not confirmed yet: registering; a trunk before its peer's first answer, or
+                // a trunk whose peer is not checked (no keep-alive, no registration)
+    Ok,         // an account registered; a trunk registered (registering at the peer) or its peer answering
+    Failed      // the start failed (the port), the server's name does not resolve, the registration
+                // was refused or timed out, the peer does not answer
+};
+
+// A trunk's last keep-alive (for a tooltip)
+struct MODEMCELLULAR_API SipKeepAlive
+{
+    bool done = false;                          // one was answered or missed
+    std::chrono::system_clock::time_point at;   // when
+    int code = 0;                               // the answer's status (200, 404 ...), 0: no answer
+    std::string reason;                         // the answer's reason phrase
 };
 
 // The SIP connection of the networks: one SIP stack (UDP) and its own thread; for each network a
@@ -143,6 +164,11 @@ public:
     // 13:42:10)" or "..., peer 192.0.2.7:5060 does not answer (13:43:10)"
     std::string status() const;
     int callCount() const;
+    // From any thread: the health, the SIP calls in progress (ringing or connected), the last
+    // keep-alive of a trunk
+    SipHealth health() const;
+    int activeCalls() const;
+    SipKeepAlive lastKeepAlive() const;
     // the address and port the SIP stack listens on (after start)
     std::string localAddress() const;
     int localPort() const;

@@ -648,7 +648,7 @@ struct SipGateway::Impl
         }
         m_serverName = host;
         if (!m_dnsc || dnsc_query(&m_serverQuery, m_dnsc, host.c_str(), DNS_TYPE_A, DNS_CLASS_IN, true, onServerFound, this) != 0) {
-            setStatus("no server: cannot resolve " + host);
+            serverNotFound(host);
         }
     }
 
@@ -679,7 +679,7 @@ struct SipGateway::Impl
                 return;
             }
         }
-        impl.setStatus("no server: cannot resolve " + impl.m_serverName);
+        impl.serverNotFound(impl.m_serverName);
     }
 
     // the server's address is known: the registration, the keep-alive
@@ -739,9 +739,26 @@ struct SipGateway::Impl
         }
     }
 
+    // the latest word of the peer: it answered (ok) or it did not / it refused
+    void peerSaid(bool ok)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_peerState = ok ? PeerState::Ok : PeerState::Failed;
+    }
+
+    void serverNotFound(const std::string& host)
+    {
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            m_serverFailed = true;
+        }
+        setStatus("no server: cannot resolve " + host);
+    }
+
     // a final answer (code), or none (0): the status shows it; the log when it changes
     void keepAliveDone(int code, const std::string& reason)
     {
+        peerSaid(code != 0);
         const std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
         const std::string peer = ", peer " + saText(m_serverAddress, true);
         const std::string text = code ? peer + " answers (" + std::to_string(code) + ", " + clockText(at) + ")"
@@ -786,6 +803,7 @@ struct SipGateway::Impl
             if (err != 0)
             {
                 char e[64];
+                peerSaid(false);
                 setStatus(std::string("not registered: ") + str_error(err, e, sizeof(e)));
             }
             else
@@ -828,6 +846,7 @@ struct SipGateway::Impl
         }
         std::lock_guard<std::mutex> lock(m_mutex);
         m_callCount = 0;
+        m_activeCalls = 0;
         m_speeches.clear();
     }
 
@@ -1326,6 +1345,8 @@ struct SipGateway::Impl
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_callCount = static_cast<int>(m_calls.size());
+            m_activeCalls = static_cast<int>(std::count_if(m_calls.begin(), m_calls.end(),
+                [](const std::pair<const int, std::unique_ptr<Call>>& c) { return !c.second->ended; }));
         }
         const auto elapsed = std::chrono::steady_clock::now() - m_tickStart;
         const uint64_t due = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() / 20);
@@ -2086,14 +2107,18 @@ struct SipGateway::Impl
         if (err != 0)
         {
             char e[64];
+            impl.peerSaid(false);
             impl.setStatus(std::string("not registered: ") + str_error(err, e, sizeof(e)));
         }
         else if (msg && msg->scode >= 200 && msg->scode < 300)
         {
+            impl.peerSaid(true);
             impl.setStatus("registered at " + impl.m_settings.server + " as " + impl.m_settings.user);
         }
-        else if (msg && msg->scode >= 300 && msg->scode != 401 && msg->scode != 407)
+        else if (msg && msg->scode >= 300)
         {
+            // a challenge comes here only when the stack gives up answering it: refused too
+            impl.peerSaid(false);
             impl.setStatus("not registered: " + std::to_string(msg->scode) + " " + plText(msg->reason));
         }
     }
@@ -2114,6 +2139,13 @@ struct SipGateway::Impl
     std::string m_localText;
     int m_localPort = 0;
     int m_callCount = 0;
+    int m_activeCalls = 0;              // calls not ended (ringing or connected)
+    // the health: the latest word of the peer (its registration, its keep-alive), the server's
+    // name not found, the start failed
+    enum class PeerState { Unknown, Ok, Failed };
+    PeerState m_peerState = PeerState::Unknown;
+    bool m_serverFailed = false;
+    std::atomic<bool> m_startFailed{false};
 
     std::mutex m_opsMutex;              // m_ops
     std::deque<std::function<void()>> m_ops;    // work for the owner's thread
@@ -2198,6 +2230,11 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
     impl.m_keepAliveCode = 0;
     impl.m_keepAliveReason.clear();
     impl.m_keepAliveAt = std::chrono::system_clock::time_point();
+    {
+        std::lock_guard<std::mutex> healthLock(impl.m_mutex);
+        impl.m_peerState = Impl::PeerState::Unknown;
+        impl.m_serverFailed = false;
+    }
     m_thread = std::thread([&impl]() { impl.run(); });
     std::unique_lock<std::mutex> lock(impl.m_readyMutex);
     impl.m_readyChanged.wait(lock, [&impl]() { return impl.m_ready; });
@@ -2206,6 +2243,7 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
         error = impl.m_startError;
         lock.unlock();
         m_thread.join();
+        impl.m_startFailed = true;
         return false;
     }
     return true;
@@ -2213,6 +2251,7 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
 
 void SipGateway::stop()
 {
+    m_impl->m_startFailed = false;
     if (!m_thread.joinable()) {
         return;
     }
@@ -2296,6 +2335,40 @@ std::string SipGateway::status() const
 {
     std::lock_guard<std::mutex> lock(m_impl->m_mutex);
     return m_impl->m_status + m_impl->m_keepAliveText;
+}
+
+SipHealth SipGateway::health() const
+{
+    if (!running()) {
+        return m_impl->m_startFailed ? SipHealth::Failed : SipHealth::Off;
+    }
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    if (m_impl->m_serverFailed) {
+        return SipHealth::Failed;
+    }
+    switch (m_impl->m_peerState)
+    {
+    case Impl::PeerState::Ok: return SipHealth::Ok;
+    case Impl::PeerState::Failed: return SipHealth::Failed;
+    default: return SipHealth::Pending;
+    }
+}
+
+int SipGateway::activeCalls() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    return m_impl->m_activeCalls;
+}
+
+SipKeepAlive SipGateway::lastKeepAlive() const
+{
+    std::lock_guard<std::mutex> lock(m_impl->m_mutex);
+    SipKeepAlive k;
+    k.done = m_impl->m_keepAliveAt.time_since_epoch().count() != 0;
+    k.at = m_impl->m_keepAliveAt;
+    k.code = m_impl->m_keepAliveCode;
+    k.reason = m_impl->m_keepAliveReason;
+    return k;
 }
 
 int SipGateway::callCount() const

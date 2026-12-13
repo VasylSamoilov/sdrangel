@@ -791,10 +791,104 @@ static void testKeepAlive()
     }
 }
 
+static const char *healthText(SipHealth h)
+{
+    switch (h)
+    {
+    case SipHealth::Off: return "off";
+    case SipHealth::Pending: return "pending";
+    case SipHealth::Ok: return "ok";
+    case SipHealth::Failed: return "failed";
+    }
+    return "?";
+}
+
+// The health: off before the start and after the stop; a trunk pending until its peer answers
+// (404 too), failed when it does not; an account pending until registered, failed when refused;
+// failed when the port cannot be had
+static void testHealth()
+{
+    std::printf("health:\n");
+    {
+        Bench bench;
+        Udp peer("127.0.0.1", kPeerPort);
+        CHECK(bench.sip.health() == SipHealth::Off);
+        SipSettings s = Bench::settings();
+        s.keepAliveSeconds = 1;
+        CHECK(bench.start(s));
+        const SipHealth started = bench.sip.health();
+        serve(peer, "OPTIONS", 200, "OK", 500);
+        const SipHealth answered = bench.sip.health();
+        const SipKeepAlive ka200 = bench.sip.lastKeepAlive();
+        serve(peer, "OPTIONS", 404, "Not Found", 1200);
+        const SipHealth answered404 = bench.sip.health();
+        const SipKeepAlive ka404 = bench.sip.lastKeepAlive();
+        serve(peer, "OPTIONS", 0, std::string(), 2200);
+        const SipHealth silent = bench.sip.health();
+        const SipKeepAlive kaNone = bench.sip.lastKeepAlive();
+        bench.sip.stop();
+        std::printf("  trunk: started %s, answered %s (%d %s), 404 %s (%d), silent %s (%d), stopped %s\n", healthText(started),
+            healthText(answered), ka200.code, ka200.reason.c_str(), healthText(answered404), ka404.code, healthText(silent), kaNone.code,
+            healthText(bench.sip.health()));
+        CHECK(started == SipHealth::Pending);
+        CHECK(answered == SipHealth::Ok && ka200.done && ka200.code == 200 && ka200.reason == "OK");
+        CHECK(answered404 == SipHealth::Ok && ka404.code == 404);
+        CHECK(silent == SipHealth::Failed && kaNone.done && kaNone.code == 0);
+        CHECK(bench.sip.health() == SipHealth::Off);
+    }
+    for (const int code : {200, 403})
+    {
+        Bench bench;
+        Udp peer("127.0.0.1", kPeerPort);
+        SipSettings s = Bench::settings();
+        s.mode = SipSettings::Mode::Account;
+        s.user = "1000";
+        CHECK(bench.start(s));
+        const SipHealth started = bench.sip.health();
+        const int registers = serve(peer, "REGISTER", code, code == 200 ? "OK" : "Forbidden", 500);
+        std::printf("  account, REGISTER answered %d: started %s, then %s; %s\n", code, healthText(started),
+            healthText(bench.sip.health()), bench.sip.status().c_str());
+        CHECK(registers >= 1);
+        CHECK(started == SipHealth::Pending);
+        CHECK(bench.sip.health() == (code == 200 ? SipHealth::Ok : SipHealth::Failed));
+    }
+    {
+        Bench bench;
+        Udp taken("127.0.0.1", kGatewayPort);   // the SIP port is not free
+        std::string error;
+        CHECK(!bench.sip.start(Bench::settings(), error));
+        std::printf("  port taken: %s (%s)\n", healthText(bench.sip.health()), error.c_str());
+        CHECK(bench.sip.health() == SipHealth::Failed);
+        bench.sip.stop();
+        CHECK(bench.sip.health() == SipHealth::Off);
+    }
+}
+
+// The SIP calls in progress: a call in counts while it rings and talks, not after
+static void testActiveCalls()
+{
+    std::printf("active calls:\n");
+    Bench bench;
+    Udp peer("127.0.0.1", kPeerPort);
+    CHECK(bench.start(Bench::settings()));
+    const int before = bench.sip.activeCalls();
+    int ringing = -1;
+    CHECK(callIn(bench, peer, "active1", 35090, [&]() { ringing = bench.sip.activeCalls(); }));
+    bench.turns(100);
+    const int talking = bench.sip.activeCalls();
+    bench.system.release(bench.phone.ref, Cause::Normal);
+    bench.turns(300);
+    std::printf("  before %d, ringing %d, talking %d, after %d\n", before, ringing, talking, bench.sip.activeCalls());
+    CHECK(before == 0 && ringing == 1 && talking == 1);
+    CHECK(bench.sip.activeCalls() == 0);
+}
+
 int main()
 {
     testServerByName();
     testKeepAlive();
+    testHealth();
+    testActiveCalls();
     testStereoSkipped();
     testUriUser();
     testRtpSource();
