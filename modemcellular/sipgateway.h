@@ -77,8 +77,10 @@ struct MODEMCELLULAR_API SipSettings
 // Threads: start(), stop(), addNetwork(), removeNetwork() and pump() from one thread, the owner's:
 // the thread that runs the networks. The SIP thread never calls into a network: what it has for a
 // router (a call coming in, ringing, answered, ended) and the speech wait for pump(), which the
-// owner calls for each network with each block of its audio, as for the console. The legs take
-// the router's calls and pass them to the SIP thread. start() returns once the stack listens (a
+// owner calls for each network with each block of its audio, as for the console. Without a pump
+// for 1 s (the networks stopped) calls, messages and notices that come in are refused (503), as
+// are those still waiting for the owner. The legs take the router's calls and pass them to the
+// SIP thread. start() returns once the stack listens (a
 // server by name is resolved after); stop() takes at most about 0.5 s. The events come from the
 // SIP thread.
 class MODEMCELLULAR_API SipGateway

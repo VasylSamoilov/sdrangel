@@ -554,6 +554,69 @@ static void testStopReleases()
     }
 }
 
+// the answers that came within ms (no turns of the owner meanwhile)
+static void waitAnswers(const Udp& peer, Answers& got, int ms)
+{
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    std::string data;
+    while (std::chrono::steady_clock::now() < end)
+    {
+        if (peer.receive(data, 20)) {
+            got.all.push_back(data);
+        }
+    }
+}
+
+// The network attached but not running (nobody pumps): what needs its owner is refused at once
+// (503), not left waiting; and what came while it ran and waits when it stops is refused soon
+// (503), and not done when it runs again
+static void testOwnerSilent()
+{
+    std::printf("the owner does not run:\n");
+    Bench bench;
+    int delivered = 0;
+    bench.sip.setMessageHandler([&](const std::string&, const std::string&, const std::string&, std::string& reason) {
+        delivered++;
+        reason = "Accepted";
+        return 202;
+    });
+    Udp peer("127.0.0.1", kPeerPort);
+    CHECK(bench.start(Bench::settings()));
+
+    // never pumped
+    Answers message1, invite1;
+    peer.send("127.0.0.1", kGatewayPort, request("MESSAGE", "3222222", "silent1", 1, "text/plain;charset=UTF-8", "hello"));
+    waitAnswers(peer, message1, 1000);
+    std::printf("  a message, never pumped: %s\n", message1.all.empty() ? "no answer" : firstLine(message1.all.back()).c_str());
+    CHECK(!message1.with(503).empty());
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "silent2", 1, "application/sdp",
+        offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+    waitAnswers(peer, invite1, 1000);
+    std::printf("  a call, never pumped: %s\n", invite1.all.empty() ? "no answer" : firstLine(invite1.all.back()).c_str());
+    CHECK(!invite1.with(503).empty());
+
+    // pumped once, then not: what came is refused after a while, and not done later
+    Answers message2;
+    bench.turns(20);
+    peer.send("127.0.0.1", kGatewayPort, request("MESSAGE", "3222222", "silent3", 1, "text/plain;charset=UTF-8", "hello"));
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "silent4", 1, "application/sdp",
+        offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+    waitAnswers(peer, message2, 3000);
+    for (const std::string& a : message2.all) {
+        std::printf("  pumped once, then not: %s\n", firstLine(a).c_str());
+    }
+    bool message503 = false, invite503 = false;
+    for (const std::string& a : message2.all)
+    {
+        message503 = message503 || (a.compare(0, 12, "SIP/2.0 503 ") == 0 && a.find(" MESSAGE\r\n") != std::string::npos);
+        invite503 = invite503 || (a.compare(0, 12, "SIP/2.0 503 ") == 0 && a.find(" INVITE\r\n") != std::string::npos);
+    }
+    CHECK(message503 && invite503);
+    bench.turns(200);
+    std::printf("  running again: %d messages delivered, the phone was called %d times\n", delivered, bench.phone.setups);
+    CHECK(delivered == 0 && bench.phone.setups == 0);
+}
+
 int main()
 {
     testStereoSkipped();
@@ -561,6 +624,7 @@ int main()
     testRtpSource();
     testRtpLatch();
     testStopReleases();
+    testOwnerSilent();
 
     if (g_failures == 0) {
         std::printf("all sip peer tests passed\n");

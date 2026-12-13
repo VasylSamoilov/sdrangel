@@ -216,10 +216,22 @@ constexpr size_t kMaxWaiting = 4000;        // 500 ms
 constexpr size_t kPrime = 2 * kAudioFrameSamples;
 constexpr int kKeyEventFrames = 5;          // a key out as an event of 100 ms
 
-// a short message that came in: waiting for the owner, taken by it, or refused by the SIP thread
-constexpr int kMessageWaiting = 0;
-constexpr int kMessageTaken = 1;
-constexpr int kMessageRefused = 2;
+// a short message or a call that came in: waiting for the owner, taken by it, or refused by the
+// SIP thread
+constexpr int kWaiting = 0;
+constexpr int kTaken = 1;
+constexpr int kRefused = 2;
+
+// The owner runs while it pumps (each block of a network's audio, tens of ms): without a pump for
+// this long what needs it is refused (503), not left waiting
+constexpr int64_t kOwnerSilenceMs = 1000;
+// the work that may wait for the owner: above it what comes in is refused (503)
+constexpr size_t kMaxOps = 1000;
+
+int64_t nowMs()
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 } // namespace
 
@@ -262,7 +274,7 @@ struct SipGateway::Impl
         std::string peer;                   // for the log: "615 -> 3726136"
         // who answers it: the owner (taken: it delivers it) or the SIP thread (refused before the
         // owner took it: the owner leaves it)
-        std::shared_ptr<std::atomic<int>> state = std::make_shared<std::atomic<int>>(kMessageWaiting);
+        std::shared_ptr<std::atomic<int>> state = std::make_shared<std::atomic<int>>(kWaiting);
     };
 
     // a short message going out, until its final answer
@@ -346,6 +358,9 @@ struct SipGateway::Impl
         CallRef ref = 0;
         bool outgoing = false;
         bool placing = false;               // incoming: the owner places it in a network (no ref yet)
+        // placing: who decides it, the owner (taken: it places it) or the SIP thread (refused
+        // before the owner took it: the owner leaves it)
+        std::shared_ptr<std::atomic<int>> placingState = std::make_shared<std::atomic<int>>(kWaiting);
         std::string peer;                   // for the log: "+441234 -> 3222222"
         struct sipsess *sess = nullptr;
         struct sdp_session *sdp = nullptr;
@@ -411,6 +426,23 @@ struct SipGateway::Impl
         m_ops.push_back(std::move(work));
     }
 
+    // the owner pumped lately
+    bool ownerRuns() const
+    {
+        const int64_t pumped = m_pumpedAt.load();
+        return pumped != 0 && nowMs() - pumped <= kOwnerSilenceMs;
+    }
+
+    // what comes in for the owner may wait for it: it runs, and not too much waits already
+    bool ownerTakes()
+    {
+        if (!ownerRuns()) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(m_opsMutex);
+        return m_ops.size() < kMaxOps;
+    }
+
     void event(int network, const std::string& text)
     {
         if (m_events) {
@@ -447,6 +479,7 @@ struct SipGateway::Impl
 
     void pump(int network, int count)
     {
+        m_pumpedAt = nowMs();
         std::deque<std::function<void()>> ops;
         {
             std::lock_guard<std::mutex> lock(m_opsMutex);
@@ -940,6 +973,8 @@ struct SipGateway::Impl
         m_stopping = true;
         for (auto& c : m_calls)
         {
+            // a call the owner has not placed yet is not placed
+            c.second->placingState->store(kRefused);
             if (!c.second->ended)
             {
                 hangUp(*c.second, Cause::TempFail);
@@ -951,7 +986,7 @@ struct SipGateway::Impl
         std::vector<int> waiting;
         for (const auto& m : m_inMessages)
         {
-            m.second.state->store(kMessageRefused);
+            m.second.state->store(kRefused);
             waiting.push_back(m.first);
         }
         for (int id : waiting) {
@@ -1144,6 +1179,9 @@ struct SipGateway::Impl
     void tick()
     {
         freeDead();
+        if (!ownerRuns()) {
+            refuseWaiting();
+        }
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             m_callCount = static_cast<int>(m_calls.size());
@@ -1157,6 +1195,33 @@ struct SipGateway::Impl
         {
             frame();
             m_frames++;
+        }
+    }
+
+    // The owner does not run (its networks stopped): the messages and calls that wait for it and
+    // that it has not taken are refused (503); its work for them, done when it runs again, leaves them
+    void refuseWaiting()
+    {
+        std::vector<int> refused;
+        for (const auto& m : m_inMessages)
+        {
+            int waiting = kWaiting;
+            if (m.second.state->compare_exchange_strong(waiting, kRefused)) {
+                refused.push_back(m.first);
+            }
+        }
+        for (int id : refused) {
+            messageAnswer(id, 503, "Service Unavailable");
+        }
+        for (auto& entry : m_calls)
+        {
+            Call& c = *entry.second;
+            int waiting = kWaiting;
+            if (c.placing && !c.ended && c.placingState->compare_exchange_strong(waiting, kRefused))
+            {
+                sipsess_reject(c.sess, 503, "Service Unavailable", nullptr);
+                endCall(c, false, Cause::TempFail, "refused: the network does not run");
+            }
         }
     }
 
@@ -1471,13 +1536,14 @@ struct SipGateway::Impl
             sip_treply(nullptr, m_sip, msg, 489, "Bad Event");
             return;
         }
-        // no network on the air: nobody to tell (the work for the owner would wait without end)
+        // no network on the air (none, or the owner does not run them): nobody to tell (the work
+        // for the owner would wait without end)
         bool networks;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
             networks = !m_networks.empty();
         }
-        if (m_stopping || !networks)
+        if (m_stopping || !networks || !ownerTakes())
         {
             sip_treply(nullptr, m_sip, msg, 503, "Service Unavailable");
             return;
@@ -1569,7 +1635,8 @@ struct SipGateway::Impl
             std::lock_guard<std::mutex> lock(m_mutex);
             networks = !m_networks.empty();
         }
-        if (m_stopping || !networks || !m_messageHandler)
+        // nobody delivers it now: no network, no handler, or the owner does not run
+        if (m_stopping || !networks || !m_messageHandler || !ownerTakes())
         {
             sip_treply(nullptr, m_sip, msg, 503, "Service Unavailable");
             return;
@@ -1611,8 +1678,8 @@ struct SipGateway::Impl
         const std::shared_ptr<std::atomic<int>> state = m.state;
         toOwner([this, id, from, number, body, state]() {
             // refused meanwhile (SIP stopped): not delivered
-            int waiting = kMessageWaiting;
-            if (!state->compare_exchange_strong(waiting, kMessageTaken)) {
+            int waiting = kWaiting;
+            if (!state->compare_exchange_strong(waiting, kTaken)) {
                 return;
             }
             Command done;
@@ -1761,7 +1828,8 @@ struct SipGateway::Impl
             std::lock_guard<std::mutex> lock(m_mutex);
             networks = !m_networks.empty();
         }
-        if (m_stopping || !networks)
+        // nobody places it now: no network, or the owner does not run
+        if (m_stopping || !networks || !ownerTakes())
         {
             sip_treply(nullptr, m_sip, msg, 503, "Service Unavailable");
             return;
@@ -1806,7 +1874,13 @@ struct SipGateway::Impl
         // dialplan takes the number (the rules may page, ask the book: the owner's thread)
         const int id = c.id;
         const int chosen = m_settings.incomingNetwork;
-        toOwner([this, id, chosen, caller, number]() {
+        const std::shared_ptr<std::atomic<int>> state = c.placingState;
+        toOwner([this, id, chosen, caller, number, state]() {
+            // refused meanwhile (the owner did not run, SIP stopped): not placed
+            int waiting = kWaiting;
+            if (!state->compare_exchange_strong(waiting, kTaken)) {
+                return;
+            }
             Command done;
             done.kind = Command::SetupDone;
             done.call = id;
@@ -1895,6 +1969,7 @@ struct SipGateway::Impl
 
     std::mutex m_opsMutex;              // m_ops
     std::deque<std::function<void()>> m_ops;    // work for the owner's thread
+    std::atomic<int64_t> m_pumpedAt{0}; // the last pump (ms, steady clock), 0: none
 
     std::mutex m_postMutex;             // m_mq
     struct mqueue *m_mq = nullptr;
