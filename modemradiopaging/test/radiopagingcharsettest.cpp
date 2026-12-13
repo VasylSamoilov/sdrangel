@@ -106,6 +106,20 @@ int main()
             && (decodeText(*gsm, "\x1B") == "<0x1B>"), "NMT: CR LF one-line symbols, the control characters taken; the escape no character");
         encode(gsm, "\xD0\x96", &ok);
         check(!ok, "NMT GSM: no Cyrillic");
+        // the GSM extension table (3GPP TS 23.038 6.2.1.1) after the escape 0x1B: a listed code its character, the
+        // escape twice a space, another code its own character; in the 8-bit sets one code a character (Annex 24 4.3)
+        check((decodeText(*gsm, "a\x1B\x14" "b\x1B\x65\x1B\x28\x1B\x0A") == "a^b\xE2\x82\xAC{\xE2\x90\x8C")
+            && (decodeText(*gsm, "\x1B\x1B" "A\x1B" "A") == " AA") && (decodeText(*gsm, "A\x1B") == "A<0x1B>"),
+            "NMT GSM: the extension table after the escape, the escape twice a space, an unlisted code its own character");
+        check((encode(gsm, "^{}\\[~]|\xE2\x82\xAC\f") == std::vector<uint8_t>({0x1B, 0x14, 0x1B, 0x28, 0x1B, 0x29, 0x1B, 0x2F, 0x1B, 0x3C,
+            0x1B, 0x3D, 0x1B, 0x3E, 0x1B, 0x40, 0x1B, 0x65, 0x1B, 0x0A})) && (encode(gsm, " ") == std::vector<uint8_t>({0x20})),
+            "NMT GSM: the characters of the extension table as the escape and their code, a space as a space");
+        encode(set0, "^", &ok);
+        check(!ok && (decodeText(*set0, "\x1B\x14") == "<0x1B>\xCE\x9B"), "NMT set 0: no extension table, the escape no character");
+        {
+            RadioPagingCustomCodepage custom("nmt", "");
+            check(decodeText(custom.codepage(), "\x1B\x14") == "^", "NMT custom codepage: the extension table of its GSM table");
+        }
 
         // an NMT SMS record of the cellular tester recodes with another codepage (Message Center)
         MessageRecord sms;
@@ -119,6 +133,9 @@ int main()
         check((RadioPagingRecode::types(sms) == QStringList({"alphanumeric"}))
             && RadioPagingRecode::redecode(sms, set0->key(), "alphanumeric", recoded, error) && (recoded.m_text == "A\xD0\x92"),
             "NMT SMS record: recoded from GSM to set 0");
+        sms.m_protocolData.insert("alpha_codes", QString("1b14411b65"));
+        check(RadioPagingRecode::redecode(sms, gsm->key(), "alphanumeric", recoded, error) && (recoded.m_text == QString::fromUtf8("^A\xE2\x82\xAC")),
+            "NMT SMS record: recoded with its GSM codepage, the extension characters kept");
     }
     {
         QString text = "ab<0x03>c<...>", status = ".cXXXXXX.XXXXX";

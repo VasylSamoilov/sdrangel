@@ -413,6 +413,11 @@ public:
     static void webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& response, const CellularSettings& settings);
     void webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) const;
     void webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSDRangel::SWGFeatureSettings& response);
+    // The phones of a book as the mobiles of the response, and the mobiles of a request merged into a
+    // book (the fields given are typed); true if a phone was given. Also of presets (CellularWebAPIAdapter).
+    static void webapiFormatBook(SWGSDRangel::SWGFeatureSettings& response, const modemnmt::NmtPhoneBook& book);
+    static bool webapiUpdateBook(modemnmt::NmtPhoneBook& book, const QStringList& featureSettingsKeys,
+        SWGSDRangel::SWGFeatureSettings& response);
     // The keys are those of the top level. A network in the list takes the fields it has; the
     // others come from the network with its id, or from the defaults for a new id.
     static void webapiUpdateFeatureSettings(CellularSettings& settings, const QStringList& featureSettingsKeys,

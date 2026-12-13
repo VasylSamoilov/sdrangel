@@ -1240,6 +1240,12 @@ int Cellular::webapiSettingsGet(SWGSDRangel::SWGFeatureSettings& response, QStri
 // the book of phones, from the book (not from settings)
 void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) const
 {
+    QMutexLocker locker(&m_bookMutex);
+    webapiFormatBook(response, m_book);
+}
+
+void Cellular::webapiFormatBook(SWGSDRangel::SWGFeatureSettings& response, const modemnmt::NmtPhoneBook& book)
+{
     using F = modemnmt::NmtPhoneRecord;
     SWGSDRangel::SWGCellularSettings *s = response.getCellularSettings();
     QList<SWGSDRangel::SWGCellularMobile*> *list = s->getMobiles();
@@ -1254,8 +1260,7 @@ void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) co
         list = new QList<SWGSDRangel::SWGCellularMobile*>();
         s->setMobiles(list);
     }
-    QMutexLocker locker(&m_bookMutex);
-    for (const modemnmt::NmtPhoneRecord *r : m_book.all())
+    for (const modemnmt::NmtPhoneRecord *r : book.all())
     {
         SWGSDRangel::SWGCellularMobile *m = new SWGSDRangel::SWGCellularMobile();
         QStringList typed;
@@ -1294,48 +1299,56 @@ void Cellular::webapiFormatMobiles(SWGSDRangel::SWGFeatureSettings& response) co
 // is not in the settings, so no network starts again for it.
 void Cellular::webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSDRangel::SWGFeatureSettings& response)
 {
+    bool changed;
+    {
+        QMutexLocker locker(&m_bookMutex);
+        changed = webapiUpdateBook(m_book, featureSettingsKeys, response);
+    }
+    // this runs on the web API's thread: the records go to the GUI and the worker from the feature's
+    // thread, where the worker is made and deleted (a book replace with no bytes sends the book)
+    if (changed) {
+        getInputMessageQueue()->push(MsgBookReplace::create(QByteArray()));
+    }
+}
+
+bool Cellular::webapiUpdateBook(modemnmt::NmtPhoneBook& book, const QStringList& featureSettingsKeys,
+    SWGSDRangel::SWGFeatureSettings& response)
+{
     using F = modemnmt::NmtPhoneRecord;
     SWGSDRangel::SWGCellularSettings *s = response.getCellularSettings();
 
     if (!featureSettingsKeys.contains("mobiles") || !s->getMobiles()) {
-        return;
+        return false;
     }
-    std::vector<modemnmt::NmtPhoneRecord> changed;
+    bool changed = false;
+    const QList<SWGSDRangel::SWGCellularMobile*>& list = *s->getMobiles();
+    for (int i = 0; i < list.size(); i++)
     {
-        QMutexLocker locker(&m_bookMutex);
-        const QList<SWGSDRangel::SWGCellularMobile*>& list = *s->getMobiles();
-        for (int i = 0; i < list.size(); i++)
-        {
-            SWGSDRangel::SWGCellularMobile *m = list[i];
-            const QString number = m->getNumber() ? m->getNumber()->trimmed() : QString();
-            // system as a network's: 0 NMT-450, 1 NMT-900 (7 digits), 2 AMPS, 3 TACS, 4 JTACS (10 digits)
-            const modemcellular::Standard system = CellularNetworkSettings::standardOf(m->getSystem());
-            if (number.size() != (modemcellular::ampsFamily(system) ? 10 : 7) || number.contains(QRegularExpression("[^0-9]"))) {
-                continue;
-            }
-            const std::string n = number.toStdString();
-            const auto given = [&](const char *field) {
-                return featureSettingsKeys.contains(QString("mobiles[%1].%2").arg(i).arg(field));
-            };
-            const std::pair<F::Field, QString*> fields[] = {
-                {F::Name, m->getName()}, {F::Notes, m->getNotes()}, {F::Password, m->getPassword()},
-                {F::SmsCentre, m->getSmsCentre()}, {F::VoiceMail, m->getVoiceMail()}, {F::VoiceMailCode, m->getVoiceMailCode()}
-            };
-            m_book.record(system, n);
-            for (const auto& f : fields)
-            {
-                if (given(F::fieldName(f.first)) && f.second) {
-                    m_book.edit(system, n, f.first, f.second->trimmed().toStdString());
-                }
-            }
-            changed.push_back(*m_book.find(system, n));
+        SWGSDRangel::SWGCellularMobile *m = list[i];
+        const QString number = m->getNumber() ? m->getNumber()->trimmed() : QString();
+        // system as a network's: 0 NMT-450, 1 NMT-900 (7 digits), 2 AMPS, 3 TACS, 4 JTACS (10 digits)
+        const modemcellular::Standard system = CellularNetworkSettings::standardOf(m->getSystem());
+        if (number.size() != (modemcellular::ampsFamily(system) ? 10 : 7) || number.contains(QRegularExpression("[^0-9]"))) {
+            continue;
         }
+        const std::string n = number.toStdString();
+        const auto given = [&](const char *field) {
+            return featureSettingsKeys.contains(QString("mobiles[%1].%2").arg(i).arg(field));
+        };
+        const std::pair<F::Field, QString*> fields[] = {
+            {F::Name, m->getName()}, {F::Notes, m->getNotes()}, {F::Password, m->getPassword()},
+            {F::SmsCentre, m->getSmsCentre()}, {F::VoiceMail, m->getVoiceMail()}, {F::VoiceMailCode, m->getVoiceMailCode()}
+        };
+        book.record(system, n);
+        for (const auto& f : fields)
+        {
+            if (given(F::fieldName(f.first)) && f.second) {
+                book.edit(system, n, f.first, f.second->trimmed().toStdString());
+            }
+        }
+        changed = true;
     }
-    // this runs on the web API's thread: the records go to the GUI and the worker from the feature's
-    // thread, where the worker is made and deleted (a book replace with no bytes sends the book)
-    if (!changed.empty()) {
-        getInputMessageQueue()->push(MsgBookReplace::create(QByteArray()));
-    }
+    return changed;
 }
 
 int Cellular::webapiSettingsPutPatch(bool force, const QStringList& featureSettingsKeys,

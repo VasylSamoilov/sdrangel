@@ -358,6 +358,48 @@ static void testLevel()
     }
 }
 
+// The time (s) the envelope of the stream takes from one level to the other, -1 if it does not pass both
+static double transition(const std::vector<std::complex<float>>& s, double rate, double from, double to)
+{
+    long first = -1;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        const double v = std::abs(s[i]);
+        if (first < 0 && ((from > to) ? v < from : v > from)) {
+            first = static_cast<long>(i);
+        }
+        if (first >= 0 && ((from > to) ? v < to : v > to)) {
+            return static_cast<double>(static_cast<long>(i) - first) / rate;
+        }
+    }
+    return -1.0;
+}
+
+// The only carrier comes up from silence and goes down to silence along its ramp (a block of 10 ms),
+// not as a step at full level
+static void testRampToSilence()
+{
+    const double rate = 960000.0;
+    const double full = CarrierRadio::kTxLevel;
+    CarrierTransmitter tx(rate);
+    std::vector<std::complex<float>> s(static_cast<size_t>(rate * 0.1));
+
+    tx.setAudioSource([](size_t, float* a, size_t n) { std::fill(a, a + n, 0.0f); });   // no deviation: a steady envelope
+    tx.setCarriers({{1, 0.0, 9000.0, 25000.0}});
+    tx.pull(s.data(), s.size());
+    const double up = transition(s, rate, 0.1 * full, 0.9 * full);
+    tx.pull(s.data(), s.size());
+    const double steady = std::abs(s[s.size() / 2]);
+    tx.setCarriers({});
+    tx.pull(s.data(), s.size());
+    const double down = transition(s, rate, 0.9 * full, 0.1 * full);
+    std::printf("ramp: up %.2f ms, down %.2f ms, steady level %.3f\n", up * 1e3, down * 1e3, steady);
+    CHECK(std::fabs(steady - full) < 0.05 * full);
+    CHECK(up > 0.004 && up < 0.010);        // 0.1 to 0.9 of a raised cosine over 10 ms: 5.9 ms
+    CHECK(down > 0.004 && down < 0.010);
+    CHECK(std::abs(s.back()) == 0.0f);
+}
+
 // Without carriers the clock keeps the remainder of the decimation.
 static void testIdleClock()
 {
@@ -541,6 +583,7 @@ int main()
     }
     testNoCarriers();
     testLevel();
+    testRampToSilence();
     testIdleClock();
     testChangeOthers();
 

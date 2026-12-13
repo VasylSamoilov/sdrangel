@@ -654,9 +654,12 @@ void CarrierTransmitter::renderBlock()
         for (size_t i = 0; i < n; i++)
         {
             const double rise = m_rise[i];
-            const double weights = static_cast<double>(on) + static_cast<double>(up) * rise + static_cast<double>(down) * (1.0 - rise);
+            // the shares of the carriers, at least one carrier's: from or to no carrier at all, the
+            // ramps come from or go to silence instead of the last carrier keeping the full level
+            const double weights = std::max(1.0,
+                static_cast<double>(on) + static_cast<double>(up) * rise + static_cast<double>(down) * (1.0 - rise));
             const double weight = c.ramp == Carrier::Ramp::On ? 1.0 : (c.ramp == Carrier::Ramp::Up ? rise : 1.0 - rise);
-            const float level = weights > 0.0 ? static_cast<float>(CarrierRadio::kTxLevel * weight / weights) : 0.0f;
+            const float level = static_cast<float>(CarrierRadio::kTxLevel * weight / weights);
             m_pending[start + i] += m_up[i] * c.nco.next() * level;
         }
         if (c.ramp == Carrier::Ramp::Up) {

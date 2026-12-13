@@ -18,12 +18,12 @@
 // The character sets of NMT SMS, NMT Doc 450-3/900-3 Annex 24 v.8.0 (1998), as printed there: TP-DCS 0x00 the
 // Default GSM Alphabet (7 bits, 2.2.3.10, 4.2), TP-DCS 0x30 + n NMT Character Set n (8 bits, one code a character,
 // 4.3): set 0 Cyrillic (4.3.1), 1 Baltic (4.3.2), 2 Central (4.3.3), 3 Western (4.3.4), 4 Thai (4.3.5). 0x00-0x7F of
-// every 8-bit set is the GSM default alphabet. The escape 0x1B to the GSM extension table (a character of two codes)
-// is no character here: the SMS coding handles it. Codes the standard does not print have no glyph; rows printed
-// "<... is also included in GSM Set>" (set 2 0x82, set 3 0x83 0xA0 0xA4 0xAD) hold that letter, encoding takes its GSM
-// code (the first). CR and LF are shown as their symbols (U+240D, U+240A), so a message is one line; the control
-// characters are taken for them when encoding. An NMT-450 phone (Ukrainian firmware) read on air shows set 0 code for
-// code.
+// every 8-bit set is the GSM default alphabet. The escape 0x1B is no character of its own: in the Default GSM
+// Alphabet the GSM extension table follows it (a character of two codes, below), the 8-bit sets have none. Codes the
+// standard does not print have no glyph; rows printed "<... is also included in GSM Set>" (set 2 0x82, set 3 0x83
+// 0xA0 0xA4 0xAD) hold that letter, encoding takes its GSM code (the first). CR and LF are shown as their symbols
+// (U+240D, U+240A), so a message is one line; the control characters are taken for them when encoding. An NMT-450
+// phone (Ukrainian firmware) read on air shows set 0 code for code.
 
 #include "radiopagingcharsettables.h"
 
@@ -258,9 +258,19 @@ const RadioPagingCharset::Entry thai[256] = {
 
 #undef NMT_GSM_DEFAULT
 
+// The GSM extension table (3GPP TS 23.038 6.2.1.1), after the escape 0x1B in the Default GSM Alphabet only: the
+// 8-bit NMT sets have one character per octet (Annex 24 4.3). The form feed is shown as its symbol (U+240C), as CR
+// and LF; the escape twice is a space until another table is defined there.
+const RadioPagingCharset::Escape gsmExtension[] = {
+    {0x0A, {"\xE2\x90\x8C" /* U+240C symbol for form feed */, "\f"}}, {0x14, {"^"}}, {0x1B, {" "}},
+    {0x28, {"{"}}, {0x29, {"}"}}, {0x2F, {"\\"}}, {0x3C, {"["}}, {0x3D, {"~"}}, {0x3E, {"]"}}, {0x40, {"|"}},
+    {0x65, {"\xE2\x82\xAC" /* U+20AC */}}
+};
+
 } // namespace
 
-const RadioPagingCharset::Table RadioPagingCharsetTables::nmtGsm = {7, gsm};
+const RadioPagingCharset::Table RadioPagingCharsetTables::nmtGsm = {7, gsm, 0x1B, gsmExtension,
+    static_cast<int>(sizeof(gsmExtension) / sizeof(gsmExtension[0]))};
 const RadioPagingCharset::Table RadioPagingCharsetTables::nmtCyrillic = {8, cyrillic};
 const RadioPagingCharset::Table RadioPagingCharsetTables::nmtBaltic = {8, baltic};
 const RadioPagingCharset::Table RadioPagingCharsetTables::nmtCentral = {8, central};

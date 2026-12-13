@@ -380,8 +380,12 @@ private:
     void flushQuietTraces(Network& n);
     // a phone in a frame of a carrier, if the frame was for that carrier and carries an identity
     void notePhone(Network& n, size_t index, const modemnmt::Frame& frame, double quality);
-    // what the phones show of themselves, by number; kept while the worker runs, over restarts of networks
-    modemnmt::NmtPhoneInfo& known(const std::string& number) { return m_known[number]; }
+    // what the phones show of themselves, by system and number (NMT-450 and NMT-900 phones may share a
+    // number); kept while the worker runs, over restarts of networks
+    modemnmt::NmtPhoneInfo& known(const Network& n, const std::string& number) { return m_known[knownKey(n, number)]; }
+    static std::pair<int, std::string> knownKey(const Network& n, const std::string& number) {
+        return std::make_pair(static_cast<int>(n.config.system), number);
+    }
     static void trafficArea(const Network& n, int& y1, int& area);
     void action(const Cellular::MsgAction& action);
     // listening in: mode 0 off, 1 both sides (phone left), 2 from the phone, 3 to the phone
@@ -461,17 +465,17 @@ private:
     bool m_direct;                              // in a blocking call of the feature
     std::map<ChannelAPI*, std::unique_ptr<Radio>> m_radios;
     std::vector<std::unique_ptr<Network>> m_networks;
-    std::map<std::string, modemnmt::NmtPhoneInfo> m_known;
-    std::map<std::pair<int, std::string>, std::string> m_smsCentres;   // of the phones, from the book    // touch tones in the speech of the phones (DTMF), by number: the keys of a group are logged
-    // together when the phone sent no key for a while
+    std::map<std::pair<int, std::string>, modemnmt::NmtPhoneInfo> m_known;     // by NMT system and number
+    std::map<std::pair<int, std::string>, std::string> m_smsCentres;   // of the phones, from the book
+    // touch tones in the speech of the phones (DTMF), by network id and number: the keys of a group are
+    // logged together when the phone sent no key for a while
     struct ToneListener
     {
         std::unique_ptr<DVDTMF::Detector> detector;
         std::string keys;
-        int network = 0;
         qint64 lastMs = 0;
     };
-    std::map<std::string, ToneListener> m_tones;
+    std::map<std::pair<int, std::string>, ToneListener> m_tones;
     void flushTones(bool all);
     // short messages the centre keeps for a phone (by its number) until the phone fetches them
     std::map<std::string, std::deque<modemnmt::SmsDeliver>> m_held;

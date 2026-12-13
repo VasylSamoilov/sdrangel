@@ -21,8 +21,6 @@
 
 #include <QStringList>
 
-#include "nmtsms.h"
-
 namespace CellularSmsText
 {
 
@@ -73,18 +71,17 @@ bool encode(const RadioPagingCharset::Codepage& codepage, const QString& text, s
         }
         else
         {
-            // the character: a UTF-8 sequence; the GSM extension table (escape and code) has some ASCII
-            pos = start + 1;
-            while (pos < utf8.size() && (static_cast<uint8_t>(utf8[pos]) & 0xc0) == 0x80) {
-                pos++;
-            }
+            // the character (encodeOne passed it): one of two codes, the escape and the code after it
+            // (the GSM extension table of the Default GSM Alphabet), or none of this codepage
             const std::string character = utf8.substr(start, pos - start);
-            gsm = modemnmt::smsGsmEncode(character);
-            if (gsm.size() != 2 || gsm[0] != 0x1b)
+            const int escaped = RadioPagingCharset::encodeEscaped(codepage, character);
+            if (escaped < 0)
             {
                 bad = QString::fromStdString(character);
                 return false;
             }
+            gsm.push_back(static_cast<uint8_t>(codepage.m_table->m_escape));
+            gsm.push_back(static_cast<uint8_t>(escaped));
         }
         for (uint8_t c : gsm)
         {
@@ -97,30 +94,7 @@ bool encode(const RadioPagingCharset::Codepage& codepage, const QString& text, s
 
 QString decode(const RadioPagingCharset::Codepage& codepage, const std::vector<uint8_t>& codes)
 {
-    QString text;
-
-    for (size_t i = 0; i < codes.size(); i++)
-    {
-        const uint8_t c = codes[i];
-        const char *glyph = (c < codepage.codes()) ? codepage.glyph(c) : nullptr;
-
-        if (c == 0x1b && i + 1 < codes.size())
-        {
-            const std::string extension = modemnmt::smsGsmDecode(std::vector<uint8_t>{c, codes[i + 1]});
-            if (!extension.empty() && extension != "?")
-            {
-                text += QString::fromStdString(extension);
-                i++;
-                continue;
-            }
-        }
-        if (glyph) {
-            text += QString::fromUtf8(glyph);
-        } else {
-            text += QString::asprintf("<0x%02X>", c);
-        }
-    }
-    return text;
+    return QString::fromStdString(RadioPagingCharset::decode(codepage, codes));
 }
 
 QString decode(uint8_t dcs, const std::vector<uint8_t>& codes)

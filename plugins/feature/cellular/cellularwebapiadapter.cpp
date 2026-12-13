@@ -19,6 +19,7 @@
 #include "SWGCellularSettings.h"
 
 #include "cellular.h"
+#include "cellularbook.h"
 #include "cellularwebapiadapter.h"
 
 int CellularWebAPIAdapter::webapiSettingsGet(
@@ -29,6 +30,10 @@ int CellularWebAPIAdapter::webapiSettingsGet(
     response.setCellularSettings(new SWGSDRangel::SWGCellularSettings());
     response.getCellularSettings()->init();
     Cellular::webapiFormatFeatureSettings(response, m_settings);
+    // the book of a preset is in its settings
+    modemnmt::NmtPhoneBook book;
+    CellularBook::fromBytes(m_settings.m_book, book);
+    Cellular::webapiFormatBook(response, book);
     return 200;
 }
 
@@ -41,6 +46,12 @@ int CellularWebAPIAdapter::webapiSettingsPutPatch(
     (void) force;
     (void) errorMessage;
     Cellular::webapiUpdateFeatureSettings(m_settings, featureSettingsKeys, response);
+    modemnmt::NmtPhoneBook book;
+    CellularBook::fromBytes(m_settings.m_book, book);
+    if (Cellular::webapiUpdateBook(book, featureSettingsKeys, response)) {
+        m_settings.m_book = CellularBook::toBytes(book);
+    }
     Cellular::webapiFormatFeatureSettings(response, m_settings);
+    Cellular::webapiFormatBook(response, book);
     return 200;
 }

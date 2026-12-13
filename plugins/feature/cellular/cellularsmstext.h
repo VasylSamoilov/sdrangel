@@ -36,12 +36,12 @@ namespace CellularSmsText
     const RadioPagingCharset::Codepage& forDcs(uint8_t dcs);
     // The NMT Character Set (0..4) of a codepage, for the DCS of its 8-bit messages
     int set(const RadioPagingCharset::Codepage& codepage);
-    // The codes of a UTF-8 text in a codepage as the SMS layer takes them (each <0xNN>); a character the
-    // codepage has not, but the GSM extension table has, as its escape. False and the character if one has no
-    // code.
+    // The codes of a UTF-8 text in a codepage as the SMS layer takes them (each <0xNN>); a character of the
+    // GSM extension table as the escape and its code (the Default GSM Alphabet only: the 8-bit sets have one
+    // code a character). False and the character if one has no code.
     bool encode(const RadioPagingCharset::Codepage& codepage, const QString& text, std::string& codes, QString& bad);
-    // The text of received codes with the codepage of their DCS; the GSM escape and its code as the character,
-    // a code without a glyph as <0xNN>
+    // The text of received codes with the codepage of their DCS (as RadioPagingCharset::decode: the escape and
+    // its code as one character), a code without a glyph as <0xNN>
     QString decode(uint8_t dcs, const std::vector<uint8_t>& codes);
     // The text of codes with a codepage (recoding: another codepage than the DCS says)
     QString decode(const RadioPagingCharset::Codepage& codepage, const std::vector<uint8_t>& codes);

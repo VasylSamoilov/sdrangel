@@ -593,7 +593,7 @@ void CellularWorker::setHandlers(Network& n)
         const std::string number = numberText(subscriber).toStdString();
         // the number of this call: the dial observer noted it just before the call became a
         // short message call (the network's centre or the phone's own)
-        modemnmt::NmtPhoneInfo& info = known(number);
+        modemnmt::NmtPhoneInfo& info = known(n, number);
         const std::string centre = info.dialled().empty() ? n.config.smscNumber : info.dialled().front().number;
         info.noteSmsCentre(centre, y1, area);
         if (m_reports) {
@@ -632,7 +632,7 @@ void CellularWorker::setHandlers(Network& n)
         int y1, area;
         trafficArea(n, y1, area);
         const std::string number = numberText(subscriber).toStdString();
-        known(number).noteDialled(dialled, y1, area);
+        known(n, number).noteDialled(dialled, y1, area);
         // where the call goes, by the dialplan: the number and what answers it
         const QString type = n.cellular ? routeType(*n.cellular, number, dialled) : QString("refused");
         const QString to = QString::fromStdString(dialled);
@@ -796,7 +796,7 @@ void CellularWorker::speechFromPhone(int id, const QString& number, const float 
     if (m_listener && id == m_listenNetwork && number == m_listenNumber) {
         m_listener->fromPhone(samples, count);
     }
-    ToneListener& t = m_tones[number.toStdString()];
+    ToneListener& t = m_tones[std::make_pair(id, number.toStdString())];
     if (!t.detector) {
         // the call audio of the tap is at the call rate (8 kHz), not the channel's
         t.detector = std::make_unique<DVDTMF::Detector>(modemcellular::kAudioSampleRate);
@@ -806,7 +806,6 @@ void CellularWorker::speechFromPhone(int id, const QString& number, const float 
     for (const DVDTMF::Detector::Key& k : keys)
     {
         t.keys += k.m_key;
-        t.network = id;
         t.lastMs = QDateTime::currentMSecsSinceEpoch();
         Network *busy = consoleBusy();
         if (busy && busy->id == id && busy->console->peer() == number.toStdString())
@@ -2134,7 +2133,7 @@ void CellularWorker::notePhone(Network& n, size_t index, const modemnmt::Frame& 
     // its password, in the seizure frames (a value is taken when two frames agree)
     if (std::strchr(digits, 'K'))
     {
-        modemnmt::NmtPhoneInfo& info = known(id);
+        modemnmt::NmtPhoneInfo& info = known(n, id);
         const std::string before = info.password();
         info.notePassword(frame.msPassword);
         if (info.password() != before && m_reports) {
@@ -2226,7 +2225,7 @@ void CellularWorker::flushTones(bool all)
         ToneListener& l = t.second;
         if (!l.keys.empty() && (all || now - l.lastMs > 2000))
         {
-            log(l.network, QString("tones from %1: %2").arg(QString::fromStdString(t.first)).arg(QString::fromStdString(l.keys)),
+            log(t.first.first, QString("tones from %1: %2").arg(QString::fromStdString(t.first.second)).arg(QString::fromStdString(l.keys)),
                 Cellular::MsgReportLog::Tone);
             l.keys.clear();
         }
@@ -3612,7 +3611,7 @@ void CellularWorker::reportStatus(const Network& n)
         for (auto& p : phones)
         {
             Cellular::MsgReportStatus::Phone& phone = p.second;
-            const auto info = m_known.find(p.first);
+            const auto info = m_known.find(knownKey(n, p.first));
             if (info != m_known.end())
             {
                 phone.password = QString::fromStdString(info->second.password());
