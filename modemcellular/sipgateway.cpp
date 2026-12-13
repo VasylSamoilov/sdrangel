@@ -380,6 +380,8 @@ struct SipGateway::Impl
         struct sa remote;                   // our RTP goes there, its RTP is taken from there once latched
         struct sa described;                // the address in the far end's description
         bool latched = false;               // its first packet came (from described's address)
+        struct sa signal;                   // where its SIP comes from (the INVITE's source; out: the server)
+        bool heard = false;                 // out: the far end answered something
         uint32_t timestamp = 0;
         bool marker = true;
         uint64_t starved = 0;               // frames sent as silence: the network's speech was late
@@ -717,7 +719,7 @@ struct SipGateway::Impl
         if (m_keepAliveRequest)
         {
             m_keepAliveRequest = static_cast<struct sip_request *>(mem_deref(m_keepAliveRequest));
-            keepAliveDone(0, std::string());
+            keepAliveDone(nullptr);
         }
         sip_drequestf(&m_keepAliveRequest, m_sip, true, "OPTIONS", m_keepAliveDialog, 0, nullptr, nullptr, onKeepAlive, this,
             "Accept: application/sdp\r\nContent-Length: 0\r\n\r\n");
@@ -732,11 +734,7 @@ struct SipGateway::Impl
         }
         // the request is over (its transaction gone)
         impl.m_keepAliveRequest = nullptr;
-        if (err || !msg) {
-            impl.keepAliveDone(0, std::string());
-        } else {
-            impl.keepAliveDone(msg->scode, plText(msg->reason));
-        }
+        impl.keepAliveDone(err ? nullptr : msg);
     }
 
     // the latest word of the peer: it answered (ok) or it did not / it refused
@@ -755,28 +753,67 @@ struct SipGateway::Impl
         setStatus("no server: cannot resolve " + host);
     }
 
-    // a final answer (code), or none (0): the status shows it; the log when it changes
-    void keepAliveDone(int code, const std::string& reason)
+    // Traffic tells how the peer is, keep-alive or not: a request of the peer (an allowed address)
+    // or an answer of it to ours is "ok", none to ours "failed". The status says which and when
+    // ("peer 192.0.2.7:5060 answered INVITE (180, 13:50:02)", "... sent MESSAGE (13:51:10)",
+    // "... did not answer OPTIONS (13:52:00)"); the log when the health changes.
+    void peerEvent(bool ok, const struct sa& from, const std::string& what)
     {
-        peerSaid(code != 0);
-        const std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
-        const std::string peer = ", peer " + saText(m_serverAddress, true);
-        const std::string text = code ? peer + " answers (" + std::to_string(code) + ", " + clockText(at) + ")"
-            : peer + " does not answer (" + clockText(at) + ")";
+        const std::string text = ", peer " + saText(from, true) + " " + what;
         bool changed;
         std::string status;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            changed = !m_keepAliveAt.time_since_epoch().count() || code != m_keepAliveCode;
-            m_keepAliveText = text;
-            m_keepAliveCode = code;
-            m_keepAliveReason = reason;
-            m_keepAliveAt = at;
-            status = m_status + m_keepAliveText;
+            const PeerState state = ok ? PeerState::Ok : PeerState::Failed;
+            changed = state != m_peerState;
+            m_peerState = state;
+            m_peerText = text;
+            status = m_status + m_peerText;
         }
         if (changed) {
             event(0, "SIP: " + status);
         }
+    }
+
+    // a request of the peer (method), from its address
+    void peerSent(const struct sip_msg *msg)
+    {
+        if (msg && allowed(msg->src)) {
+            peerEvent(true, msg->src, "sent " + plText(msg->met) + " (" + clockText(std::chrono::system_clock::now()) + ")");
+        }
+    }
+
+    // a request of the peer seen only by its effect (a BYE, a CANCEL)
+    void peerSent(const struct sa& from, const std::string& method)
+    {
+        peerEvent(true, from, "sent " + method + " (" + clockText(std::chrono::system_clock::now()) + ")");
+    }
+
+    // the peer's answer to our request (method)
+    void peerAnswered(const std::string& method, const struct sip_msg *msg)
+    {
+        peerEvent(true, msg->src, "answered " + method + " (" + std::to_string(msg->scode) + ", "
+            + clockText(std::chrono::system_clock::now()) + ")");
+    }
+
+    // no answer to our request (method): the transaction timed out, or it could not be sent
+    void peerSilent(const std::string& method)
+    {
+        peerEvent(false, m_serverAddress, "did not answer " + method + " (" + clockText(std::chrono::system_clock::now()) + ")");
+    }
+
+    // the keep-alive's final answer (code), or none (0)
+    void keepAliveDone(const struct sip_msg *msg)
+    {
+        if (msg) {
+            peerAnswered("OPTIONS", msg);
+        } else {
+            peerSilent("OPTIONS");
+        }
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_keepAliveCode = msg ? msg->scode : 0;
+        m_keepAliveReason = msg ? plText(msg->reason) : std::string();
+        m_keepAliveAt = std::chrono::system_clock::now();
     }
 
     void stopKeepAlive()
@@ -1503,6 +1540,7 @@ struct SipGateway::Impl
         std::unique_ptr<Call> call = newCall(network, true, (caller.empty() ? std::string("?") : caller) + " -> " + dialled);
         Call& c = *call;
         c.ref = ref;
+        c.signal = m_serverAddress;
         {
             std::lock_guard<std::mutex> lock(c.speech->mutex);
             c.speech->ref = ref;
@@ -1548,6 +1586,7 @@ struct SipGateway::Impl
     static int onReoffer(struct mbuf **descp, const struct sip_msg *msg, void *arg)
     {
         Call& c = *static_cast<Call *>(arg);
+        c.impl->peerSent(msg);
         if (mbuf_get_left(msg->mb))
         {
             const int err = sdp_decode(c.sdp, msg->mb, true);
@@ -1579,6 +1618,8 @@ struct SipGateway::Impl
     static void onProgress(const struct sip_msg *msg, void *arg)
     {
         Call& c = *static_cast<Call *>(arg);
+        c.heard = true;
+        c.impl->peerAnswered("INVITE", msg);
         // 180 and 183 alike: the phone hears the ringback (no early media)
         if ((msg->scode == 180 || msg->scode == 183) && !c.alerted && !c.ended)
         {
@@ -1595,9 +1636,19 @@ struct SipGateway::Impl
         }
     }
 
-    static void onEstablished(const struct sip_msg *, void *arg)
+    static void onEstablished(const struct sip_msg *msg, void *arg)
     {
         Call& c = *static_cast<Call *>(arg);
+        // out: the 200 of the far end; in: its ACK
+        if (msg && c.outgoing)
+        {
+            c.heard = true;
+            c.impl->peerAnswered("INVITE", msg);
+        }
+        else if (msg)
+        {
+            c.impl->peerSent(msg);
+        }
         if (c.ended || c.media || !c.outgoing) {
             return;
         }
@@ -1617,6 +1668,7 @@ struct SipGateway::Impl
     static void onInfo(struct sip *sip, const struct sip_msg *msg, void *arg)
     {
         Call& c = *static_cast<Call *>(arg);
+        c.impl->peerSent(msg);
         const std::string body = mbuf_get_left(msg->mb) ? std::string(reinterpret_cast<const char *>(mbuf_buf(msg->mb)), mbuf_get_left(msg->mb)) : std::string();
         char key = 0;
         const size_t signal = body.find("Signal=");
@@ -1640,6 +1692,16 @@ struct SipGateway::Impl
         if (c.ended) {
             return;
         }
+        // what it tells of the peer: its BYE or CANCEL; its refusal of our call; or no answer at all
+        if (err == ECONNRESET && msg) {
+            c.impl->peerSent(msg);
+        } else if (err == ECONNRESET) {
+            c.impl->peerSent(c.signal, "BYE");
+        } else if (c.outgoing && msg && msg->scode >= 300) {
+            c.impl->peerAnswered("INVITE", msg);
+        } else if (c.outgoing && !msg && err && !c.heard && !c.media) {
+            c.impl->peerSilent("INVITE");
+        }
         Cause cause = Cause::Normal;
         std::string why = "hung up";
         if (!c.media)
@@ -1658,6 +1720,7 @@ struct SipGateway::Impl
     static bool onRequest(const struct sip_msg *msg, void *arg)
     {
         Impl& impl = *static_cast<Impl *>(arg);
+        impl.peerSent(msg);
         // a keep-alive of the peer (OPTIONS): we are here
         if (pl_strcmp(&msg->met, "OPTIONS") == 0)
         {
@@ -1933,6 +1996,11 @@ struct SipGateway::Impl
         }
         // the request is over (its transaction gone): sendOut() may make a new one
         m.req = nullptr;
+        if (!err && msg) {
+            impl.peerAnswered("MESSAGE", msg);
+        } else {
+            impl.peerSilent("MESSAGE");
+        }
         if (!err && msg && (msg->scode == 401 || msg->scode == 407) && !sip_request_loops(&m.ls, msg->scode)
             && sip_auth_authenticate(m.auth, msg) == 0 && impl.sendOut(m) == 0) {
             return;
@@ -1981,6 +2049,7 @@ struct SipGateway::Impl
 
     void invite(const struct sip_msg *msg)
     {
+        peerSent(msg);
         if (!allowed(msg->src))
         {
             event(0, "SIP: a call from " + saText(msg->src, true) + " refused: not an allowed address");
@@ -2016,6 +2085,7 @@ struct SipGateway::Impl
 
         std::unique_ptr<Call> call = newCall(0, false, (caller.empty() ? std::string("?") : caller) + " -> " + number);
         Call& c = *call;
+        c.signal = msg->src;
         if (!openMedia(c) || sdp_decode(c.sdp, msg->mb, true) != 0 || !negotiate(c))
         {
             event(0, "SIP: " + c.peer + ": refused: no common codec");
@@ -2131,8 +2201,8 @@ struct SipGateway::Impl
     std::map<int, Network> m_networks;
     std::map<int, std::shared_ptr<Speech>> m_speeches;  // by call
     std::string m_status;
-    // the last keep-alive: the status's addition, the answer's code (0: none) and reason, when
-    std::string m_keepAliveText;
+    std::string m_peerText;             // the status's addition: the latest word of the peer
+    // the last keep-alive: the answer's code (0: none) and reason, when
     int m_keepAliveCode = 0;
     std::string m_keepAliveReason;
     std::chrono::system_clock::time_point m_keepAliveAt;
@@ -2229,7 +2299,7 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
     // a trunk without keep-alive nor registration at the peer: nothing tells how the peer is
     const bool checked = settings.mode == SipSettings::Mode::Account || settings.keepAliveSeconds > 0
         || (settings.registerTrunk && !settings.user.empty());
-    impl.m_keepAliveText = checked ? std::string() : std::string(", the peer is not checked");
+    impl.m_peerText = checked ? std::string() : std::string(", the peer is not checked");
     impl.m_keepAliveCode = 0;
     impl.m_keepAliveReason.clear();
     impl.m_keepAliveAt = std::chrono::system_clock::time_point();
@@ -2337,7 +2407,7 @@ void SipGateway::removeNetwork(int id)
 std::string SipGateway::status() const
 {
     std::lock_guard<std::mutex> lock(m_impl->m_mutex);
-    return m_impl->m_status + m_impl->m_keepAliveText;
+    return m_impl->m_status + m_impl->m_peerText;
 }
 
 SipHealth SipGateway::health() const

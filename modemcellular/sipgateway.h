@@ -75,15 +75,17 @@ struct MODEMCELLULAR_API SipSettings
     int keepAliveSeconds = 0;
 };
 
-// The health of the SIP connection at a glance
+// The health of the SIP connection at a glance: the latest word of the peer decides, whether its
+// registration, its keep-alive or real traffic
 enum class SipHealth
 {
     Off,        // not started
-    Pending,    // started, not confirmed yet: registering; a trunk before its peer's first answer, or
-                // a trunk whose peer is not checked (no keep-alive, no registration)
-    Ok,         // an account registered; a trunk registered (registering at the peer) or its peer answering
+    Pending,    // started, nothing heard yet: registering; a trunk before its peer's first request
+                // or answer (with the keep-alive off, until its first call or message)
+    Ok,         // registered; the peer sent a request (an allowed address: INVITE, MESSAGE, NOTIFY,
+                // OPTIONS, BYE ...) or answered one of ours (INVITE, MESSAGE, OPTIONS)
     Failed      // the start failed (the port), the server's name does not resolve, the registration
-                // was refused or timed out, the peer does not answer
+                // was refused or timed out, our INVITE/MESSAGE/OPTIONS got no answer at all
 };
 
 // A trunk's last keep-alive (for a tooltip)
@@ -161,9 +163,10 @@ public:
     void setVoiceMailHandler(VoiceMailHandler handler);
 
     // "registered at host as user", "not registered: 403 Forbidden", "listening on 192.0.2.1:5060";
-    // a trunk with its keep-alive: "listening on 192.0.2.1:5060, peer 192.0.2.7:5060 answers (200,
-    // 13:42:10)" or "..., peer 192.0.2.7:5060 does not answer (13:43:10)"; without it (and without
-    // a registration at the peer): "listening on 192.0.2.1:5060, the peer is not checked"
+    // then the latest word of the peer (its requests, its answers to ours, the keep-alive's too):
+    // "..., peer 192.0.2.7:5060 answered INVITE (180, 13:50:02)", "..., peer 192.0.2.7:5060 sent
+    // MESSAGE (13:51:10)", "..., peer 192.0.2.7:5060 did not answer OPTIONS (13:52:00)"; a trunk
+    // without keep-alive nor registration at the peer before any: "..., the peer is not checked"
     std::string status() const;
     int callCount() const;
     // From any thread: the health, the SIP calls in progress (ringing or connected), the last

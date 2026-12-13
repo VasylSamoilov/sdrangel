@@ -769,13 +769,13 @@ static void testKeepAlive()
         const int asked = serve(peer, "OPTIONS", 200, "OK", 500);
         std::printf("  answering peer: %d OPTIONS in 0.5 s; %s\n", asked, bench.sip.status().c_str());
         CHECK(asked == 1);
-        CHECK(bench.sip.status().find("listening on 127.0.0.1:" + std::to_string(kGatewayPort) + ", " + peerText + " answers (200, ") == 0);
+        CHECK(bench.sip.status().find("listening on 127.0.0.1:" + std::to_string(kGatewayPort) + ", " + peerText + " answered OPTIONS (200, ") == 0);
         serve(peer, "OPTIONS", 404, "Not Found", 1200);
         std::printf("  peer answering 404: %s\n", bench.sip.status().c_str());
-        CHECK(bench.sip.status().find(peerText + " answers (404, ") != std::string::npos);
+        CHECK(bench.sip.status().find(peerText + " answered OPTIONS (404, ") != std::string::npos);
         serve(peer, "OPTIONS", 0, std::string(), 2200);
         std::printf("  peer silent: %s\n", bench.sip.status().c_str());
-        CHECK(bench.sip.status().find(peerText + " does not answer (") != std::string::npos);
+        CHECK(bench.sip.status().find(peerText + " did not answer OPTIONS (") != std::string::npos);
     }
     {
         Bench bench;
@@ -805,6 +805,45 @@ static void testKeepAliveOff()
     CHECK(asked == 0);
     CHECK(bench.sip.status() == "listening on 127.0.0.1:" + std::to_string(kGatewayPort) + ", the peer is not checked");
     CHECK(bench.sip.health() == SipHealth::Pending);
+}
+
+static const char *healthText(SipHealth h);
+
+// Real traffic counts, keep-alive or not: with it off, a call in from the peer makes the health
+// ok, a call out that gets no answer at all failed (after the stack's INVITE transaction timeout,
+// 64 T1 = 32 s)
+static void testTraffic()
+{
+    std::printf("traffic, keep-alive off:\n");
+    const std::string peerText = "peer 127.0.0.1:" + std::to_string(kPeerPort);
+    {
+        Bench bench;
+        Udp peer("127.0.0.1", kPeerPort);
+        CHECK(bench.start(Bench::settings()));
+        const SipHealth before = bench.sip.health();
+        peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "traffic1", 1, "application/sdp",
+            offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+        bench.turns(300);
+        std::printf("  a call in: %s, then %s; %s\n", healthText(before), healthText(bench.sip.health()), bench.sip.status().c_str());
+        CHECK(before == SipHealth::Pending);
+        CHECK(bench.sip.health() == SipHealth::Ok);
+        CHECK(bench.sip.status().find(", " + peerText + " sent INVITE (") != std::string::npos);
+    }
+    {
+        Bench bench;
+        bench.system.setDialplan({rule(DialRule::Match::Phone, DialRule::Target::Phone), rule(DialRule::Match::Any, DialRule::Target::Sip)});
+        Udp peer("127.0.0.1", kPeerPort);           // takes the INVITE, never answers
+        CHECK(bench.start(Bench::settings()));
+        CHECK(bench.system.setup(bench.phone, "3222222", "3111111").ok());
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int i = 0; i < 40 * 50 && bench.sip.health() == SipHealth::Pending; i++) {
+            bench.turns(20);
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("  a call out, no answer: %s after %.0f ms; %s\n", healthText(bench.sip.health()), ms, bench.sip.status().c_str());
+        CHECK(bench.sip.health() == SipHealth::Failed);
+        CHECK(bench.sip.status().find(", " + peerText + " did not answer INVITE (") != std::string::npos);
+    }
 }
 
 static const char *healthText(SipHealth h)
@@ -904,6 +943,7 @@ int main()
     testServerByName();
     testKeepAlive();
     testKeepAliveOff();
+    testTraffic();
     testHealth();
     testActiveCalls();
     testStereoSkipped();
