@@ -22,7 +22,7 @@
 // is no character here: the SMS coding handles it. Codes the standard does not print have no glyph; rows printed
 // "<... is also included in GSM Set>" (set 2 0x82, set 3 0x83 0xA0 0xA4 0xAD) hold that letter, encoding takes its GSM
 // code (the first). CR and LF are shown as their symbols (U+240D, U+240A), so a message is one line; the control
-// characters are taken for them when encoding. A Nokia NMT-450 (Ukrainian firmware) read on air shows set 0 code for
+// characters are taken for them when encoding. An NMT-450 phone (Ukrainian firmware) read on air shows set 0 code for
 // code.
 
 #include "radiopagingcharsettables.h"
