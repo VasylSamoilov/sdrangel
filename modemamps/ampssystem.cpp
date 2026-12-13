@@ -393,15 +393,67 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
         + std::to_string(m.ordq) + " MSG_TYPE " + std::to_string(m.msgType));
 }
 
+// The transmitter asks for its next message when the one before is out: the transaction of that
+// one goes on first. Then the transactions on the channel are served in turn: the first with a
+// message to send; those waiting for the phone (a page for its response) are passed over and keep
+// their place.
 bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
 {
+    if (!valid(channel)) {
+        return false;
+    }
     const SystemInfo& si = m_config.si;
 
-    for (;;)
+    // the message on the air before is out (a step may end transactions: the list again)
+    for (bool again = true; again;)
     {
-        Transaction* t = transactionOn(channel);
-        if (!t) {
-            return false;
+        again = false;
+        for (auto& p : m_transactions)
+        {
+            Transaction* t = p.get();
+            if (t->channel != channel) {
+                continue;
+            }
+            switch (t->state)
+            {
+            case State::RegisterAckSend:
+            case State::ReorderSend:
+            case State::RejectSend:
+            case State::OrderSend:
+                // sent: done (an order's confirmation on the RECC is only shown)
+                destroy(t);
+                again = true;
+                break;
+            case State::PageSend:
+                // sent: the time for the response (8 s, 4 s for the second page), and the
+                // round trip of the radio
+                setState(t, State::PageReply);
+                t->kind = TimerKind::Page;
+                t->timer.start((t->pageTry == 1 ? kPageTimeout1 : kPageTimeout2) + m_config.roundTrip);
+                break;
+            case State::MoAssignSend:
+            case State::MtAssignSend:
+                assignVoiceChannel(t);
+                again = true;
+                break;
+            default:
+                break;
+            }
+            if (again) {
+                break;
+            }
+        }
+    }
+    // the combined channel (CC/PC/VC) that carries a call now sends no control channel messages
+    if (m_channels[channel].mode != AmpsMode::Control) {
+        return false;
+    }
+
+    for (auto& p : m_transactions)
+    {
+        Transaction* t = p.get();
+        if (t->channel != channel) {
+            continue;
         }
         const AmpsSubscriber& s = t->subscriber;
 
@@ -425,24 +477,10 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
             setState(t, State::OrderSend);
             message = FoccMessage::order(si.dcc, s.min1, s.min2, t->order, t->ordq, t->msgType);
             return true;
-        case State::RegisterAckSend:
-        case State::ReorderSend:
-        case State::RejectSend:
-        case State::OrderSend:
-            // sent: the next one
-            destroy(t);
-            continue;
         case State::Page:
             setState(t, State::PageSend);
             message = FoccMessage::order(si.dcc, s.min1, s.min2, kOrderPage, 0, 0);
             return true;
-        case State::PageSend:
-            // sent: the time for the response (8 s, 4 s for the second page), and the
-            // round trip of the radio
-            setState(t, State::PageReply);
-            t->kind = TimerKind::Page;
-            t->timer.start((t->pageTry == 1 ? kPageTimeout1 : kPageTimeout2) + m_config.roundTrip);
-            return false;
         case State::MoAssign:
         case State::MtAssign:
         {
@@ -459,14 +497,12 @@ bool AmpsSystem::nextFocc(int channel, FoccMessage& message)
                 static_cast<uint16_t>(vc.config.channel));
             return true;
         }
-        case State::MoAssignSend:
-        case State::MtAssignSend:
-            assignVoiceChannel(t);
-            return false;
         default:
-            return false;
+            // waiting for the phone (a page for its response): the next one
+            break;
         }
     }
+    return false;
 }
 
 // the transaction goes to the voice channel and waits for the SAT
@@ -488,6 +524,31 @@ void AmpsSystem::assignVoiceChannel(Transaction* t)
     Channel& c = m_channels[vc];
     c.busy = true;
     c.mode = AmpsMode::Silence;
+    // the combined channel (CC/PC/VC) carries the call: it is no control channel now, what still
+    // waited to go out on it ends (a call to a phone for want of a channel, as startCall refuses
+    // it then; a designation of an accepted call cleared)
+    while (c.config.type != AmpsChannelType::Voice)
+    {
+        Transaction* o = nullptr;
+        for (auto& p : m_transactions)
+        {
+            if (p.get() != t && p->channel == vc)
+            {
+                o = p.get();
+                break;
+            }
+        }
+        if (!o) {
+            break;
+        }
+        log(o->subscriber.number(m_config.variant) + ": the control channel carries a call now, " + stateName(o->state) + " ended");
+        if (o->mt) {
+            callFailed(o, modemcellular::Cause::NoChannel);
+        } else if ((o->state == State::MoAssign || o->state == State::MoAssignSend) && m_clearHandler) {
+            m_clearHandler(o->subscriber);
+        }
+        destroy(o);
+    }
     t->channel = vc;
     t->kind = TimerKind::Sat;
     t->timer.start(kSatTimeout1 + m_config.roundTrip);

@@ -931,8 +931,68 @@ static void testNoRing()
     CHECK(mt.alerting == 0);
 }
 
+// A page waiting for its response does not hold up the control channel: another phone's
+// origination meanwhile gets its designation at once, a registration its confirmation; the page
+// still times out and is sent again as before
+static void testQueueBehindPage()
+{
+    Network n;
+    Mt mt;
+    FoccMessage m;
+
+    mtHandlers(n, mt);
+    CHECK(n.system.startCall("2162170000"));
+    CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderPage);
+    CHECK(!n.system.nextFocc(kCc, m));                      // sent: waiting for the response
+    n.wait(1.0);
+    n.system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+    CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 356
+        && field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of(AmpsVariant::Amps, "2177526"));
+    CHECK(!n.system.nextFocc(kCc, m));
+    n.system.satChanged(kVc, 0);
+    n.system.receivedRecc(kCc, [] { ReccMessage r = phone(1, kOrderRegistration, 3, ""); r.min1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2171111"); return r; }());
+    CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderRegistration);
+    CHECK(!n.system.nextFocc(kCc, m));
+    // the page: still waiting, sent again 8 s after it went out
+    n.wait(6.8);
+    CHECK(!n.system.nextFocc(kCc, m));
+    n.wait(0.3);
+    CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderPage
+        && field(words::kAbbreviatedAddress, m.word1, "MIN1") == ReccAssembler::min1Of(AmpsVariant::Amps, "2170000"));
+    CHECK(mt.failed.empty() && n.clears == 0);
+}
+
+// The combined channel (CC/PC/VC) alone: a page waits for its response, another phone calls. Its
+// designation goes at once; the channel carries the call and pages no more (as startCall refuses
+// then): the page fails for want of a channel; the call goes on there
+static void testCombinedBehindPage()
+{
+    modemcellular::SampleClock clock(48000.0);
+    AmpsSystemConfig c;
+    c.si.sid = 54;
+    c.channels = {{353, AmpsChannelType::ControlPagingVoice, 0}};
+    AmpsSystem system(clock, c);
+    FoccMessage m;
+    std::vector<modemcellular::Cause> failed;
+
+    system.setCallHandler([](const AmpsSubscriber&, const std::string&) { return true; });
+    system.setCallToPhoneHandlers(nullptr, nullptr, [&failed](const AmpsSubscriber&, modemcellular::Cause cause) { failed.push_back(cause); });
+    CHECK(system.startCall("2162170000"));
+    system.nextFocc(0, m);
+    CHECK(!system.nextFocc(0, m));
+    system.receivedRecc(0, phone(1, kOrderPage, 0, "555"));
+    CHECK(system.nextFocc(0, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 353);
+    CHECK(!system.nextFocc(0, m) && system.mode(0) == AmpsMode::Silence);
+    CHECK(failed.size() == 1 && !failed.empty() && failed[0] == modemcellular::Cause::NoChannel);
+    system.satChanged(0, 0);
+    CHECK(system.transactions().size() == 1 && system.transactions()[0].state == AmpsSystem::State::Call
+        && system.mode(0) == AmpsMode::Audio && system.toneGateWanted(0));
+}
+
 int main()
 {
+    testQueueBehindPage();
+    testCombinedBehindPage();
     testCallToPhone();
     testCallerId();
     testNoPageResponse();
