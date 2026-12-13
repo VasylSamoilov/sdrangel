@@ -19,6 +19,7 @@
 #include "ampssystem.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "ampsfvc.h"
 #include "ampsmessages.h"
