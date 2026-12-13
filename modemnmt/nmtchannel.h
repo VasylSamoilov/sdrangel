@@ -479,6 +479,8 @@ private:
     void rxMoDialling(const Frame& frame);
     void rxMtIdent(const Frame& frame);
     void rxMtRinging(const Frame& frame);
+    // the channel still has this transaction in this state (after a call into the host, which may end it)
+    bool holds(const NmtTransaction* transaction, State state) const;
     void completeDialling();
     void rxMtRelease(const Frame& frame);
     void setDspMode(DspMode mode);

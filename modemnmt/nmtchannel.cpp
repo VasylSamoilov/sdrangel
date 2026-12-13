@@ -1588,9 +1588,9 @@ bool NmtChannel::isTrafficChannel() const
 // The channel number of the frame is ours. On an interleaved channel the upper bit is ignored.
 bool NmtChannel::matchChannel(const Frame& frame) const
 {
-    int channel, power;
+    int channel, powerLevel;            // the power level of the channel number is not compared
 
-    if (!decodeChannel(m_config.system, frame.channelNo, channel, power)) {
+    if (!decodeChannel(m_config.system, frame.channelNo, channel, powerLevel)) {
         return false;
     }
 
@@ -1959,6 +1959,12 @@ NmtChannel::DigitResult NmtChannel::takeDigit(const Frame& frame, size_t count, 
     return DigitResult::Digit;
 }
 
+// After a call into the host, which may release the call or end the transaction from inside
+bool NmtChannel::holds(const NmtTransaction* transaction, State state) const
+{
+    return (m_transaction == transaction) && (m_state == state);
+}
+
 // The number is complete: '+' replaces the A (international) and B (service number) prefixes.
 void NmtChannel::completeDialling()
 {
@@ -1972,16 +1978,16 @@ void NmtChannel::completeDialling()
 
     // The call exists while the host decides, so that a release from inside the handler
     // is a release of this call. The handler gets a copy: it may end the transaction.
-    const std::string dialled = m_dialled;
+    const std::string number = m_dialled;
     NmtTransaction* const transaction = m_transaction;
 
-    m_host->numberDialled(*transaction, dialled);
-    if (m_transaction != transaction || m_state != State::MoDialling) {
+    m_host->numberDialled(*transaction, number);
+    if (!holds(transaction, State::MoDialling)) {
         return;                         // the observer ended the call
     }
 
     // the number of the service centre: a short message call, the exchange is not called
-    if (m_host->isSmsCenter(*transaction, dialled))
+    if (m_host->isSmsCenter(*transaction, number))
     {
         transaction->smsCall = true;
         m_timer->start(kStateWatchdog);
@@ -1992,10 +1998,10 @@ void NmtChannel::completeDialling()
     }
 
     transaction->callUp = true;
-    const bool accepted = m_host->callDialled(*transaction, dialled);
+    const bool accepted = m_host->callDialled(*transaction, number);
 
     // the handler released the call or ended the transaction: that stands
-    if (!m_transaction || m_state != State::MoDialling) {
+    if (!holds(transaction, State::MoDialling)) {
         return;
     }
 
@@ -2688,7 +2694,7 @@ void NmtChannel::onTimer()
             transaction->callUp = false;
             m_host->callCleared(*transaction);
         }
-        if (m_transaction == transaction && m_state == State::Active) {
+        if (holds(transaction, State::Active)) {
             release();
         }
         return;
