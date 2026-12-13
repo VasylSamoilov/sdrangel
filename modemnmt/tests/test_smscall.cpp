@@ -514,6 +514,34 @@ static void testToPhone()
     CHECK(s.results.size() == 1 && s.results[0].result == NmtServiceEnd::Ok);
 }
 
+// The phone's answer comes before its data link acknowledged all of our message (its RR got
+// lost, or its data goes out first): the data link took the answer, so it is the result, and
+// no copy of the message goes again.
+static void testToPhoneEarlyAnswer()
+{
+    Station s;
+    const SmsDeliver m = hello();
+    const Bytes ack = {0x02, 0x00};
+
+    CHECK(s.system.sendSms(s.phone.country, s.phone.number, m));
+    s.toPhone();
+    s.air.link.queueData(ack.data(), ack.size());       // sent as soon as the link is up
+    int steps = 0;
+
+    while (s.tc->state() == State::Sms && steps++ < 300) {
+        s.run(0.1);
+    }
+    Bytes rp;
+    CHECK(smsBuildDeliver(m, 0, rp));
+    CHECK(s.air.received == withHeader(rp));
+    CHECK(steps < 150);                                // released 5 s after the answer, no 20 s wait
+    CHECK(s.tc->state() == State::MtRelease);
+    phoneSends(*s.tc, lineSignalFrame(*s.tc, s.phone, 0x11111), 1);
+    pullClearing(*s.tc);
+    CHECK(s.system.transactionCount() == 0);
+    CHECK(s.results.size() == 1 && !s.results.empty() && s.results[0].result == NmtServiceEnd::Ok);
+}
+
 // The phone refuses the message, or does not answer at all.
 static void testToPhoneFails()
 {
@@ -577,6 +605,7 @@ int main()
     testRefused();
     testNumbersAndSilence();
     testToPhone();
+    testToPhoneEarlyAnswer();
     testToPhoneFails();
 
     if (g_failures)

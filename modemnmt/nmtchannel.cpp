@@ -2248,6 +2248,10 @@ void NmtChannel::smsAllSent()
     if (m_smsAnswered) {
         smsRelease();
     }
+    // what the phone sent while our message went out (its data link took it already)
+    if (m_state == State::Sms && !m_smsReleasing) {
+        smsParse();
+    }
 }
 
 // Data from the phone: the relay layer messages, one after the other.
@@ -2259,12 +2263,18 @@ void NmtChannel::smsData(const std::vector<uint8_t>& data)
     if (!m_smsReleasing) {
         m_timer->start(kSmsDmsTimeout);
     }
-    // what the phone sends while our message goes out is not looked at
+    // The data link acknowledged it, so it is kept; what the phone sends while our message goes
+    // out is looked at once all of it is acknowledged (the answer can come before the last RR).
+    m_smsRx.insert(m_smsRx.end(), data.begin(), data.end());
     if (m_transaction->smsToPhone && !m_smsSent) {
         return;
     }
-    m_smsRx.insert(m_smsRx.end(), data.begin(), data.end());
+    smsParse();
+}
 
+// The relay layer messages received from the phone, as far as they are whole.
+void NmtChannel::smsParse()
+{
     while (!m_smsRx.empty() && m_state == State::Sms)
     {
         SmsFromPhone message;

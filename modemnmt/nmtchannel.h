@@ -448,6 +448,7 @@ private:
     void beginMwiClear(int leadIdle, bool phoneCleared);
     void enterSms();
     void smsData(const std::vector<uint8_t>& data);
+    void smsParse();
     void smsAllSent();
     void smsSend(const std::vector<uint8_t>& rp);
     void smsRelease();
