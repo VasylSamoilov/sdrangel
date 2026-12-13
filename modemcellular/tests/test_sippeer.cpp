@@ -791,6 +791,22 @@ static void testKeepAlive()
     }
 }
 
+// The keep-alive is off unless asked for (not every peer answers OPTIONS): a trunk sends none,
+// its peer is not checked, its health stays pending
+static void testKeepAliveOff()
+{
+    std::printf("keep-alive off (the default):\n");
+    Bench bench;
+    Udp peer("127.0.0.1", kPeerPort);
+    CHECK(Bench::settings().keepAliveSeconds == 0);
+    CHECK(bench.start(Bench::settings()));
+    const int asked = serve(peer, "OPTIONS", 200, "OK", 1500);
+    std::printf("  %d OPTIONS in 1.5 s; %s\n", asked, bench.sip.status().c_str());
+    CHECK(asked == 0);
+    CHECK(bench.sip.status() == "listening on 127.0.0.1:" + std::to_string(kGatewayPort) + ", the peer is not checked");
+    CHECK(bench.sip.health() == SipHealth::Pending);
+}
+
 static const char *healthText(SipHealth h)
 {
     switch (h)
@@ -887,6 +903,7 @@ int main()
 {
     testServerByName();
     testKeepAlive();
+    testKeepAliveOff();
     testHealth();
     testActiveCalls();
     testStereoSkipped();

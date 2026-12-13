@@ -2226,7 +2226,10 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
     impl.m_ready = false;
     impl.m_startError.clear();
     impl.m_status.clear();
-    impl.m_keepAliveText.clear();
+    // a trunk without keep-alive nor registration at the peer: nothing tells how the peer is
+    const bool checked = settings.mode == SipSettings::Mode::Account || settings.keepAliveSeconds > 0
+        || (settings.registerTrunk && !settings.user.empty());
+    impl.m_keepAliveText = checked ? std::string() : std::string(", the peer is not checked");
     impl.m_keepAliveCode = 0;
     impl.m_keepAliveReason.clear();
     impl.m_keepAliveAt = std::chrono::system_clock::time_point();

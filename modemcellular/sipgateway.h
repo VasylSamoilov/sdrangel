@@ -67,11 +67,12 @@ struct MODEMCELLULAR_API SipSettings
     std::vector<sipaudio::Codec> codecs{sipaudio::Codec::L16, sipaudio::Codec::Pcmu, sipaudio::Codec::Pcma};
     int l16PayloadType = 96;        // the dynamic payload types of our offers (the far end's are used to send)
     int eventPayloadType = 101;     // touch tone events (RFC 4733)
-    // Trunk: an OPTIONS to the peer this often, the first once its address is known; any final
+    // Trunk: an OPTIONS to the peer this often (s), the first once its address is known; any final
     // answer (an error code too) is "reachable", none (the stack's transaction timeout, or the
-    // last one still unanswered when the next is due) "unreachable". 0: none. An account sends
-    // none: its registration shows the state.
-    int keepAliveSeconds = 60;
+    // last one still unanswered when the next is due) "unreachable". 0: off (not every peer
+    // answers OPTIONS): the peer is not checked. An account sends none: its registration shows
+    // the state.
+    int keepAliveSeconds = 0;
 };
 
 // The health of the SIP connection at a glance
@@ -161,7 +162,8 @@ public:
 
     // "registered at host as user", "not registered: 403 Forbidden", "listening on 192.0.2.1:5060";
     // a trunk with its keep-alive: "listening on 192.0.2.1:5060, peer 192.0.2.7:5060 answers (200,
-    // 13:42:10)" or "..., peer 192.0.2.7:5060 does not answer (13:43:10)"
+    // 13:42:10)" or "..., peer 192.0.2.7:5060 does not answer (13:43:10)"; without it (and without
+    // a registration at the peer): "listening on 192.0.2.1:5060, the peer is not checked"
     std::string status() const;
     int callCount() const;
     // From any thread: the health, the SIP calls in progress (ringing or connected), the last
