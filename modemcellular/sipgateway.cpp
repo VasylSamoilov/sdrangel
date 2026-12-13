@@ -25,6 +25,7 @@
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <deque>
 
 #ifdef _WIN32
@@ -205,6 +206,21 @@ constexpr int64_t kOwnerSilenceMs = 1000;
 // the work that may wait for the owner: above it what comes in is refused (503)
 constexpr size_t kMaxOps = 1000;
 
+// a time of the system clock as the local "13:42:10"
+std::string clockText(std::chrono::system_clock::time_point at)
+{
+    const std::time_t t = std::chrono::system_clock::to_time_t(at);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &t);
+#else
+    localtime_r(&t, &local);
+#endif
+    char text[16];
+    std::strftime(text, sizeof(text), "%H:%M:%S", &local);
+    return text;
+}
+
 int64_t nowMs()
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -377,6 +393,7 @@ struct SipGateway::Impl
     {
         tmr_init(&m_tick);
         tmr_init(&m_guard);
+        tmr_init(&m_keepAlive);
     }
 
     // ---- any thread ----
@@ -605,6 +622,7 @@ struct SipGateway::Impl
 
         tmr_init(&m_tick);
         tmr_init(&m_guard);
+        tmr_init(&m_keepAlive);
         m_tickStart = std::chrono::steady_clock::now();
         m_frames = 0;
         tmr_start(&m_tick, 10, onTick, this);
@@ -625,8 +643,7 @@ struct SipGateway::Impl
         m_serverPort = port ? port : 5060;
         if (sa_set_str(&m_serverAddress, host.c_str(), static_cast<uint16_t>(m_serverPort)) == 0)
         {
-            m_haveServer = true;
-            registerAtServer();
+            serverFound();
             return;
         }
         m_serverName = host;
@@ -651,8 +668,7 @@ struct SipGateway::Impl
         }
         if (a || aaaa)
         {
-            impl.m_haveServer = true;
-            impl.registerAtServer();
+            impl.serverFound();
             return;
         }
         // no IPv4 address: an IPv6 one, then none
@@ -664,6 +680,93 @@ struct SipGateway::Impl
             }
         }
         impl.setStatus("no server: cannot resolve " + impl.m_serverName);
+    }
+
+    // the server's address is known: the registration, the keep-alive
+    void serverFound()
+    {
+        m_haveServer = true;
+        registerAtServer();
+        startKeepAlive();
+    }
+
+    // ---- keep-alive (a trunk's OPTIONS to its peer) ----
+
+    void startKeepAlive()
+    {
+        if (m_settings.mode != SipSettings::Mode::Trunk || m_settings.keepAliveSeconds <= 0 || !m_haveServer) {
+            return;
+        }
+        const std::string peer = "sip:" + m_settings.server;
+        const std::string from = "sip:" + uriUser(m_settings.user.empty() ? std::string("keepalive") : m_settings.user) + "@"
+            + saText(m_laddr, false);
+        if (sip_dialog_alloc(&m_keepAliveDialog, peer.c_str(), peer.c_str(), nullptr, from.c_str(), nullptr, 0) != 0) {
+            return;
+        }
+        sendKeepAlive();
+    }
+
+    static void onKeepAliveTimer(void *arg)
+    {
+        static_cast<Impl *>(arg)->sendKeepAlive();
+    }
+
+    // the next OPTIONS; the one before still unanswered: the peer does not answer
+    void sendKeepAlive()
+    {
+        if (m_keepAliveRequest)
+        {
+            m_keepAliveRequest = static_cast<struct sip_request *>(mem_deref(m_keepAliveRequest));
+            keepAliveDone(0, std::string());
+        }
+        sip_drequestf(&m_keepAliveRequest, m_sip, true, "OPTIONS", m_keepAliveDialog, 0, nullptr, nullptr, onKeepAlive, this,
+            "Accept: application/sdp\r\nContent-Length: 0\r\n\r\n");
+        tmr_start(&m_keepAlive, static_cast<uint64_t>(m_settings.keepAliveSeconds) * 1000, onKeepAliveTimer, this);
+    }
+
+    static void onKeepAlive(int err, const struct sip_msg *msg, void *arg)
+    {
+        Impl& impl = *static_cast<Impl *>(arg);
+        if (!err && msg && msg->scode < 200) {
+            return;
+        }
+        // the request is over (its transaction gone)
+        impl.m_keepAliveRequest = nullptr;
+        if (err || !msg) {
+            impl.keepAliveDone(0, std::string());
+        } else {
+            impl.keepAliveDone(msg->scode, plText(msg->reason));
+        }
+    }
+
+    // a final answer (code), or none (0): the status shows it; the log when it changes
+    void keepAliveDone(int code, const std::string& reason)
+    {
+        const std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
+        const std::string peer = ", peer " + saText(m_serverAddress, true);
+        const std::string text = code ? peer + " answers (" + std::to_string(code) + ", " + clockText(at) + ")"
+            : peer + " does not answer (" + clockText(at) + ")";
+        bool changed;
+        std::string status;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            changed = !m_keepAliveAt.time_since_epoch().count() || code != m_keepAliveCode;
+            m_keepAliveText = text;
+            m_keepAliveCode = code;
+            m_keepAliveReason = reason;
+            m_keepAliveAt = at;
+            status = m_status + m_keepAliveText;
+        }
+        if (changed) {
+            event(0, "SIP: " + status);
+        }
+    }
+
+    void stopKeepAlive()
+    {
+        tmr_cancel(&m_keepAlive);
+        m_keepAliveRequest = static_cast<struct sip_request *>(mem_deref(m_keepAliveRequest));
+        m_keepAliveDialog = static_cast<struct sip_dialog *>(mem_deref(m_keepAliveDialog));
     }
 
     void registerAtServer()
@@ -696,6 +799,7 @@ struct SipGateway::Impl
     {
         tmr_cancel(&m_tick);
         tmr_cancel(&m_guard);
+        stopKeepAlive();
         m_serverQuery = static_cast<struct dns_query *>(mem_deref(m_serverQuery));
         for (auto& c : m_calls) {
             freeCall(*c.second);
@@ -1020,6 +1124,7 @@ struct SipGateway::Impl
             freeOut(*m.second);
         }
         m_outMessages.clear();
+        stopKeepAlive();
         // unregister (the destructor sends it): the BYEs and the REGISTER go out at once; their
         // answers are waited for at most 0.5 s
         m_reg = static_cast<struct sipreg *>(mem_deref(m_reg));
@@ -2001,6 +2106,11 @@ struct SipGateway::Impl
     std::map<int, Network> m_networks;
     std::map<int, std::shared_ptr<Speech>> m_speeches;  // by call
     std::string m_status;
+    // the last keep-alive: the status's addition, the answer's code (0: none) and reason, when
+    std::string m_keepAliveText;
+    int m_keepAliveCode = 0;
+    std::string m_keepAliveReason;
+    std::chrono::system_clock::time_point m_keepAliveAt;
     std::string m_localText;
     int m_localPort = 0;
     int m_callCount = 0;
@@ -2028,6 +2138,9 @@ struct SipGateway::Impl
     struct dnsc *m_dnsc = nullptr;
     struct tmr m_tick;
     struct tmr m_guard;
+    struct tmr m_keepAlive;
+    struct sip_dialog *m_keepAliveDialog = nullptr;
+    struct sip_request *m_keepAliveRequest = nullptr;
     struct sa m_laddr;
     struct sa m_serverAddress;
     bool m_haveServer = false;
@@ -2081,6 +2194,10 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
     impl.m_ready = false;
     impl.m_startError.clear();
     impl.m_status.clear();
+    impl.m_keepAliveText.clear();
+    impl.m_keepAliveCode = 0;
+    impl.m_keepAliveReason.clear();
+    impl.m_keepAliveAt = std::chrono::system_clock::time_point();
     m_thread = std::thread([&impl]() { impl.run(); });
     std::unique_lock<std::mutex> lock(impl.m_readyMutex);
     impl.m_readyChanged.wait(lock, [&impl]() { return impl.m_ready; });
@@ -2178,7 +2295,7 @@ void SipGateway::removeNetwork(int id)
 std::string SipGateway::status() const
 {
     std::lock_guard<std::mutex> lock(m_impl->m_mutex);
-    return m_impl->m_status;
+    return m_impl->m_status + m_impl->m_keepAliveText;
 }
 
 int SipGateway::callCount() const

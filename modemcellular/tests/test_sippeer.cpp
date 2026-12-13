@@ -711,9 +711,90 @@ static void testStopDropsNotices()
     }
 }
 
+// a header line of a message ("To" -> "To: <sip:...>;tag=x\r\n"), empty if none
+static std::string headerLine(const std::string& message, const std::string& name)
+{
+    const size_t at = message.find("\r\n" + name + ":");
+    if (at == std::string::npos) {
+        return std::string();
+    }
+    const size_t end = message.find("\r\n", at + 2);
+    return message.substr(at + 2, end - at);
+}
+
+// the far end's answer to a request of the gateway (its Via, From, To with a tag, Call-ID, CSeq)
+static std::string answerTo(const std::string& requestText, int code, const std::string& reason, const std::string& more = std::string())
+{
+    std::string to = headerLine(requestText, "To");
+    if (to.find(";tag=") == std::string::npos && to.size() >= 2) {
+        to.insert(to.size() - 2, ";tag=farend");
+    }
+    return "SIP/2.0 " + std::to_string(code) + " " + reason + "\r\n" + headerLine(requestText, "Via") + headerLine(requestText, "From")
+        + to + headerLine(requestText, "Call-ID") + headerLine(requestText, "CSeq") + more + "Content-Length: 0\r\n\r\n";
+}
+
+// The far end for ms: the gateway's requests of a method are answered with code (0: not
+// answered); how many came
+static int serve(const Udp& peer, const std::string& method, int code, const std::string& reason, int ms,
+    const std::function<std::string(const std::string&)>& more = nullptr)
+{
+    int count = 0;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+    std::string data;
+    while (std::chrono::steady_clock::now() < end)
+    {
+        if (!peer.receive(data, 20) || data.compare(0, method.size() + 1, method + " ") != 0) {
+            continue;
+        }
+        count++;
+        if (code != 0) {
+            peer.send("127.0.0.1", kGatewayPort, answerTo(data, code, reason, more ? more(data) : std::string()));
+        }
+    }
+    return count;
+}
+
+// The keep-alive of a trunk: an OPTIONS to the peer at the start and on; any final answer is
+// "answers" (200, 404 too), none "does not answer"; an account sends none
+static void testKeepAlive()
+{
+    std::printf("keep-alive:\n");
+    const std::string peerText = "peer 127.0.0.1:" + std::to_string(kPeerPort);
+    {
+        Bench bench;
+        Udp peer("127.0.0.1", kPeerPort);
+        SipSettings s = Bench::settings();
+        s.keepAliveSeconds = 1;
+        CHECK(bench.start(s));
+        const int asked = serve(peer, "OPTIONS", 200, "OK", 500);
+        std::printf("  answering peer: %d OPTIONS in 0.5 s; %s\n", asked, bench.sip.status().c_str());
+        CHECK(asked == 1);
+        CHECK(bench.sip.status().find("listening on 127.0.0.1:" + std::to_string(kGatewayPort) + ", " + peerText + " answers (200, ") == 0);
+        serve(peer, "OPTIONS", 404, "Not Found", 1200);
+        std::printf("  peer answering 404: %s\n", bench.sip.status().c_str());
+        CHECK(bench.sip.status().find(peerText + " answers (404, ") != std::string::npos);
+        serve(peer, "OPTIONS", 0, std::string(), 2200);
+        std::printf("  peer silent: %s\n", bench.sip.status().c_str());
+        CHECK(bench.sip.status().find(peerText + " does not answer (") != std::string::npos);
+    }
+    {
+        Bench bench;
+        Udp peer("127.0.0.1", kPeerPort);
+        SipSettings s = Bench::settings();
+        s.mode = SipSettings::Mode::Account;
+        s.user = "1000";
+        s.keepAliveSeconds = 1;
+        CHECK(bench.start(s));
+        const int asked = serve(peer, "OPTIONS", 200, "OK", 1500);
+        std::printf("  account: %d OPTIONS in 1.5 s\n", asked);
+        CHECK(asked == 0);
+    }
+}
+
 int main()
 {
     testServerByName();
+    testKeepAlive();
     testStereoSkipped();
     testUriUser();
     testRtpSource();
