@@ -166,7 +166,7 @@ CellularMobile:
       description: "AMPS, TACS, JTACS: the electronic serial number it registered with and its manufacturer by the code (0x82123456 (130-1193046, name)), empty if not known. Read only."
 
 CellularNetworkSettings:
-  description: "One NMT network (one base station) and the radios it runs on"
+  description: "One network (one base station: NMT, AMPS, TACS or JTACS) and the radios it runs on"
   properties:
     id:
       type: integer

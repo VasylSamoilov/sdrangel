@@ -13,7 +13,7 @@
 /*
  * SWGCellularNetworkSettings.h
  *
- * One NMT network (one base station) and the radios it runs on
+ * One network (one base station: NMT, AMPS, TACS or JTACS) and the radios it runs on
  */
 
 #ifndef SWGCellularNetworkSettings_H_
