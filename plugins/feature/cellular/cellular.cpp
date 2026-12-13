@@ -1418,9 +1418,9 @@ int Cellular::webapiActionsPost(const QStringList& featureActionsKeys, SWGSDRang
         errorMessage = "Missing CellularActions in query";
         return 400;
     }
-    if (!featureActionsKeys.contains("networkId") || !featureActionsKeys.contains("action") || !actions->getAction())
+    if (!featureActionsKeys.contains("action") || !actions->getAction())
     {
-        errorMessage = "CellularActions need networkId and action";
+        errorMessage = "CellularActions need an action";
         return 400;
     }
 
@@ -1437,6 +1437,12 @@ int Cellular::webapiActionsPost(const QStringList& featureActionsKeys, SWGSDRang
     // the console's answer, hang up, touch tones and flash are of its own call: no number
     const bool consoleOwn = (action == MsgAction::ConsoleAnswer) || (action == MsgAction::ConsoleHangUp)
         || (action == MsgAction::ConsoleDigit) || (action == MsgAction::ConsoleFlash);
+    // the console's actions need no network (0: the worker picks the one of the number or of the call)
+    if (!MsgAction::isConsole(action) && !featureActionsKeys.contains("networkId"))
+    {
+        errorMessage = "The action needs networkId";
+        return 400;
+    }
     if (number.isEmpty() && !consoleOwn)
     {
         errorMessage = "The action needs the number of the phone";
