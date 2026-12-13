@@ -343,14 +343,19 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     connect(m_sid, QOverload<int>::of(&QSpinBox::valueChanged), this, [this]() { showSidPlace(); });
     m_dcc = new QSpinBox(page);
     m_dcc->setRange(0, 3);
-    m_dcc->setToolTip("The digital colour code DCC of the control channel 0..3; the phones send it back");
+    m_dcc->setToolTip("Digital colour code 0..3 of the control channel: every phone sends it back when it registers or calls, "
+        "and only accesses with this code are taken (a phone of another network, or its image in the receiver, is ignored). "
+        "Any value works with any phone; networks that hear each other (on one receiver, or neighbours) need different codes. "
+        "Independent of SAT: any combination. The A presets have 0, the B presets 1");
     form->addRow("DCC", m_dcc);
     m_scc = new QComboBox(page);
     m_scc->addItem("0 (5970 Hz)", 0);
     m_scc->addItem("1 (6000 Hz)", 1);
     m_scc->addItem("2 (6030 Hz)", 2);
-    m_scc->setToolTip("The SAT colour code of the voice channels: the analog colour code of the base station "
-        "(TIA/EIA-553-A), the same on all its voice channels; a carrier may give its own (356:vc:1)");
+    m_scc->setToolTip("Supervisory audio tone of the voice channels, 5970, 6000 or 6030 Hz: the phone sends it back for the "
+        "whole call; only this tone confirms that the phone is on this network's channel, and its loss for 5 s ends the call. "
+        "Normally the same on all voice channels of a network (a carrier may give its own: 356:vc:1). Any value works with any "
+        "phone; networks that hear each other need different tones. Independent of DCC. The A presets have 0, the B presets 1");
     form->addRow("SAT", m_scc);
     m_ampsPower = new QComboBox(page);
     for (int level = 0; level <= 7; level++) {
@@ -371,7 +376,9 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     form->addRow("Country digit Y1", m_y1);
     m_area = new QSpinBox(page);
     m_area->setRange(0, 15);
-    m_area->setToolTip("Traffic area within the country (the second digit Y2): phones of a network with another area see a new network and roam");
+    m_area->setToolTip("Traffic area within the country (the second digit Y2): phones of a network with another area see a new "
+        "network and register again. The phones send the traffic area back in their seizures, and one of another area is not "
+        "taken: a different area keeps two networks apart");
     form->addRow("Traffic area", m_area);
     m_areaNo = new QSpinBox(page);
     m_areaNo->setRange(0, 4);
@@ -403,8 +410,9 @@ CellularNetworkDialog::CellularNetworkDialog(const CellularNetworkSettings& sett
     form->addRow(m_bandwidth);
     m_carriers = new QLineEdit(page);
     m_carriers->setToolTip("The same channels as text: channel:type[:supervisory], comma separated. Types: cc (calling), "
-        "tc (traffic), cctc (both), actc, cca, ccb (NMT-900), test. Supervisory tone 1..4 (0 none) on every traffic channel, "
-        "or on none for 1..4 in turn. Example: 1:cctc:1, 5:tc:2, 6:tc:3");
+        "tc (traffic), cctc (both), actc, cca, ccb (NMT-900), test. Supervisory tone 1..4 (3955, 3985, 4015, 4045 Hz; 0 none) "
+        "on every traffic channel, or on none for 1..4 in turn: the phone loops it back in a call, and only that tone keeps the "
+        "call. A nearby network on the same channel numbers needs another tone (NMT Doc 450-1). Example: 1:cctc:1, 5:tc:2, 6:tc:3");
     form->addRow(m_carriers);
     m_carriersError = new QLabel(page);
     m_carriersError->setWordWrap(true);
