@@ -325,11 +325,13 @@ void AmpsChannel::receive(const float* samples, int length)
     {
         // between the modes of a voice channel (an order on the FVC and back) the phone is the
         // same: the SAT detector keeps its SAT, so that a phone gone meanwhile is reported lost
-        // (and the fade timer runs); keyed afresh (from off or the control channel) it starts anew
+        // (and the fade timer runs); keyed afresh (from off or the control channel) it starts anew.
+        // A channel released and keyed again for the next call between two of its blocks shows
+        // two voice modes here: the system has forgotten the SAT then, and so does the detector.
         const auto voice = [](AmpsMode m) { return m == AmpsMode::Audio || m == AmpsMode::Silence || m == AmpsMode::Frame; };
         m_reverse.setChannel(mode == AmpsMode::Control ? ReverseReceiver::ChannelRecc : ReverseReceiver::ChannelRvc);
         m_reverse.reset();
-        m_sat.reset(voice(m_rxMode) && voice(mode));
+        m_sat.reset(voice(m_rxMode) && voice(mode) && m_sat.sat() == m_system.sat(m_index));
         m_rxSpeech.reset();
         m_rxMode = mode;
         meterMode(mode);

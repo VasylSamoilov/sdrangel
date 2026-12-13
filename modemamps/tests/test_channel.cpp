@@ -772,8 +772,42 @@ static void testSatOverOrders()
     }
 }
 
+// A voice channel released and keyed again for the next call between two of its blocks (the
+// release in its receive, the next designation in the control channel's render): its receiver
+// sees two voice modes, yet the call is a new one: the SAT of the next phone, the same colour
+// code, is reported and confirms the channel
+static void testSatAfterQuickReuse()
+{
+    Bench b;
+    FoccMessage m;
+
+    b.phone.send(reccMessage(0, originationWords()));
+    b.run(1.5);
+    b.onVoice = true;
+    b.run(1.0);
+    CHECK(b.system.mode(1) == AmpsMode::Audio);
+    // released by its tone, and another phone's call designated 356 before the channel's next block
+    b.system.signallingTone(1, true);
+    b.system.signallingTone(1, false, 1.8);
+    CHECK(b.clears == 1 && b.system.mode(1) == AmpsMode::Off);
+    ReccMessage next;
+    next.t = 1;
+    next.order = kOrderPage;
+    next.min1 = ReccAssembler::min1Of(AmpsVariant::Amps, "2171111");
+    next.min2 = kMin2;
+    next.dialled = "555";
+    b.system.receivedRecc(0, next);
+    CHECK(b.system.nextFocc(0, m) && wordField(words::kExtendedAddressChannel, m.word2, "CHAN") == 356);
+    CHECK(b.system.mode(1) == AmpsMode::Silence);
+    // the next phone transponds SAT 0 there (the bench's phone tone goes on)
+    b.run(1.5);
+    const std::vector<AmpsSystem::TransactionInfo> t = b.system.transactions();
+    CHECK(t.size() == 1 && !t.empty() && t[0].state == AmpsSystem::State::Call && b.system.mode(1) == AmpsMode::Audio);
+}
+
 int main()
 {
+    testSatAfterQuickReuse();
     testSatOverOrders();
     testForeignColourCode();
     testOffsetAtBurst();

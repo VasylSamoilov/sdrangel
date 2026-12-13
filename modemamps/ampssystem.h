@@ -219,6 +219,9 @@ public:
     void audioToMobile(int channel, float* samples, int count);
 
     AmpsMode mode(int channel) const;
+    // the SAT of the phone as the system knows it (satChanged), -1 none: set to none when the
+    // channel is keyed for a new call
+    int sat(int channel) const { return valid(channel) ? m_channels[channel].sat : -1; }
     // the network releases the call of the phone with this number (10 digits)
     bool releaseCall(const std::string& number);
     // The orders to a phone: audit, message waiting, change power. Audit and
