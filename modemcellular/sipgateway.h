@@ -97,7 +97,8 @@ public:
     // Starts the SIP thread with these settings (a running one stops first). False with why.
     bool start(const SipSettings& settings, std::string& error);
     // Ends the calls (BYE, or the refusal of a call not answered), unregisters, stops the thread;
-    // at most about 0.5 s for an unreachable far end.
+    // at most about 0.5 s for an unreachable far end. What was left for the routers (their side
+    // of the calls it ended) is done before it returns, in the owner's thread.
     void stop();
     bool running() const { return m_thread.joinable(); }
 

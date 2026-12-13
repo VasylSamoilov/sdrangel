@@ -514,12 +514,53 @@ static void testRtpLatch()
     CHECK(mappedHeard > 0.3 && otherHeard < 0.05);
 }
 
+// A stop ends the network's side of the calls too: the router's release of a call going out
+// (the far end has not answered yet) is done by the stop itself, in the owner's thread; a call
+// coming in that the owner had not placed yet leaves no phone ringing
+static void testStopReleases()
+{
+    std::printf("stop with calls:\n");
+    {
+        Bench bench;
+        bench.system.setDialplan({rule(DialRule::Match::Phone, DialRule::Target::Phone), rule(DialRule::Match::Any, DialRule::Target::Sip)});
+        Udp peer("127.0.0.1", kPeerPort);       // takes the INVITE, never answers
+        CHECK(bench.start(Bench::settings()));
+        const CallRouter::SetupResult dialled = bench.system.setup(bench.phone, "3222222", "3111111");
+        CHECK(dialled.ok());
+        Answers got;
+        bench.turns(300, [&]() { got.read(peer); });
+        CHECK(!requestOf(got, "INVITE").empty());
+        CHECK(bench.phone.releases == 0);
+        // the router's release plays the caller a tone (0.1 s here), then releases it
+        bench.system.setToneTimeout(0.1);
+        bench.sip.stop();
+        bench.turns(400);
+        std::printf("  after the stop: the caller was released %d times\n", bench.phone.releases);
+        CHECK(bench.phone.releases == 1);
+    }
+    {
+        Bench bench;
+        Udp peer("127.0.0.1", kPeerPort);
+        CHECK(bench.start(Bench::settings()));
+        bench.turns(100);
+        peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stop2", 1, "application/sdp",
+            offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // no pump: the owner has not placed it
+        bench.sip.stop();
+        bench.turns(100);
+        std::printf("  the call coming in: the phone was called %d times, released %d times, %s\n", bench.phone.setups,
+            bench.phone.releases, bench.phone.ringing ? "rings" : "does not ring");
+        CHECK(!bench.phone.ringing && bench.phone.ref == 0);
+    }
+}
+
 int main()
 {
     testStereoSkipped();
     testUriUser();
     testRtpSource();
     testRtpLatch();
+    testStopReleases();
 
     if (g_failures == 0) {
         std::printf("all sip peer tests passed\n");

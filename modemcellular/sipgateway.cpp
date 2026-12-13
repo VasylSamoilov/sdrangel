@@ -18,6 +18,7 @@
 #include "sipgateway.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -215,6 +216,11 @@ constexpr size_t kMaxWaiting = 4000;        // 500 ms
 constexpr size_t kPrime = 2 * kAudioFrameSamples;
 constexpr int kKeyEventFrames = 5;          // a key out as an event of 100 ms
 
+// a short message that came in: waiting for the owner, taken by it, or refused by the SIP thread
+constexpr int kMessageWaiting = 0;
+constexpr int kMessageTaken = 1;
+constexpr int kMessageRefused = 2;
+
 } // namespace
 
 struct SipGateway::Impl
@@ -254,6 +260,9 @@ struct SipGateway::Impl
         const struct sip_msg *msg = nullptr;
         struct sip_strans *st = nullptr;
         std::string peer;                   // for the log: "615 -> 3726136"
+        // who answers it: the owner (taken: it delivers it) or the SIP thread (refused before the
+        // owner took it: the owner leaves it)
+        std::shared_ptr<std::atomic<int>> state = std::make_shared<std::atomic<int>>(kMessageWaiting);
     };
 
     // a short message going out, until its final answer
@@ -940,7 +949,9 @@ struct SipGateway::Impl
         freeDead();
         // messages: those waiting for the owner are refused, those going out are given up
         std::vector<int> waiting;
-        for (const auto& m : m_inMessages) {
+        for (const auto& m : m_inMessages)
+        {
+            m.second.state->store(kMessageRefused);
             waiting.push_back(m.first);
         }
         for (int id : waiting) {
@@ -1597,7 +1608,13 @@ struct SipGateway::Impl
         m.peer = peer;
         const int id = m_nextId++;
         m_inMessages[id] = m;
-        toOwner([this, id, from, number, body]() {
+        const std::shared_ptr<std::atomic<int>> state = m.state;
+        toOwner([this, id, from, number, body, state]() {
+            // refused meanwhile (SIP stopped): not delivered
+            int waiting = kMessageWaiting;
+            if (!state->compare_exchange_strong(waiting, kMessageTaken)) {
+                return;
+            }
             Command done;
             done.kind = Command::MessageDone;
             done.call = id;
@@ -1824,7 +1841,10 @@ struct SipGateway::Impl
                 done.ok = r.ok();
                 done.cause = r.cause;
             }
-            post(done);
+            // SIP stopped meanwhile (this runs in stop()): the call has no SIP side
+            if (!post(done) && done.ok) {
+                s->release(done.ref, Cause::TempFail);
+            }
         });
         m_calls[c.id] = std::move(call);
     }
@@ -1963,9 +1983,16 @@ void SipGateway::stop()
     stop.kind = Impl::Command::Stop;
     m_impl->post(stop);
     m_thread.join();
-    // what was left for the owner: the networks' calls are over
-    std::lock_guard<std::mutex> lock(m_impl->m_opsMutex);
-    m_impl->m_ops.clear();
+    // what was left for the owner is done here (this is the owner's thread): the routers' side
+    // of the calls the stop ended is released
+    std::deque<std::function<void()>> ops;
+    {
+        std::lock_guard<std::mutex> lock(m_impl->m_opsMutex);
+        ops.swap(m_impl->m_ops);
+    }
+    for (std::function<void()>& op : ops) {
+        op();
+    }
 }
 
 void SipGateway::pump(int network, int count)
