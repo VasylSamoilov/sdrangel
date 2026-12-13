@@ -226,8 +226,8 @@ CellularWorker::~CellularWorker()
 #ifdef CELLULAR_SIP
     // the SIP calls end and the legs leave the systems before these go
     m_sipGateway.reset();
-    for (std::thread& t : m_sipRetiring) {
-        t.join();
+    for (RetiringSip& r : m_sipRetiring) {
+        r.thread.join();
     }
 #endif
     for (std::unique_ptr<Network>& n : m_networks) {
@@ -1528,6 +1528,7 @@ void CellularWorker::setSip(const CellularSip& sip)
     {
         m_sipGateway.reset();
         // the connection before may still hold the port while it ends: once more a little later
+        reapSip();
         if (!m_sipRetiring.empty() && !m_sipRetried)
         {
             m_sipRetried = true;
@@ -1561,10 +1562,33 @@ void CellularWorker::retireSip()
     for (std::unique_ptr<Network>& n : m_networks) {
         m_sipGateway->removeNetwork(n->id);
     }
+    reapSip();
     std::shared_ptr<modemcellular::SipGateway> retiring(m_sipGateway.release());
-    m_sipRetiring.emplace_back([retiring]() mutable { retiring.reset(); });
+    std::shared_ptr<std::atomic<bool>> done = std::make_shared<std::atomic<bool>>(false);
+    m_sipRetiring.push_back({std::thread([retiring, done]() mutable {
+        retiring.reset();
+        done->store(true);
+    }), done});
 #endif
 }
+
+#ifdef CELLULAR_SIP
+void CellularWorker::reapSip()
+{
+    for (auto it = m_sipRetiring.begin(); it != m_sipRetiring.end();)
+    {
+        if (it->done->load())
+        {
+            it->thread.join();
+            it = m_sipRetiring.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+}
+#endif
 
 void CellularWorker::attachSip(Network& n)
 {

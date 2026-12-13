@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <atomic>
 #include <thread>
 #include <vector>
 
@@ -409,7 +410,13 @@ private:
     CellularSip m_sip;
 #ifdef CELLULAR_SIP
     std::unique_ptr<modemcellular::SipGateway> m_sipGateway;
-    std::vector<std::thread> m_sipRetiring;     // connections that end their calls and unregister
+    struct RetiringSip
+    {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> done;    // set by the thread as it ends
+    };
+    std::vector<RetiringSip> m_sipRetiring;     // connections that end their calls and unregister
+    void reapSip();                             // joins the retiring threads that ended
     bool m_sipRetried = false;                  // the start waits once for a retiring one's port
 #endif
     CellularConsole m_console;
