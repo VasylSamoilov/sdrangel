@@ -1304,8 +1304,10 @@ void Cellular::webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSD
             changed.push_back(*m_book.find(system, n));
         }
     }
-    for (const modemnmt::NmtPhoneRecord& r : changed) {
-        sendBookRecord(r);
+    // this runs on the web API's thread: the records go to the GUI and the worker from the feature's
+    // thread, where the worker is made and deleted (a book replace with no bytes sends the book)
+    if (!changed.empty()) {
+        getInputMessageQueue()->push(MsgBookReplace::create(QByteArray()));
     }
 }
 
