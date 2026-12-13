@@ -957,7 +957,7 @@ void CallRouter::audioToMobile(CallRef callref, float* samples, int count)
             if (other && other->waiting)
             {
                 std::vector<float> tone(static_cast<size_t>(count));
-                line.tone.read(tone.data(), count);
+                line.tone.generate(tone.data(), count);
                 for (int i = 0; i < count; i++) {
                     samples[i] += tone[static_cast<size_t>(i)];
                 }
@@ -985,7 +985,7 @@ void CallRouter::audioToMobileOf(CallRef callref, float* samples, int count)
     // Progress tones go to the calling mobile only.
     if ((call->refA == callref) && (call->tone.tone() != Tone::Off))
     {
-        call->tone.read(samples, count);
+        call->tone.generate(samples, count);
         return;
     }
 

@@ -217,9 +217,7 @@ void ConsoleLeg::process(int count)
     m_in.assign(static_cast<size_t>(count), 0.0f);
     m_out.assign(static_cast<size_t>(count), 0.0f);
     // the far end (also its ringback and tones before the answer) to the speaker
-    if (heard != 0) {
-        m_system.audioToMobile(heard, m_in.data(), count);
-    }
+    m_system.audioToMobile(heard, m_in.data(), count);
     if (m_speaker) {
         m_speaker(m_in.data(), count);
     }

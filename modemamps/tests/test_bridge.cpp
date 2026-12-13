@@ -160,7 +160,7 @@ static void testCallToPhone()
     CHECK(s.cellular.callCount() == 1);
     s.step(1, 0.0, false, received);                        // the router's setup reaches the bridge
     const auto paged = s.amps.transactions();
-    CHECK(paged.size() == 2 && paged.size() == 2 && paged[1].state == AmpsSystem::State::Page);
+    CHECK(paged.size() == 2 && paged[1].state == AmpsSystem::State::Page);
 
     // the called phone answers the page, comes to voice channel 2, rings and answers
     CHECK(s.amps.nextFocc(0, f) && wordField(words::kExtendedAddressOrder, f.word2, "ORDER") == kOrderPage);

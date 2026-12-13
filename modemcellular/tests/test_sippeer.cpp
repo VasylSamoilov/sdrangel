@@ -277,7 +277,7 @@ struct Answers
 {
     std::vector<std::string> all;
 
-    void read(const Udp& u)
+    void collect(const Udp& u)
     {
         std::string data;
         while (u.receive(data, 0)) {
@@ -312,20 +312,20 @@ static void testStereoSkipped()
     peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo1", 1, "application/sdp",
         offer(35090, "96 0", "a=rtpmap:96 L16/8000/2\r\na=rtpmap:0 PCMU/8000\r\n")));
     Answers answers;
-    bench.turns(600, [&]() { answers.read(peer); });
+    bench.turns(600, [&]() { answers.collect(peer); });
     CHECK(bench.logged("call in (PCMU)"));
     CHECK(!bench.logged("call in (L16)"));
 
     peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo2", 1, "application/sdp",
         offer(35092, "96", "a=rtpmap:96 L16/8000/2\r\n")));
-    bench.turns(600, [&]() { answers.read(peer); });
+    bench.turns(600, [&]() { answers.collect(peer); });
     CHECK(!answers.with(488).empty());
 
     // a static payload type is matched by its number alone: PCMU with two channels too
     Answers answers2;
     peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo3", 1, "application/sdp",
         offer(35092, "0", "a=rtpmap:0 PCMU/8000/2\r\n")));
-    bench.turns(600, [&]() { answers2.read(peer); });
+    bench.turns(600, [&]() { answers2.collect(peer); });
     CHECK(!answers2.with(488).empty());
 }
 
@@ -360,16 +360,16 @@ static void testUriUser()
     // the phone dials a code: the INVITE's request URI has it escaped
     const CallRouter::SetupResult dialled = bench.system.setup(bench.phone, "3222222", "#31#3111111");
     CHECK(dialled.ok());
-    bench.turns(400, [&]() { got.read(peer); });
+    bench.turns(400, [&]() { got.collect(peer); });
     const std::string invite = requestOf(got, "INVITE");
     std::printf("  the far end got: %s\n", firstLine(invite).c_str());
     CHECK(firstLine(invite) == "INVITE sip:%2331%233111111@127.0.0.1:" + std::to_string(kPeerPort) + " SIP/2.0");
     bench.system.release(dialled.callref, Cause::Normal);
-    bench.turns(200, [&]() { got.read(peer); });
+    bench.turns(200, [&]() { got.collect(peer); });
 
     // a short message to the code
     CHECK(bench.sip.sendMessage(1, "3222222", "#31#3111111", "hello"));
-    bench.turns(200, [&]() { got.read(peer); });
+    bench.turns(200, [&]() { got.collect(peer); });
     const std::string message = requestOf(got, "MESSAGE");
     std::printf("  the far end got: %s\n", firstLine(message).c_str());
     CHECK(firstLine(message) == "MESSAGE sip:%2331%233111111@127.0.0.1:" + std::to_string(kPeerPort) + " SIP/2.0");
@@ -378,7 +378,7 @@ static void testUriUser()
     const int setups = bench.phone.setups;
     peer.send("127.0.0.1", kGatewayPort, request("INVITE", "%33222222", "escaped1", 1, "application/sdp",
         offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
-    bench.turns(400, [&]() { got.read(peer); });
+    bench.turns(400, [&]() { got.collect(peer); });
     CHECK(bench.phone.setups == setups + 1 && bench.phone.dialled == "3222222");
 }
 
@@ -442,7 +442,7 @@ static bool callIn(Bench& bench, const Udp& peer, const std::string& callId, int
     Answers got;
     peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", callId, 1, "application/sdp",
         offer(rtpPort, "0", "a=rtpmap:0 PCMU/8000\r\n")));
-    bench.turns(300, [&]() { got.read(peer); meanwhile(); });
+    bench.turns(300, [&]() { got.collect(peer); meanwhile(); });
     if (!bench.phone.ringing) {
         return false;
     }
@@ -450,7 +450,7 @@ static bool callIn(Bench& bench, const Udp& peer, const std::string& callId, int
     bench.system.answer(bench.phone.ref);
     bench.phone.ringing = false;
     bench.phone.connected = true;
-    bench.turns(200, [&]() { got.read(peer); meanwhile(); });
+    bench.turns(200, [&]() { got.collect(peer); meanwhile(); });
     const std::string ok = got.with(200);
     const size_t to = ok.find("\r\nTo:");
     const size_t tag = ok.find("tag=", to);
@@ -541,7 +541,7 @@ static void testStopReleases()
         const CallRouter::SetupResult dialled = bench.system.setup(bench.phone, "3222222", "3111111");
         CHECK(dialled.ok());
         Answers got;
-        bench.turns(300, [&]() { got.read(peer); });
+        bench.turns(300, [&]() { got.collect(peer); });
         CHECK(!requestOf(got, "INVITE").empty());
         CHECK(bench.phone.releases == 0);
         // the router's release plays the caller a tone (0.1 s here), then releases it
@@ -660,7 +660,7 @@ static void testServerByName()
         bench.turns(500);
         peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "byname1", 1, "application/sdp",
             offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
-        bench.turns(300, [&]() { got.read(peer); });
+        bench.turns(300, [&]() { got.collect(peer); });
         std::printf("  %s; the call from the server: %s\n", bench.sip.status().c_str(),
             got.all.empty() ? "no answer" : firstLine(got.all.front()).c_str());
         CHECK(got.with(403).empty() && !got.with(183).empty());

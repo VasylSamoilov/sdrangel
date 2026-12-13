@@ -16,10 +16,10 @@
 ///////////////////////////////////////////////////////////////////////////////////
 
 #include <cstdio>
-#include <cstring>
 #include <map>
 #include <random>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "nmtframe.h"
@@ -95,7 +95,7 @@ static void testFrameTable()
         const FrameDef& def = frameDef(static_cast<MT>(i));
 
         CHECK(static_cast<int>(def.type) == i);
-        CHECK(std::strlen(def.digits) == 16);
+        CHECK(std::string_view(def.digits).size() == 16);
         CHECK(def.digits[3] == 'P');
         CHECK(def.prefix >= 0 && def.prefix <= 15);
         CHECK(def.number != nullptr);
@@ -107,7 +107,7 @@ static void testFrameTable()
 
         // frames that carry a channel number start with N1N2N3
         if (def.digits[0] != 'J' && def.digits[0] != '-') {
-            CHECK(std::strncmp(def.digits, "NNN", 3) == 0);
+            CHECK(std::string_view(def.digits).substr(0, 3) == "NNN");
         }
     }
 

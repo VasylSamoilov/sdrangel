@@ -34,7 +34,8 @@ static int g_failures = 0;
         } \
     } while (0)
 
-static uint64_t read(const std::vector<uint8_t>& bits, size_t at, int n)
+// n bits from at, the first the highest
+static uint64_t bitsAt(const std::vector<uint8_t>& bits, size_t at, int n)
 {
     uint64_t v = 0;
     for (int i = 0; i < n; i++) {
@@ -85,7 +86,7 @@ static void testFocc()
         const std::vector<uint8_t> bits = foccTrain(a, b, busy);
         CHECK(bits.size() == static_cast<size_t>(kFoccTrainBits));
         CHECK(isDotting(bits, 0, 10));
-        CHECK(read(bits, 11, 11) == kWordSync);
+        CHECK(bitsAt(bits, 11, 11) == kWordSync);
 
         int busyIdle = 0;
         std::vector<uint8_t> message;
@@ -104,8 +105,8 @@ static void testFocc()
         CHECK(message.size() == 400);
         for (int r = 0; r < 5; r++)
         {
-            CHECK(read(message, static_cast<size_t>(r * 80), 40) == a);
-            CHECK(read(message, static_cast<size_t>(r * 80 + 40), 40) == b);
+            CHECK(bitsAt(message, static_cast<size_t>(r * 80), 40) == a);
+            CHECK(bitsAt(message, static_cast<size_t>(r * 80 + 40), 40) == b);
         }
 
         // the same as the reference
@@ -135,9 +136,9 @@ static void testFvc()
         const int dot = r == 0 ? 101 : 37;
         CHECK(isDotting(bits, at, dot));
         at += static_cast<size_t>(dot);
-        CHECK(read(bits, at, 11) == kWordSync);
+        CHECK(bitsAt(bits, at, 11) == kWordSync);
         at += 11;
-        CHECK(read(bits, at, 40) == w);
+        CHECK(bitsAt(bits, at, 40) == w);
         at += 40;
     }
     CHECK(at == bits.size());
@@ -153,12 +154,12 @@ static void testRecc()
     const std::vector<uint8_t> bits = reccMessage(2, {w1, w2});
     CHECK(bits.size() == static_cast<size_t>(kReccPrecursorBits + 2 * 5 * 48));
     CHECK(isDotting(bits, 0, 30));
-    CHECK(read(bits, 30, 11) == kWordSync);
-    CHECK(read(bits, 41, 7) == 0x63);
+    CHECK(bitsAt(bits, 30, 11) == kWordSync);
+    CHECK(bitsAt(bits, 41, 7) == 0x63);
     for (int r = 0; r < 5; r++)
     {
-        CHECK(read(bits, static_cast<size_t>(48 + r * 48), 48) == w1);
-        CHECK(read(bits, static_cast<size_t>(48 + 240 + r * 48), 48) == w2);
+        CHECK(bitsAt(bits, static_cast<size_t>(48 + r * 48), 48) == w1);
+        CHECK(bitsAt(bits, static_cast<size_t>(48 + 240 + r * 48), 48) == w2);
     }
 }
 
@@ -176,9 +177,9 @@ static void testRvc()
         const int dot = n == 0 ? 101 : 37;
         CHECK(isDotting(bits, at, dot));
         at += static_cast<size_t>(dot);
-        CHECK(read(bits, at, 11) == kWordSync);
+        CHECK(bitsAt(bits, at, 11) == kWordSync);
         at += 11;
-        CHECK(read(bits, at, 48) == (n < 5 ? w1 : w2));
+        CHECK(bitsAt(bits, at, 48) == (n < 5 ? w1 : w2));
         at += 48;
     }
 }

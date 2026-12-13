@@ -84,7 +84,7 @@ struct Station
     NmtChannel* b;
     NmtChannel* cc;
 
-    Station(bool callingChannel = false) :
+    explicit Station(bool callingChannel = false) :
         clock(kRate), nmt(clock), cellular(clock, modemcellular::ToneSet::Denmark), a(nullptr), b(nullptr), cc(nullptr)
     {
         ChannelConfig c = config(System::Nmt450, ChannelType::Tc, 100);

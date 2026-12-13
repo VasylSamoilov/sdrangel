@@ -19,7 +19,6 @@
 #include "nmtdms.h"
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 #include <exception>
 
@@ -157,7 +156,7 @@ NmtDmsLink::NmtDmsLink(bool eightBits) :
     m_minQuality(0.65)
 {
     reset();
-    std::memcpy(m_identity, "F000000", 8);
+    m_identity = "F000000";
     m_random[0] = 0x5a;
     m_random[1] = 0xa5;
     m_random[2] = 0x3c;
@@ -210,13 +209,9 @@ void NmtDmsLink::reset()
     m_framesRejected = 0;
 }
 
-void NmtDmsLink::setIdentity(const char* id7)
+void NmtDmsLink::setIdentity(const std::string& id7)
 {
-    if (!id7) {
-        return;
-    }
-    std::memset(m_identity, 0, sizeof(m_identity));
-    std::strncpy(m_identity, id7, 7);
+    m_identity = id7.substr(0, 7);
 }
 
 void NmtDmsLink::queueFrame(bool control, const uint8_t data[kDataWords])
@@ -225,7 +220,7 @@ void NmtDmsLink::queueFrame(bool control, const uint8_t data[kDataWords])
 
     frame.control = control;
     frame.n = m_nTx;
-    std::memcpy(frame.data, data, kDataWords);
+    std::copy_n(data, kDataWords, frame.data);
     m_nTx = (m_nTx + 1) & 7;
     m_txList.push_back(frame);
 }
@@ -234,25 +229,28 @@ void NmtDmsLink::queueFrame(bool control, const uint8_t data[kDataWords])
 // "DT 0 control rand 8-bit", "DT 0 control id", "DT 3 data 01 18 53 4d 53 48 18"
 std::string NmtDmsLink::describeDt(bool control, int n, const uint8_t words[kDataWords], bool eightBits)
 {
-    char text[96];
+    static const char kHex[] = "0123456789abcdef";
 
     if (control)
     {
-        const char *what = words[0] == kCtRand ? "rand" : words[0] == kCtId ? "id" : "type";
-        std::snprintf(text, sizeof(text), "DT %d control %s%s", n, what,
-            words[0] == kCtRand ? (words[7] == '8' ? " 8-bit" : words[7] == '7' ? " 7-bit" : "") : "");
-        if (words[0] != kCtRand && words[0] != kCtId) {
-            std::snprintf(text + std::strlen(text), sizeof(text) - std::strlen(text), " %d", words[0]);
+        std::string out = "DT " + std::to_string(n) + " control ";
+        if (words[0] == kCtRand) {
+            out += std::string("rand") + (words[7] == '8' ? " 8-bit" : words[7] == '7' ? " 7-bit" : "");
+        } else if (words[0] == kCtId) {
+            out += "id";
+        } else {
+            out += "type " + std::to_string(words[0]);
         }
-        return text;
+        return out;
     }
     // the bytes as the receiver takes them: in 8-bit format the first word holds the 8th bits
     std::string out = "DT " + std::to_string(n) + " data";
     for (int i = 0; i < (eightBits ? 7 : kDataWords); i++)
     {
         const unsigned byte = eightBits ? ((((words[0] >> (6 - i)) & 1u) << 7) | (words[1 + i] & 0x7fu)) : (words[i] & 0x7fu);
-        std::snprintf(text, sizeof(text), " %02x", byte);
-        out += text;
+        out += ' ';
+        out += kHex[byte >> 4];
+        out += kHex[byte & 15u];
     }
     return out;
 }

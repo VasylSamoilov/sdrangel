@@ -65,14 +65,14 @@ void CarrierQueue::reset()
     m_priming = false;
 }
 
-void CarrierQueue::write(const float* samples, size_t count)
+void CarrierQueue::push(const float* samples, size_t count)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
 
     m_queue.insert(m_queue.end(), samples, samples + count);
 }
 
-void CarrierQueue::read(float* samples, size_t count, double ratio)
+void CarrierQueue::pull(float* samples, size_t count, double ratio)
 {
     std::lock_guard<std::mutex> lock(m_mutex);
     // the samples this read reaches: the last output interpolates up to the one after its position

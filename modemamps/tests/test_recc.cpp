@@ -146,6 +146,17 @@ static void testBroken()
     CHECK(r.messages.empty() && r.drops.size() == 3);
 }
 
+// MIN1 from its coded fields: AMPS 10 bits, 4 bits, 10 bits; TACS and JTACS 4 bits, 10 bits, 10 bits
+static uint32_t ampsMin1(uint32_t first3, uint32_t digit4, uint32_t last3)
+{
+    return (first3 << 14) | (digit4 << 10) | last3;
+}
+
+static uint32_t tacsMin1(uint32_t digit1, uint32_t middle3, uint32_t last3)
+{
+    return (digit1 << 20) | (middle3 << 10) | last3;
+}
+
 // The MIN of a number and back (TIA/EIA-553-A 2.3.1: 0 counts as 10)
 static void testMin()
 {
@@ -153,7 +164,7 @@ static void testMin()
 
     CHECK(ReccAssembler::min1Digits(amps, kMin1) == "5551234" && ReccAssembler::min2Digits(kMin2) == "312");
     CHECK(ReccAssembler::min1Digits(amps, ReccAssembler::min1Of(amps, "0000000")) == "0000000");
-    CHECK(ReccAssembler::min1Of(amps, "1111111") == ((0u << 14) | (1u << 10) | 0u));
+    CHECK(ReccAssembler::min1Of(amps, "1111111") == ampsMin1(0, 1, 0));
     CHECK(ReccAssembler::min2Of("000") == 999 && ReccAssembler::min2Of("111") == 0);
     CHECK(ReccAssembler::min1Of(amps, "123") == 0);
 }
@@ -163,9 +174,9 @@ static void testMinTacs()
 {
     for (AmpsVariant v : {AmpsVariant::Tacs, AmpsVariant::Jtacs})
     {
-        CHECK(ReccAssembler::min1Of(v, "1111111") == ((1u << 20) | (0u << 10) | 0u));
+        CHECK(ReccAssembler::min1Of(v, "1111111") == tacsMin1(1, 0, 0));
         // the first digit 0 is 10; 123 -> 12, 456 -> 345
-        CHECK(ReccAssembler::min1Of(v, "0123456") == ((10u << 20) | (12u << 10) | 345u));
+        CHECK(ReccAssembler::min1Of(v, "0123456") == tacsMin1(10, 12, 345));
         for (const char *n : {"0123456", "3456789", "1234567", "9000000", "0000000"}) {
             CHECK(ReccAssembler::min1Digits(v, ReccAssembler::min1Of(v, n)) == n);
         }

@@ -64,7 +64,7 @@ class CellularNetworkDialog : public QDialog
 public:
     CellularNetworkDialog(const CellularNetworkSettings& settings, const QMap<int, QString>& others, QWidget *parent = nullptr);
 
-    void read(CellularNetworkSettings& settings) const;
+    void getSettings(CellularNetworkSettings& settings) const;
     // "10:cc, 18:tc:1"
     static QString carriersText(const std::vector<modemnmt::NmtCarrierConfig>& carriers);
     // span of a device set in Hz (where carriers go), false if it is not there or not of that direction

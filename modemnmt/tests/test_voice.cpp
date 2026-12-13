@@ -440,7 +440,7 @@ struct VoiceCall
     int pulls = 0;
     Phone phone;
 
-    VoiceCall(int supervisory, double rate = kRate, double factor = 1.0, bool compandor = false) :
+    explicit VoiceCall(int supervisory, double rate = kRate, double factor = 1.0, bool compandor = false) :
         clock(rate), system(clock), tc(nullptr)
     {
         ChannelConfig c = config(System::Nmt450, ChannelType::Tc, 100);

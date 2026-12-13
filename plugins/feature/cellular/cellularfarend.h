@@ -92,7 +92,7 @@ public:
     // is taken from the input once (from the thread of the worker, as fill)
     int addReader() { return m_fanOut.addReader(); }
     void removeReader(int id) { m_fanOut.removeReader(id); }
-    void fill(int reader, float* samples, int count) { m_fanOut.read(reader, samples, count); }
+    void fill(int reader, float* samples, int count) { m_fanOut.pull(reader, samples, count); }
 
 private:
     QString m_device;               // empty: the default input

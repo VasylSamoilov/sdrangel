@@ -17,7 +17,8 @@
 
 #include "carrierwire.h"
 
-#include <cstring>
+#include <algorithm>
+#include <type_traits>
 
 namespace modemcellular
 {
@@ -29,6 +30,8 @@ namespace
 const uint32_t kMaxCarriers = 1024;
 const int32_t kMaxLength = 48000;
 
+// The packets go between the plugins of one process: values in the layout of the machine,
+// copied byte by byte (the object representation, which every trivially copyable type has).
 class Writer
 {
 public:
@@ -37,18 +40,14 @@ public:
     template<typename T>
     void put(const T& value)
     {
-        const size_t at = m_data.size();
-        m_data.resize(at + sizeof(T));
-        std::memcpy(m_data.data() + at, &value, sizeof(T));
+        putArray(&value, 1);
     }
     template<typename T>
     void putArray(const T* values, size_t count)
     {
-        const size_t at = m_data.size();
-        m_data.resize(at + count * sizeof(T));
-        if (count) {
-            std::memcpy(m_data.data() + at, values, count * sizeof(T));
-        }
+        static_assert(std::is_trivially_copyable<T>::value, "only plain values go on the wire");
+        const unsigned char* bytes = reinterpret_cast<const unsigned char*>(values);
+        m_data.insert(m_data.end(), bytes, bytes + count * sizeof(T));
     }
     std::vector<uint8_t> take() { return std::move(m_data); }
 
@@ -71,28 +70,20 @@ public:
     T get()
     {
         T value{};
-        if (m_ok && m_pos + sizeof(T) <= m_size) {
-            std::memcpy(&value, m_data + m_pos, sizeof(T));
-        } else {
-            m_ok = false;
-        }
-        m_pos += sizeof(T);
+        getArray(&value, 1);
         return value;
     }
     template<typename T>
     void getArray(T* values, size_t count)
     {
-        if (m_ok && m_pos + count * sizeof(T) <= m_size)
-        {
-            if (count) {
-                std::memcpy(values, m_data + m_pos, count * sizeof(T));
-            }
-        }
-        else
-        {
+        static_assert(std::is_trivially_copyable<T>::value, "only plain values go on the wire");
+        const size_t length = count * sizeof(T);
+        if (m_ok && length <= m_size - m_pos) {
+            std::copy_n(m_data + m_pos, length, reinterpret_cast<unsigned char*>(values));
+        } else {
             m_ok = false;
         }
-        m_pos += count * sizeof(T);
+        m_pos += length;
     }
     // all of it read and nothing left over
     bool done() const { return m_ok && m_pos == m_size; }

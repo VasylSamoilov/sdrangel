@@ -959,8 +959,30 @@ static void testPeerRandom()
     CHECK(c.eightBits());
 }
 
+// The trace text of each kind of DT frame
+static void testDescribe()
+{
+    const uint8_t rand8[8] = {82, 0, 1, 0, 2, 0, 3, '8'};
+    const uint8_t rand7[8] = {82, 0, 1, 0, 2, 0, 3, '7'};
+    const uint8_t randAny[8] = {82, 0, 1, 0, 2, 0, 3, 0};
+    const uint8_t id[8] = {73, 3, 0, 0, 0, 0, 0, 0};
+    const uint8_t other[8] = {5, 0, 0, 0, 0, 0, 0, 0};
+    const uint8_t data7[8] = {0x01, 0x18, 0x53, 0x4d, 0x53, 0x48, 0x18, 0xff};
+    const uint8_t data8[8] = {0x41, 0x7a, 0x01, 0x08, 0x0f, 0x16, 0x00, 0x24};
+
+    CHECK(NmtDmsLink::describeDt(true, 1, rand8, true) == "DT 1 control rand 8-bit");
+    CHECK(NmtDmsLink::describeDt(true, 1, rand7, false) == "DT 1 control rand 7-bit");
+    CHECK(NmtDmsLink::describeDt(true, 2, randAny, true) == "DT 2 control rand");
+    CHECK(NmtDmsLink::describeDt(true, 0, id, true) == "DT 0 control id");
+    CHECK(NmtDmsLink::describeDt(true, 7, other, true) == "DT 7 control type 5");
+    // 7 bits: each word's low 7 bits; 8 bits: the first word holds the 8th bits of the next 7
+    CHECK(NmtDmsLink::describeDt(false, 3, data7, false) == "DT 3 data 01 18 53 4d 53 48 18 7f");
+    CHECK(NmtDmsLink::describeDt(false, 3, data8, true) == "DT 3 data fa 01 08 0f 16 00 a4");
+}
+
 int main()
 {
+    testDescribe();
     testPeerRandom();
     testAcknowledgementWindow();
     testResponderQueuesFirst();

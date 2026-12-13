@@ -15,8 +15,9 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
-#include <cstring>
 #include <vector>
 
 #include "carrierwire.h"
@@ -32,6 +33,14 @@ static int g_failures = 0;
             g_failures++; \
         } \
     } while (0)
+
+// a value written into a packet at byte at, as the encoder lays it out
+template<typename T>
+static void store(std::vector<uint8_t>& packet, size_t at, const T& value)
+{
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&value);
+    std::copy_n(bytes, sizeof(T), packet.begin() + static_cast<std::ptrdiff_t>(at));
+}
 
 static void testBatch()
 {
@@ -74,8 +83,8 @@ static void testBatch()
     std::vector<uint8_t> big = wire;
     const int32_t length = 48000;
     const uint32_t many = 1024;
-    std::memcpy(big.data() + 9, &length, 4);
-    std::memcpy(big.data() + 13, &many, 4);
+    store(big, 9, length);
+    store(big, 13, many);
     big.resize(1 + 8 + 4 + 4 + 4 * 1024 + 1, 0);
     CarrierBatch fresh;
     CHECK(!decodeBatch(big.data(), big.size(), fresh));

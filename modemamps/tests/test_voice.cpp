@@ -169,7 +169,7 @@ static void testFastTone()
             }
             d.process(b.data(), block);
         }
-        CHECK(events.size() == 2 && events.size() == 2 && events[0] >= toneStart && events[0] <= toneStart + 60
+        CHECK(events.size() == 2 && events[0] >= toneStart && events[0] <= toneStart + 60
             && events[1] >= toneEnd && events[1] <= toneEnd + 60);
     }
 }

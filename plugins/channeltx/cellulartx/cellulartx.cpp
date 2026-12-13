@@ -218,7 +218,7 @@ void CellularTx::makeTransmitter()
         if (index < m_queues.size())
         {
             const double ratio = m_queues[index]->ratio();
-            m_queues[index]->read(audio, count, ratio);
+            m_queues[index]->pull(audio, count, ratio);
             if (index == 0)
             {
                 m_audioRead += count;
@@ -279,7 +279,7 @@ void CellularTx::writeBatch(const modemcellular::CarrierBatch& batch)
             continue;
         }
         modemcellular::CarrierQueue& q = *m_queues[i];
-        q.write(batch.carrier(static_cast<size_t>(at)), static_cast<size_t>(batch.length));
+        q.push(batch.carrier(static_cast<size_t>(at)), static_cast<size_t>(batch.length));
         if (q.fill() > m_lead + kOverrun)
         {
             qWarning("CellularTx::writeBatch: carrier %d: %zu samples queued, more than 0.5 s over the lead of %u: the queue restarts",

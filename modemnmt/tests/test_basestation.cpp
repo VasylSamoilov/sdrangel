@@ -30,7 +30,7 @@ using modemcellular::CarrierBatch;
 using modemcellular::CarrierQueue;
 using modemcellular::Emphasis;
 
-static NmtNetworkConfig network(std::vector<int> channels)
+static NmtNetworkConfig network(const std::vector<int>& channels)
 {
     NmtNetworkConfig c;
 
@@ -324,7 +324,7 @@ static void testBatch()
 class AudioPhone
 {
 public:
-    AudioPhone(const NmtChannel& channel) :
+    explicit AudioPhone(const NmtChannel& channel) :
         m_modem(kRate, 1.0),
         m_channel(channel)
     {
@@ -416,12 +416,12 @@ static double roamOverTheAir(size_t lead, double ppm, uint64_t& underruns, int& 
         rx.reset(static_cast<uint64_t>(i) * block, block, {1, 5});
         phone.transmit(rx.carrier(1), block);
         bs.process(rx, tx);
-        queue.write(tx.carrier(1), static_cast<size_t>(tx.length));
+        queue.push(tx.carrier(1), static_cast<size_t>(tx.length));
 
         owed += block * (1.0 + ppm * 1e-6);
         const size_t count = static_cast<size_t>(owed);
         owed -= static_cast<double>(count);
-        queue.read(air.data(), count, queue.ratio());
+        queue.pull(air.data(), count, queue.ratio());
         phone.listen(air.data(), static_cast<int>(count));
 
         if (phone.done() && tc.state() == NmtChannel::State::Idle)
@@ -473,11 +473,11 @@ static void testRadioPath()
     bsRx.setBatchHandler([&](const CarrierBatch& rx) {
         bs.process(rx, tx);
         for (size_t i = 0; i < queues.size(); i++) {
-            queues[i]->write(tx.carrier(i), static_cast<size_t>(tx.length));
+            queues[i]->push(tx.carrier(i), static_cast<size_t>(tx.length));
         }
     });
     bsTx.setAudioSource([&](size_t index, float* audio, size_t count) {
-        queues[index]->read(audio, count, 1.0);
+        queues[index]->pull(audio, count, 1.0);
     });
 
     // the phone on channel 5

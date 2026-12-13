@@ -53,7 +53,7 @@ public:
     int readers() const { return static_cast<int>(m_positions.size()); }
 
     // the next count samples of the reader; what no reader read yet is taken from the source
-    void read(int id, float* samples, int count)
+    void pull(int id, float* samples, int count)
     {
         const auto it = m_positions.find(id);
         if (it == m_positions.end() || count <= 0)

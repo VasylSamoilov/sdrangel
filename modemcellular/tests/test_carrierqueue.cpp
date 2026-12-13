@@ -62,9 +62,9 @@ static void testLeadAndOrder()
     for (int i = 0; i < 50; i++) {
         in[static_cast<size_t>(i)] = static_cast<float>(i + 1);
     }
-    q.write(in.data(), in.size());
+    q.push(in.data(), in.size());
     CHECK(q.fill() == 150);
-    q.read(out.data(), 140, 1.0);
+    q.pull(out.data(), 140, 1.0);
     CHECK(out[99] == 0.0f);
     CHECK(out[100] == 1.0f && out[139] == 40.0f);
     CHECK(q.fill() == 10);
@@ -78,10 +78,10 @@ static void testUnderrun()
     CarrierQueue q(10);
     std::vector<float> out(30, 5.0f);
 
-    q.read(out.data(), out.size(), 1.0);
+    q.pull(out.data(), out.size(), 1.0);
     CHECK(out[29] == 0.0f);
     CHECK(q.underruns() == 1);
-    q.read(out.data(), out.size(), 1.0);
+    q.pull(out.data(), out.size(), 1.0);
     CHECK(q.underruns() == 1);              // still the same time
     q.reset();
     CHECK(q.underruns() == 0 && q.fill() == 10);
@@ -99,11 +99,11 @@ static void testStall()
     for (int i = 0; i < 100 * 20; i++)
     {
         if (i < 500 || i >= 510) {          // 100 ms without writes after 5 s
-            q.write(block.data(), block.size());
+            q.push(block.data(), block.size());
         }
         const double ratio = q.ratio();
         worst = std::max(worst, std::fabs(ratio - 1.0) * 1e6);
-        q.read(out.data(), out.size(), ratio);
+        q.pull(out.data(), out.size(), ratio);
         if (i == 515) {
             CHECK(q.underruns() == 1);
             // the queue fills again while it is silent
@@ -125,8 +125,8 @@ static void testInterpolation()
     std::vector<float> in = {0.0f, 2.0f, 4.0f, 6.0f};
     std::vector<float> out(5);
 
-    q.write(in.data(), in.size());
-    q.read(out.data(), out.size(), 0.5);
+    q.push(in.data(), in.size());
+    q.pull(out.data(), out.size(), 0.5);
     CHECK(std::fabs(out[0] - 0.0f) < 1e-6f);
     CHECK(std::fabs(out[1] - 1.0f) < 1e-6f);
     CHECK(std::fabs(out[2] - 2.0f) < 1e-6f);
@@ -147,12 +147,12 @@ static uint64_t runDrift(double ppm, double& finalRatio, double& worstError)
     finalRatio = 1.0;
     for (int i = 0; i < 100 * 600; i++)              // 10 minutes
     {
-        q.write(block.data(), block.size());
+        q.push(block.data(), block.size());
         owed += kBlock * (1.0 + ppm * 1e-6);
         const size_t count = static_cast<size_t>(owed);
         owed -= static_cast<double>(count);
         finalRatio = q.ratio();
-        q.read(out.data(), count, finalRatio);
+        q.pull(out.data(), count, finalRatio);
         if (i > 100 * 300)                           // the last 5 minutes
         {
             const double error = std::fabs(static_cast<double>(q.fill()) - static_cast<double>(target));
@@ -174,15 +174,15 @@ static double runReaderAhead(double ppm)
     double owed = 0.0;
     double worst = 0.0;
 
-    q.read(out.data(), kBlock, q.ratio());          // the transmitter starts first
+    q.pull(out.data(), kBlock, q.ratio());          // the transmitter starts first
     for (int i = 0; i < 100 * 300; i++)              // 5 minutes
     {
         owed += kBlock * (1.0 + ppm * 1e-6);
         const size_t count = static_cast<size_t>(owed);
         owed -= static_cast<double>(count);
         const double ratio = q.ratio();
-        q.read(out.data(), count, ratio);
-        q.write(block.data(), block.size());
+        q.pull(out.data(), count, ratio);
+        q.push(block.data(), block.size());
         worst = std::max(worst, std::fabs((ratio - 1.0) * 1e6));
     }
     CHECK(q.underruns() == 0);

@@ -18,8 +18,6 @@
 
 #include "ampstrace.h"
 
-#include <cstdio>
-
 #include "ampsmessages.h"
 #include "ampsword.h"
 
@@ -34,11 +32,28 @@ std::string number(AmpsVariant variant, uint32_t min1, uint16_t min2)
     return ReccAssembler::min2Digits(min2) + ReccAssembler::min1Digits(variant, min1);
 }
 
-std::string format(const char *fmt, unsigned a, unsigned b = 0, unsigned c = 0)
+std::string decimal(unsigned value)
 {
-    char text[96];
-    std::snprintf(text, sizeof(text), fmt, a, b, c);
-    return text;
+    return std::to_string(value);
+}
+
+// "0x" and exactly digits lower case hex digits
+std::string hex(uint32_t value, int digits)
+{
+    static const char kDigits[] = "0123456789abcdef";
+    std::string text(static_cast<size_t>(digits), '0');
+
+    for (int i = digits - 1; i >= 0; i--)
+    {
+        text[static_cast<size_t>(i)] = kDigits[value & 15u];
+        value >>= 4;
+    }
+    return "0x" + text;
+}
+
+std::string toneHz(unsigned scc)
+{
+    return " (" + decimal(5970 + 30 * scc) + " Hz)";
 }
 
 const char *presentationName(unsigned pi)
@@ -92,7 +107,7 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
         return "Reorder";
     case kOrderMessageWaiting:
         if (ordq == 0) {
-            return "Message Waiting" + format(" (%u)", msgType);       // the count; other ORDQ reserved (Table 3.7.1-1)
+            return "Message Waiting (" + decimal(msgType) + ")";       // the count; other ORDQ reserved (Table 3.7.1-1)
         }
         break;
     case kOrderStopAlert:
@@ -106,7 +121,7 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
     case kOrderMaintenance:
         return "Maintenance";
     case kOrderChangePower:
-        return format("Change Power to Power Level %u", ordq);
+        return "Change Power to Power Level " + decimal(ordq);
     case kOrderDirectedRetry:
         return ordq == 1 ? "Directed Retry - last try" : "Directed Retry - not last try";
     case kOrderRegistration:
@@ -146,11 +161,11 @@ std::string ampsOrderName(uint8_t order, uint8_t ordq, uint8_t msgType)
         }
         break;
     case kOrderLocalControl:
-        return format("Local Control (%u)", msgType);
+        return "Local Control (" + decimal(msgType) + ")";
     default:
         break;
     }
-    return format("ORDER %u ORDQ %u MSG_TYPE %u", order, ordq, msgType);
+    return "ORDER " + decimal(order) + " ORDQ " + decimal(ordq) + " MSG_TYPE " + decimal(msgType);
 }
 
 std::string describeFocc(AmpsVariant variant, const FoccMessage& m)
@@ -166,9 +181,10 @@ std::string describeFocc(AmpsVariant variant, const FoccMessage& m)
             static_cast<uint8_t>(wordField(words::kExtendedAddressOrder, m.word2, "LOCAL/MSG_TYPE"))) + min;
     }
     const unsigned scc = static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "SCC"));
-    return "Initial voice channel designation" + min + format(", CHAN %u, SCC %u (%u Hz)",
-        static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "CHAN")), scc, 5970 + 30 * scc)
-        + format(", VMAC %u", static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "VMAC")));
+    return "Initial voice channel designation" + min
+        + ", CHAN " + decimal(static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "CHAN")))
+        + ", SCC " + decimal(scc) + toneHz(scc)
+        + ", VMAC " + decimal(static_cast<unsigned>(wordField(words::kExtendedAddressChannel, m.word2, "VMAC")));
 }
 
 std::string ampsScmName(uint8_t scm)
@@ -190,11 +206,11 @@ std::string describeRecc(AmpsVariant variant, const ReccMessage& m)
         text = ampsOrderName(m.order, m.ordq, m.msgType) + ": " + min;
     }
     if (m.hasEsn) {
-        text += format(", ESN 0x%08x", m.esn);
+        text += ", ESN " + hex(m.esn, 8);
     }
-    text += format(", SCM 0x%02x (", m.scm) + ampsScmName(m.scm) + ")";
+    text += ", SCM " + hex(m.scm, 2) + " (" + ampsScmName(m.scm) + ")";
     if (m.hasPci) {
-        text += format(", MSPC %u, MSCAP %u", m.mspc, m.mscap);
+        text += ", MSPC " + decimal(m.mspc) + ", MSCAP " + decimal(m.mscap);
     }
     return text;
 }
@@ -246,8 +262,9 @@ std::string FvcTrace::describe(bool cut) const
     if (wordField(words::kFvcOrder, w1, "SCC") != 3)
     {
         const unsigned scc = static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "SCC"));
-        text = format("Handoff: CHAN %u, SCC %u (%u Hz)", static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "CHAN")),
-            scc, 5970 + 30 * scc) + format(", VMAC %u", static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "VMAC")));
+        text = "Handoff: CHAN " + decimal(static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "CHAN")))
+            + ", SCC " + decimal(scc) + toneHz(scc)
+            + ", VMAC " + decimal(static_cast<unsigned>(wordField(words::kFvcHandoff, w1, "VMAC")));
     }
     else
     {
@@ -275,11 +292,11 @@ std::string FvcTrace::describe(bool cut) const
             text += ": " + (characters.empty() ? std::string("no number") : characters)
                 + " (PI " + presentationName(static_cast<unsigned>(wordField(def, info, "PI")))
                 + ", SI " + screeningName(static_cast<unsigned>(wordField(def, info, "SI")))
-                + (flash ? std::string(")") : format(", SIGNAL %u)", static_cast<unsigned>(wordField(def, info, "SIGNAL"))));
+                + (flash ? std::string(")") : ", SIGNAL " + decimal(static_cast<unsigned>(wordField(def, info, "SIGNAL"))) + ")");
         }
     }
     if (cut) {
-        text += format(" (cut short after %u words)", static_cast<unsigned>(m_words.size()));
+        text += " (cut short after " + decimal(static_cast<unsigned>(m_words.size())) + " words)";
     }
     return text;
 }

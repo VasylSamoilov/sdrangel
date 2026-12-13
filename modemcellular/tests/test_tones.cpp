@@ -38,7 +38,7 @@ static int g_failures = 0;
 static std::vector<float> generate(ToneGenerator& gen, int count)
 {
     std::vector<float> out(count);
-    gen.read(out.data(), count);
+    gen.generate(out.data(), count);
     return out;
 }
 

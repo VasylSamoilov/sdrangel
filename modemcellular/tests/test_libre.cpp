@@ -21,7 +21,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
+#include <string>
 
 #include <re.h>
 #include <rem.h>
@@ -42,14 +42,13 @@ struct Loop
 {
     bool received = false;
     bool timedOut = false;
-    char text[64] = {0};
+    std::string text;
 };
 
 static void onReceive(const struct sa *, struct mbuf *mb, void *arg)
 {
     Loop *loop = static_cast<Loop *>(arg);
-    const size_t n = mbuf_get_left(mb) < sizeof(loop->text) - 1 ? mbuf_get_left(mb) : sizeof(loop->text) - 1;
-    std::memcpy(loop->text, mbuf_buf(mb), n);
+    loop->text.assign(reinterpret_cast<const char *>(mbuf_buf(mb)), mbuf_get_left(mb));
     loop->received = true;
     re_cancel();
 }
@@ -93,7 +92,7 @@ int main()
     testG711();
     const char *version = sys_libre_version_get();
     std::printf("libre %s\n", version);
-    CHECK(version && std::strncmp(version, "4.", 2) == 0);
+    CHECK(version && std::string(version).compare(0, 2, "4.") == 0);
 
     CHECK(libre_init() == 0);
     struct sa local;
@@ -116,8 +115,8 @@ int main()
     tmr_cancel(&timer);
 
     CHECK(loop.received && !loop.timedOut);
-    CHECK(std::strcmp(loop.text, "OPTIONS sip:test SIP/2.0") == 0);
-    std::printf("loopback datagram: %s\n", loop.received ? loop.text : "(none)");
+    CHECK(loop.text == "OPTIONS sip:test SIP/2.0");
+    std::printf("loopback datagram: %s\n", loop.received ? loop.text.c_str() : "(none)");
 
     mem_deref(socket);
     libre_close();

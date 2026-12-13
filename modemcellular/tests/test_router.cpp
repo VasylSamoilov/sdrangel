@@ -605,7 +605,7 @@ static std::vector<float> toneOf(ToneSet toneSet, Tone tone, int count = 1600)
     ToneGenerator reference(toneSet);
     reference.setTone(tone);
     std::vector<float> expected(count);
-    reference.read(expected.data(), count);
+    reference.generate(expected.data(), count);
     return expected;
 }
 

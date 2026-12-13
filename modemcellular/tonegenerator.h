@@ -67,7 +67,7 @@ public:
     void setTone(Tone tone);
     Tone tone() const { return m_tone; }
     // Writes count samples; silence if no tone is set.
-    void read(float* samples, int count);
+    void generate(float* samples, int count);
 
 private:
     ToneSet m_toneSet;

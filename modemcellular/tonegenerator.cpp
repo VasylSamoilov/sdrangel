@@ -131,7 +131,7 @@ void ToneGenerator::setTone(Tone tone)
     m_phase2 = 0.0;
 }
 
-void ToneGenerator::read(float* samples, int count)
+void ToneGenerator::generate(float* samples, int count)
 {
     const ToneDef* def = (m_tone == Tone::Off) ? nullptr : lookup(m_toneSet, m_tone);
 

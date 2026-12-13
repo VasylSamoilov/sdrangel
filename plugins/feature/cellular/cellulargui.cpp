@@ -1182,7 +1182,7 @@ void CellularNetworkDialog::fillCountries(const QString& selected)
     m_country->setCurrentIndex(at >= 0 ? at : 0);
 }
 
-void CellularNetworkDialog::read(CellularNetworkSettings& s) const
+void CellularNetworkDialog::getSettings(CellularNetworkSettings& s) const
 {
     s.m_name = m_name->text().trimmed().isEmpty() ? QString("Network %1").arg(s.m_id) : m_name->text().trimmed();
     s.m_enabled = m_enabled->isChecked();
@@ -2185,7 +2185,7 @@ bool CellularGUI::editNetwork(int id)
         [id](const CellularNetworkSettings& n) { return n.m_id == id; });
     if (it != m_settings.m_networks.end())
     {
-        dialog.read(*it);
+        dialog.getSettings(*it);
         displaySettings();
         applySettings();
     }

@@ -45,9 +45,10 @@ public:
     // target: samples of lead the queue keeps; the queue starts with as much silence
     explicit CarrierQueue(size_t target);
 
-    void write(const float* samples, size_t count);
+    // the network's audio of a received block
+    void push(const float* samples, size_t count);
     // count samples for the transmitter, ratio input samples per output sample (from ratio())
-    void read(float* samples, size_t count, double ratio);
+    void pull(float* samples, size_t count, double ratio);
     // the ratio that brings the fill back to the target; at most +-maxPpm from 1
     double ratio(double maxPpm = 200.0);
 

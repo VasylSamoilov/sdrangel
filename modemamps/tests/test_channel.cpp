@@ -293,7 +293,7 @@ static void testCall()
     const uint64_t d2 = encodeWord(words::kRvcDigits, {{"F", 0}, {"NAWC", 0}, {"T", 0}, {"DIGIT 1", 6}});
     b.vcPhone.send(rvcMessage({d1, d2}));
     b.run(0.5);
-    CHECK(flashes.size() == 2 && flashes.size() == 2 && flashes[1] == "555123456");
+    CHECK(flashes.size() == 2 && flashes[1] == "555123456");
     CHECK(b.clears == 0 && b.system.mode(1) == AmpsMode::Audio);
 
     // a word lost: its message is dropped (553-A 2.7.2.1), not taken with digits
