@@ -22,6 +22,7 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCursor>
 #include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -50,6 +51,7 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QToolTip>
 #include <QVBoxLayout>
 
 #include "audio/audiodeviceinfo.h"
@@ -1955,6 +1957,12 @@ QWidget *CellularGUI::buildNetworks()
     });
     // a network of a preset: its system, carriers and identification, then its dialog for the rest
     connect(add, &QToolButton::clicked, this, [this, add]() {
+        if (m_settings.m_networks.size() >= CellularSettings::kMaxNetworks)
+        {
+            QToolTip::showText(add->mapToGlobal(QPoint(0, add->height())),
+                QString("At most %1 networks: the settings keep no more").arg(CellularSettings::kMaxNetworks), add);
+            return;
+        }
         QMenu menu(this);
         menu.setToolTipsVisible(true);
         for (const CellularNetworkSettings::Preset& p : CellularNetworkSettings::presets())
@@ -3289,6 +3297,12 @@ void CellularGUI::editRule(int row, bool add)
 
     const bool valid = row >= 0 && row < n->m_dialplan.size();
     CellularDialRule rule;
+    if (add && n->m_dialplan.size() >= CellularNetworkSettings::kMaxRules)
+    {
+        QToolTip::showText(QCursor::pos(), QString("At most %1 rules: the settings keep no more")
+            .arg(CellularNetworkSettings::kMaxRules), this);
+        return;
+    }
     if (add) {
         rule = CellularDialRule::make(CellularDialRule::MatchPrefix, CellularDialRule::TargetEcho);
     } else if (valid) {

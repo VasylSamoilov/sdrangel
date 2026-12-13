@@ -191,6 +191,28 @@ CellularDialRule dialRuleFromApi(SWGSDRangel::SWGCellularDialRule& a, const std:
     return r;
 }
 
+// more networks or rules than the settings keep: refused (a preset or a restart would lose the rest)
+bool withinLimits(SWGSDRangel::SWGCellularSettings *s, const QStringList& keys, QString& errorMessage)
+{
+    if (!s || !keys.contains("networks") || !s->getNetworks()) {
+        return true;
+    }
+    if (s->getNetworks()->size() > CellularSettings::kMaxNetworks)
+    {
+        errorMessage = QString("At most %1 networks").arg(CellularSettings::kMaxNetworks);
+        return false;
+    }
+    for (SWGSDRangel::SWGCellularNetworkSettings *n : *s->getNetworks())
+    {
+        if (n && n->getDialplan() && n->getDialplan()->size() > CellularNetworkSettings::kMaxRules)
+        {
+            errorMessage = QString("At most %1 rules in the dialplan of a network").arg(CellularNetworkSettings::kMaxRules);
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 Cellular::Cellular(WebAPIAdapterInterface *webAPIAdapterInterface) :
@@ -1290,7 +1312,9 @@ void Cellular::webapiUpdateMobiles(const QStringList& featureSettingsKeys, SWGSD
 int Cellular::webapiSettingsPutPatch(bool force, const QStringList& featureSettingsKeys,
     SWGSDRangel::SWGFeatureSettings& response, QString& errorMessage)
 {
-    (void) errorMessage;
+    if (!withinLimits(response.getCellularSettings(), featureSettingsKeys, errorMessage)) {
+        return 400;
+    }
     CellularSettings settings;
     {
         QMutexLocker locker(&m_settingsMutex);
@@ -1651,7 +1675,7 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
             return featureSettingsKeys.contains(QString("networks[%1].%2").arg(index).arg(field));
         };
         const int id = given("id") ? item->getId() : nextId++;
-        bool duplicate = id < 1 || id > 200000;
+        bool duplicate = id < 1 || id > CellularNetworkSettings::kMaxId;
         for (const CellularNetworkSettings& n : networks) {
             duplicate = duplicate || n.m_id == id;
         }
