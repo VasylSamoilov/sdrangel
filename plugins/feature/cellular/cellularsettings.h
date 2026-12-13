@@ -116,6 +116,8 @@ struct CellularNetworkSettings
         SystemTacs = 3,
         SystemJtacs = 4
     };
+    static constexpr int kMaxId = 200000;       // the carrier ids are id * 10000 + channel and are int
+    static constexpr int kMaxRules = 200;       // of one dialplan, as many as the settings keep
 
     int m_id;                   // 1..: stable, the carrier ids are id * 10000 + channel
     QString m_name;
@@ -284,6 +286,8 @@ struct CellularSip
 // The networks of the controller.
 struct CellularSettings
 {
+    static constexpr int kMaxNetworks = 64;     // as many as the settings keep
+
     QList<CellularNetworkSettings> m_networks;
     CellularConsole m_console;
     CellularSip m_sip;

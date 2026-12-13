@@ -28,10 +28,9 @@
 namespace
 {
 
-// the carrier ids are id * 10000 + channel and are int
-const int kMaxNetworkId = 200000;
-const int kMaxNetworks = 64;
-const int kMaxRules = 200;      // of one dialplan
+const int kMaxNetworkId = CellularNetworkSettings::kMaxId;
+const int kMaxNetworks = CellularSettings::kMaxNetworks;
+const int kMaxRules = CellularNetworkSettings::kMaxRules;
 
 // The fields of a network, at the keys from first on (the controller of version 1 kept its one
 // network at keys 1..13).
@@ -243,9 +242,18 @@ bool CellularDialRule::deserialize(const QByteArray& data)
     d.readString(25, &m_farEnd.m_musicInput, "");
     d.readS32(26, &m_farEnd.m_musicLevelDb, defaults.m_musicLevelDb);
     d.readBool(27, &m_farEnd.m_musicLoop, defaults.m_musicLoop);
+    // the ranges of the web API and the dialog
     m_match = std::max(0, std::min(static_cast<int>(MatchSmsCentre), m_match));
-    m_target = std::max(0, std::min(static_cast<int>(TargetRefuse), m_target));
+    m_target = std::max(0, std::min(static_cast<int>(TargetSip), m_target));
     m_cause = std::max(0, std::min(static_cast<int>(CauseOutOfOrder), m_cause));
+    m_minLength = std::max(0, std::min(32, m_minLength));
+    m_maxLength = std::max(0, std::min(32, m_maxLength));
+    m_dialStrip = std::max(0, std::min(32, m_dialStrip));
+    m_callerStrip = std::max(0, std::min(32, m_callerStrip));
+    m_farEnd.m_echoDelayMs = std::max(200, std::min(3000, m_farEnd.m_echoDelayMs));
+    m_farEnd.m_echoLevelDb = std::max(-30, std::min(0, m_farEnd.m_echoLevelDb));
+    m_farEnd.m_musicSource = std::max(0, std::min(2, m_farEnd.m_musicSource));
+    m_farEnd.m_musicLevelDb = std::max(-30, std::min(0, m_farEnd.m_musicLevelDb));
     return true;
 }
 
@@ -326,6 +334,16 @@ bool CellularNetworkSettings::deserialize(const QByteArray& data)
     d.readS32(54, &m_smsRetryS, 60);
     d.readS32(55, &m_smsKeepS, 24 * 3600);
     d.readBool(56, &m_callWaiting, false);
+    // the ranges of the web API and the dialog
+    m_system = std::max(0, std::min(static_cast<int>(SystemJtacs), m_system));
+    m_sid = std::max(0, std::min(32767, m_sid));
+    m_dcc = std::max(0, std::min(3, m_dcc));
+    m_scc = std::max(0, std::min(2, m_scc));
+    m_msPower = std::max(0, std::min(3, m_msPower));
+    m_ampsPower = std::max(0, std::min(7, m_ampsPower));
+    m_smsRetryS = std::min(3600, std::max(5, m_smsRetryS));
+    m_smsKeepS = std::max(m_smsRetryS, std::min(7 * 24 * 3600, m_smsKeepS));
+    m_callLimitS = std::max(0, std::min(3600, m_callLimitS));
     return m_id >= 1 && m_id <= kMaxNetworkId;
 }
 
@@ -645,6 +663,12 @@ bool CellularSip::deserialize(const QByteArray& data)
     d.readString(16, &m_incomingNumber, "");
     d.readS32(17, &m_incomingNetwork, defaults.m_incomingNetwork);
     d.readString(18, &m_codecs, defaults.m_codecs);
+    // the ranges of the web API and the dialog
+    m_mode = m_mode == ModeAccount ? ModeAccount : ModeTrunk;
+    m_registerSeconds = std::max(60, std::min(86400, m_registerSeconds));
+    m_localPort = std::max(0, std::min(65535, m_localPort));
+    m_rtpPortMin = std::max(1024, std::min(65535, m_rtpPortMin));
+    m_rtpPortMax = std::max(1024, std::min(65535, m_rtpPortMax));
     return true;
 }
 
@@ -713,6 +737,7 @@ bool CellularSettings::deserialize(const QByteArray& data)
         d.readS32(14, &m_leadMs, 100);
         m_logEnabled = false;
         m_logFilename = "cellular_log.csv";
+        m_console = CellularConsole();
     }
     else
     {
@@ -764,6 +789,10 @@ bool CellularSettings::deserialize(const QByteArray& data)
         d.readBlob(24, &bytetmp);
         m_rollupState->deserialize(bytetmp);
     }
+    // the ranges of the web API and the dialogs
+    m_leadMs = std::max(20, std::min(1000, m_leadMs));
+    m_console.m_volumeDb = std::min(0, m_console.m_volumeDb);
+    m_console.m_micGainDb = std::max(-20, std::min(20, m_console.m_micGainDb));
 
     return true;
 }
