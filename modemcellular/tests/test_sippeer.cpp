@@ -25,6 +25,7 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -246,9 +247,10 @@ struct Bench
     }
 };
 
-// a request of the far end to the gateway
+// a request of the far end to the gateway (headers: more header lines, each with its CRLF)
 static std::string request(const std::string& method, const std::string& user, const std::string& callId, int cseq,
-    const std::string& contentType, const std::string& body, const std::string& toTag = std::string())
+    const std::string& contentType, const std::string& body, const std::string& toTag = std::string(),
+    const std::string& headers = std::string())
 {
     return method + " sip:" + user + "@127.0.0.1:" + std::to_string(kGatewayPort) + " SIP/2.0\r\n"
         "Via: SIP/2.0/UDP 127.0.0.1:" + std::to_string(kPeerPort) + ";branch=z9hG4bK-" + callId + "-" + method + std::to_string(cseq) + ";rport\r\n"
@@ -258,6 +260,7 @@ static std::string request(const std::string& method, const std::string& user, c
         "Call-ID: " + callId + "@127.0.0.1\r\n"
         "CSeq: " + std::to_string(cseq) + " " + method + "\r\n"
         "Contact: <sip:3111111@127.0.0.1:" + std::to_string(kPeerPort) + ">\r\n"
+        + headers
         + (contentType.empty() ? std::string() : "Content-Type: " + contentType + "\r\n")
         + "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
 }
@@ -673,6 +676,41 @@ static void testServerByName()
     CHECK(startMs < 1000.0 && stopMs < 1000.0);
 }
 
+// A voice mail notice that waits for the owner when SIP stops is dropped: the stop may run in
+// another thread (the worker retires a gateway so: its networks leave, then it is stopped there),
+// or in the owner's while it goes (the worker's teardown, its networks still attached)
+static void testStopDropsNotices()
+{
+    std::printf("voice mail notices at a stop:\n");
+    for (const bool retired : {true, false})
+    {
+        Bench bench;
+        std::atomic<int> notices{0};
+        bench.sip.setVoiceMailHandler([&](const std::string&, bool, int) { notices++; });
+        Udp peer("127.0.0.1", kPeerPort);
+        CHECK(bench.start(Bench::settings()));
+        bench.turns(20);
+        const std::string body = "Messages-Waiting: yes\r\n";
+        peer.send("127.0.0.1", kGatewayPort, request("NOTIFY", "3222222", retired ? "notice1" : "notice2", 1,
+            "application/simple-message-summary", body, std::string(), "Event: message-summary\r\nSubscription-State: active\r\n"));
+        Answers got;
+        waitAnswers(peer, got, 200);        // answered by the SIP thread; the notice waits for the owner
+        if (retired)
+        {
+            bench.sip.removeNetwork(1);
+            std::thread([&]() { bench.sip.stop(); }).join();
+        }
+        else
+        {
+            bench.sip.stop();
+        }
+        std::printf("  %s: the notice was %s; the handler was called %d times\n", retired ? "retired, stopped in another thread"
+            : "stopped by the owner", got.with(200).empty() ? "not taken" : "taken", notices.load());
+        CHECK(!got.with(200).empty());
+        CHECK(notices == 0);
+    }
+}
+
 int main()
 {
     testServerByName();
@@ -682,6 +720,7 @@ int main()
     testRtpLatch();
     testStopReleases();
     testOwnerSilent();
+    testStopDropsNotices();
 
     if (g_failures == 0) {
         std::printf("all sip peer tests passed\n");

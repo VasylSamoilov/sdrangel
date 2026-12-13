@@ -100,7 +100,8 @@ public:
     bool start(const SipSettings& settings, std::string& error);
     // Ends the calls (BYE, or the refusal of a call not answered), unregisters, stops the thread;
     // at most about 0.5 s for an unreachable far end. What was left for the routers (their side
-    // of the calls it ended) is done before it returns, in the owner's thread.
+    // of the calls it ended) is done before it returns, in the owner's thread; voice mail notices
+    // left are dropped.
     void stop();
     bool running() const { return m_thread.joinable(); }
 

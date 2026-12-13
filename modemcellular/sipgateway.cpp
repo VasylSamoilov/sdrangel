@@ -1647,7 +1647,9 @@ struct SipGateway::Impl
         event(0, "SIP: voice mail of " + number + ": " + (waiting ? "messages waiting" : "no messages waiting")
             + (newCount >= 0 ? " (" + std::to_string(newCount) + " new, " + std::to_string(oldCount) + " old)" : std::string()));
         toOwner([this, number, waiting, count]() {
-            if (m_mwiHandler) {
+            // not when SIP stops: the stop that runs what is left may run in another thread (a
+            // gateway retired), or while the owner goes
+            if (m_mwiHandler && !m_stopDrain) {
                 m_mwiHandler(number, waiting, count);
             }
         });
@@ -2006,6 +2008,7 @@ struct SipGateway::Impl
     std::mutex m_opsMutex;              // m_ops
     std::deque<std::function<void()>> m_ops;    // work for the owner's thread
     std::atomic<int64_t> m_pumpedAt{0}; // the last pump (ms, steady clock), 0: none
+    bool m_stopDrain = false;           // stop() runs what was left for the owner (in stop()'s thread)
 
     std::mutex m_postMutex;             // m_mq
     struct mqueue *m_mq = nullptr;
@@ -2107,9 +2110,11 @@ void SipGateway::stop()
         std::lock_guard<std::mutex> lock(m_impl->m_opsMutex);
         ops.swap(m_impl->m_ops);
     }
+    m_impl->m_stopDrain = true;
     for (std::function<void()>& op : ops) {
         op();
     }
+    m_impl->m_stopDrain = false;
 }
 
 void SipGateway::pump(int network, int count)
