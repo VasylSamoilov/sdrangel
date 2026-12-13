@@ -79,8 +79,9 @@ public:
     void setToneSink(ToneSink sink) { m_toneSink = std::move(sink); }
     // the deviation in Hz, after the DC filter
     void process(const float* samples, int length);
-    // forget the state, so that a tone that is there is detected again
-    void reset();
+    // forget the state, so that a tone that is there is detected again; keepSat: the SAT state
+    // stays (the same phone over a change of mode in its call), a loss of it is still reported
+    void reset(bool keepSat = false);
     int sat() const { return m_state; }
     bool tone() const { return m_tone; }
 

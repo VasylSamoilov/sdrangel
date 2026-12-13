@@ -119,11 +119,13 @@ SatDetector::SatDetector(const AmpsAir& air, double sampleRate) :
 {
 }
 
-void SatDetector::reset()
+void SatDetector::reset(bool keepSat)
 {
     m_filled = 0;
-    m_state = -1;
-    m_pending = -1;
+    if (!keepSat) {
+        m_state = -1;
+    }
+    m_pending = m_state;
     m_pendingCount = 0;
     m_tone = false;
     m_toneCount = 0;

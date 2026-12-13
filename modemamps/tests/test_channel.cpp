@@ -718,8 +718,63 @@ static void testForeignColourCode()
     CHECK(one.calls.size() == 1);
 }
 
+// An order on the FVC changes the channel's mode twice (the order, the speech again); the SAT
+// detector keeps what it knows of the phone over it. The phone gone just as the order goes: its SAT
+// is reported lost, the fade timer releases the call. The phone there: the call goes on, and its
+// release tone right after an order still releases it.
+static void testSatOverOrders()
+{
+    const std::string number = "2162177526";
+    const auto connected = [](Bench& b) {
+        b.phone.send(reccMessage(0, originationWords()));
+        b.run(1.5);
+        b.onVoice = true;
+        b.run(1.0);
+        return b.system.mode(1) == AmpsMode::Audio;
+    };
+
+    // gone: lost, released by the fade timer (5 s)
+    {
+        Bench b;
+        CHECK(connected(b));
+        b.onVoice = false;
+        CHECK(b.system.audit(number) == AmpsSystem::OrderResult::Sent);
+        b.run(4.5);
+        CHECK(b.clears == 0);
+        b.run(1.5);
+        CHECK(b.clears == 1 && b.system.mode(1) != AmpsMode::Audio);
+    }
+    // there: orders, the call goes on
+    {
+        Bench b;
+        CHECK(connected(b));
+        for (int k = 0; k < 3; k++)
+        {
+            CHECK(b.system.audit(number) == AmpsSystem::OrderResult::Sent);
+            b.run(0.2);
+        }
+        b.run(6.0);
+        CHECK(b.clears == 0 && b.system.mode(1) == AmpsMode::Audio);
+    }
+    // its release tone just after an order
+    {
+        Bench b;
+        CHECK(connected(b));
+        CHECK(b.system.audit(number) == AmpsSystem::OrderResult::Sent);
+        b.run(0.05);
+        b.tone = true;
+        b.run(1.8);
+        b.tone = false;
+        b.carrierLost = true;
+        b.run(0.6);
+        b.carrierLost = false;
+        CHECK(b.clears == 1 && b.system.mode(1) == AmpsMode::Off);
+    }
+}
+
 int main()
 {
+    testSatOverOrders();
     testForeignColourCode();
     testOffsetAtBurst();
     testCall();
