@@ -1642,10 +1642,12 @@ bool NmtChannel::matchSubscriber(const Frame& frame) const
 
 void NmtChannel::process(const Frame& frame)
 {
-    // Every frame received in the conversation starts the timer for a lost tone again (20 s).
-    // A frame while the tone is there leaves this timer running: only a change of the tone stops
-    // it again, so the call is released 20 s later if the tone stays.
-    if (m_state == State::Active && m_superDetector.enabled() && !m_config.loopback) {
+    // A frame of the phone of this call in the conversation starts the timer for a lost tone
+    // again (20 s): the phone opens its tone loop while it sends (NMT Doc 450-3 5.5.4). Frames
+    // of other stations on the channel are not of this call; the alarm is the tone's alone
+    // (NMT Doc 450-1 4.5). A frame while the tone is there leaves this timer running: only a
+    // change of the tone stops it again, so the call is released 20 s later if the tone stays.
+    if (m_state == State::Active && m_superDetector.enabled() && !m_config.loopback && matchSubscriber(frame)) {
         m_timer->start(kSupervisoryLost);
     }
 

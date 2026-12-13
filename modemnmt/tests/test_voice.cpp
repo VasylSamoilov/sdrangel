@@ -793,6 +793,22 @@ static void testSupervisoryAlarm()
         CHECK(call.tc->state() == State::MtRelease);
     }
 
+    // a frame of another phone on the channel (a station on the same channel) is not of this
+    // call: it neither starts the timer while the tone is fine nor holds off a running alarm
+    {
+        VoiceCall call(2);
+        Phone other;
+        other.number = "654321";
+        call.air(1.0, phoneTones(1000.0, 0.4, 2, kRate));
+        phoneSends(*call.tc, lineSignalFrame(*call.tc, other, 0x44444), 1);
+        call.air(25.0, phoneTones(1000.0, 0.4, 2, kRate));
+        CHECK(call.tc->state() == State::Active);
+        call.air(15.0, phoneTones(1000.0, 0.4, 0, kRate));
+        phoneSends(*call.tc, lineSignalFrame(*call.tc, other, 0x44444), 1);
+        call.air(5.5, phoneTones(1000.0, 0.4, 0, kRate));
+        CHECK(call.tc->state() == State::MtRelease);            // 20 s after the tone went
+    }
+
     // another tone is not ours
     {
         VoiceCall call(2);
@@ -835,19 +851,16 @@ static void testConfigLimits()
     CHECK(peak < 0.6f);
 }
 
-// Every frame received in the conversation, of this phone or another one, starts the 20 s timer
-// again: also within the 3 s for the first tone.
+// Every frame of this phone received in the conversation starts the 20 s timer again: also
+// within the 3 s for the first tone. A frame of another phone is not of this call.
 static void testAlarmAndFrames()
 {
-    // a frame in the first 3 s: the call is released 20 s after the frame
-    for (int variant = 0; variant < 2; variant++)
+    // a frame of this phone in the first 3 s: the call is released 20 s after the frame
     {
         VoiceCall call(2);
-        Phone other = call.phone;
-        other.number = "654321";
 
         call.air(1.0, nullptr);
-        phoneSends(*call.tc, lineSignalFrame(*call.tc, variant == 0 ? call.phone : other, 0x44444), 1);
+        phoneSends(*call.tc, lineSignalFrame(*call.tc, call.phone, 0x44444), 1);
         call.air(2.2, nullptr);
         CHECK(call.tc->state() == State::Active);               // 3.2 s
         call.air(17.5, nullptr);
@@ -856,7 +869,21 @@ static void testAlarmAndFrames()
         CHECK(call.tc->state() == State::MtRelease);            // 21.3 s
     }
 
-    // alarm running: a frame of another phone restarts it too
+    // a frame of another phone in the first 3 s: released 3 s after the connection all the same
+    {
+        VoiceCall call(2);
+        Phone other = call.phone;
+        other.number = "654321";
+
+        call.air(1.0, nullptr);
+        phoneSends(*call.tc, lineSignalFrame(*call.tc, other, 0x44444), 1);
+        call.air(1.8, nullptr);
+        CHECK(call.tc->state() == State::Active);               // 2.8 s
+        call.air(0.3, nullptr);
+        CHECK(call.tc->state() == State::MtRelease);            // 3.1 s
+    }
+
+    // alarm running: a frame of another phone does not restart it
     {
         VoiceCall call(2);
         Phone other = call.phone;
@@ -865,10 +892,10 @@ static void testAlarmAndFrames()
         call.air(1.0, phoneTones(1000.0, 0.4, 2, kRate));
         call.air(10.0, nullptr);                                // tone gone at about 1.3 s
         phoneSends(*call.tc, lineSignalFrame(*call.tc, other, 0x44444), 1);
-        call.air(19.5, nullptr);
-        CHECK(call.tc->state() == State::Active);               // 19.5 s after the frame
+        call.air(9.5, nullptr);
+        CHECK(call.tc->state() == State::Active);               // 20.5 s, 19.2 s without the tone
         call.air(1.0, nullptr);
-        CHECK(call.tc->state() == State::MtRelease);
+        CHECK(call.tc->state() == State::MtRelease);            // 20 s after the tone went
     }
 }
 
