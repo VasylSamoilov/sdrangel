@@ -1561,11 +1561,11 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
         item->setSmsRetry(n.m_smsRetryS);
         item->setSmsKeep(n.m_smsKeepS);
         item->setCallWaiting(n.m_callWaiting ? 1 : 0);
-        QList<SWGSDRangel::SWGCellularDialRule*> *rules = new QList<SWGSDRangel::SWGCellularDialRule*>();
+        // into the list init() made (a new list would leak that one)
         for (const CellularDialRule& r : n.m_dialplan) {
-            rules->append(dialRuleToApi(r));
+            item->getDialplan()->append(dialRuleToApi(r));
         }
-        item->setDialplan(rules);
+        item->setDialplan(item->getDialplan());     // marked as set
         item->setCallLimit(n.m_callLimitS);
         item->setRxDeviceSetIndex(n.m_rxDeviceSetIndex);
         item->setTxDeviceSetIndex(n.m_txDeviceSetIndex);
