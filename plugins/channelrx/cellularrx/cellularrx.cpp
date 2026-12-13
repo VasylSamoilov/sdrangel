@@ -138,6 +138,7 @@ bool CellularRx::handleMessage(const Message& cmd)
         case modemcellular::WireKind::None:
         case modemcellular::WireKind::Batch:
         case modemcellular::WireKind::Span:
+            return true;    // not for this channel
         case modemcellular::WireKind::Names:
         {
             modemcellular::WireNames names;
