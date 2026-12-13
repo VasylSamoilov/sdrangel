@@ -1060,6 +1060,18 @@ struct SipGateway::Impl
         sdp_media_set_lattr(m, true, "ptime", "20");
     }
 
+    // The far end's format of a codec: one the stack matched to ours (supported), 8 kHz, one
+    // channel. The stack matches a static payload type by its number alone, so "0 PCMU/8000/2"
+    // would pass as PCMU without the channel count here.
+    static const struct sdp_format *remoteFormat(const struct sdp_media *m, const char *name)
+    {
+        if (!m || sdp_media_rport(m) == 0) {
+            return nullptr;
+        }
+        return sdp_media_format_apply(m, false, nullptr, -1, name, 8000, 1,
+            [](struct sdp_format *f, void *) { return f->sup; }, nullptr);
+    }
+
     // after the far end's description: the codec to send (ours first, as the far end has it, with
     // its payload type), the payload types to receive, the touch tone events, its address
     // The far end's description (an offer, an answer, a new offer in the call): the codecs both
@@ -1072,8 +1084,8 @@ struct SipGateway::Impl
         int txPt = c.txPt;
         for (sipaudio::Codec codec : m_settings.codecs)
         {
-            const struct sdp_format *f = sdp_media_rformat(c.sdpMedia, sipaudio::codecName(codec));
-            if (!f || f->srate != 8000) {
+            const struct sdp_format *f = remoteFormat(c.sdpMedia, sipaudio::codecName(codec));
+            if (!f) {
                 continue;
             }
             const int pt = std::atoi(f->id);

@@ -302,7 +302,9 @@ static void testStereoSkipped()
     std::printf("stereo formats:\n");
     Bench bench;
     Udp peer("127.0.0.1", kPeerPort);
-    CHECK(bench.start(Bench::settings()));
+    SipSettings s = Bench::settings();
+    s.rtpPortMax = 35140;           // a port for each call (a refusal is the codec's, not for want of a port)
+    CHECK(bench.start(s));
 
     peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo1", 1, "application/sdp",
         offer(35090, "96 0", "a=rtpmap:96 L16/8000/2\r\na=rtpmap:0 PCMU/8000\r\n")));
@@ -315,6 +317,13 @@ static void testStereoSkipped()
         offer(35092, "96", "a=rtpmap:96 L16/8000/2\r\n")));
     bench.turns(600, [&]() { answers.read(peer); });
     CHECK(!answers.with(488).empty());
+
+    // a static payload type is matched by its number alone: PCMU with two channels too
+    Answers answers2;
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo3", 1, "application/sdp",
+        offer(35092, "0", "a=rtpmap:0 PCMU/8000/2\r\n")));
+    bench.turns(600, [&]() { answers2.read(peer); });
+    CHECK(!answers2.with(488).empty());
 }
 
 // the first request the far end got with this method, empty if none
