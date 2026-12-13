@@ -110,7 +110,9 @@ The phone of the operator, on every network on the air. Only one call at a time 
 * The microphone: left click switches it on or off (touch tones still go), right click selects the audio input. Next to it its gain, -20 to +20 dB.
 * SMS: a short message from the console's number to the phone of the call, else to the number typed (NMT only). Table opens the character table of the SMS codepage of the network: a click inserts a character, <0xNN> sends the code NN. The button or Enter sends it.
 * Messages waiting: the indicators ticked go to the phone of the call, else to the number typed, as in the Test tab.
-* Voice channel and Power: move the call to another voice channel of the network (or any free one) and order the power level of the phone. Usable only in a call with a phone.
+* Voice channel (Traffic channel on NMT) and Power: move the call to another channel of the network (or any free one) and order the power level of the phone. Usable only in a call with a phone.
+
+The rows under the pad are those of the system the console calls: of the network of its call, else of the network chosen in Call on, else of the number (NMT 7 digits, AMPS, TACS and JTACS 10). AMPS, TACS and JTACS have no SMS row in use, their messages waiting is a count with Send, their power levels 0 to 7. Until the system is known (By the number and no phone's number) the indicators are greyed out; SMS is in use for an NMT phone only.
 
 The number, the audio devices, the levels and AUTO are kept with the settings.
 

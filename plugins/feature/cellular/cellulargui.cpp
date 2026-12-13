@@ -228,7 +228,7 @@ QWidget *indicatorRow(QWidget *parent, const std::function<void(int)>& send)
         QCheckBox *box = new QCheckBox(i.name, row);
         box->setProperty("flag", i.flag);
         box->setToolTip(kIndicatorTip);
-        box->setStyleSheet("QCheckBox:!checked { color: gray; }");
+        box->setStyleSheet("QCheckBox:!checked { color: gray; } QCheckBox:disabled { color: rgb(90,90,90); }");
         layout->addWidget(box, boxes.size() / 3, boxes.size() % 3);
         boxes.append(box);
     }
@@ -1681,7 +1681,11 @@ void CellularGUI::showTestSystem()
     m_testMove->setToolTip(amps
         ? "Hands the call of the phone off to that voice channel (TIA/EIA-553-A handoff order); the call moves when the "
           "phone's SAT is heard there"
-        : "Moves the call of the phone to that voice channel (switching a call in progress, NMT Doc 450-1 4.4.1.4)");
+        : "Moves the call of the phone to that traffic channel (switching a call in progress, NMT Doc 450-1 4.4.1.4)");
+    // NMT names it a traffic channel, AMPS a voice channel
+    if (QLabel *label = qobject_cast<QLabel*>(m_testForm->labelForField(m_testMove->parentWidget()))) {
+        label->setText(amps ? "Voice channel" : "Traffic channel");
+    }
     m_testPhone->lineEdit()->setPlaceholderText(amps ? "2162177526" : "3726136");
     m_testPhone->setMinimumContentsLength(amps ? 10 : 7);
     m_testPhone->setToolTip(amps ? "Number of the phone: its 10 digits (MIN), or one the network heard"
@@ -2273,7 +2277,8 @@ QWidget *CellularGUI::buildConsole()
     layout->addLayout(numberRow);
     m_consoleNetwork = new QComboBox(page);
     m_consoleNetwork->setToolTip("The network the console calls on. By the number: the network the phone was heard "
-        "on, else the first on the air with numbers like it (NMT 7 digits, AMPS 10)");
+        "on, else the first on the air with numbers like it (NMT 7 digits, AMPS 10). The rows below are those of "
+        "the system the call goes to (AMPS: no SMS, the count of waiting messages); greyed out until that is known");
     QFormLayout *networkRow = new QFormLayout();
     networkRow->addRow("Call on", m_consoleNetwork);
     layout->addLayout(networkRow);
@@ -2603,23 +2608,30 @@ void CellularGUI::showConsole()
         voiceChannels(m_consoleChannel, r.m_network);
     }
     // the rows of the phone the console is on (in a call) or dials, of its system
-    // (AMPS has no short messages): the network chosen to call on, else the phone's number (10 digits
-    // AMPS, 7 NMT), else the network that heard it, else AMPS when the feature has no NMT network
+    // (AMPS has no short messages): the network of the call, else the network chosen to call on, else
+    // the number (10 digits AMPS, 7 NMT); not known (By the number with another number or none): the
+    // indicators of a phone are greyed out. A short message goes to an NMT phone only (7 digits, or
+    // an NMT network chosen before the number is typed); AMPS has none, another number is not a phone
     const QString target = consoleTarget();
-    const int chosen = m_consoleNetwork->currentData().toInt();
-    const bool anyNmt = std::any_of(m_settings.m_networks.begin(), m_settings.m_networks.end(),
-        [](const CellularNetworkSettings& n) { return !n.isAmpsFamily(); });
-    const bool amps = chosen ? isAmpsNetwork(chosen)
-        : target.size() == 10 ? true
-        : target.size() == 7 ? false
-        : !target.isEmpty() && networkOfPhone(target) ? isAmpsNetwork(networkOfPhone(target))
-        : !anyNmt;
+    const int network = (r.m_state != R::Idle && r.m_network) ? r.m_network : m_consoleNetwork->currentData().toInt();
+    const bool known = network || target.size() == 10 || target.size() == 7;
+    const bool amps = network ? isAmpsNetwork(network) : target.size() == 10;
+    m_consoleMwiNmt->setEnabled(known);
+    m_consoleMwiAmps->setEnabled(known);
     powerLevels(m_consolePower, amps);
     m_consoleMwiNmt->setVisible(!amps);
     m_consoleMwiAmps->setVisible(amps);
-    m_consoleSmsRow->setEnabled(!amps);
+    // NMT names it a traffic channel, AMPS a voice channel
+    if (const QFormLayout *form = qobject_cast<QFormLayout*>(m_consoleInCall->layout())) {
+        if (QLabel *label = qobject_cast<QLabel*>(form->labelForField(m_consoleChannel->parentWidget()))) {
+            label->setText(amps ? "Voice channel" : "Traffic channel");
+        }
+    }
+    const bool nmtPhone = !amps && (target.isEmpty() ? network != 0 : target.size() == 7);
+    m_consoleSmsRow->setEnabled(nmtPhone);
     m_consoleSmsRow->setToolTip(amps ? "AMPS has no short messages: the Test tab's call waiting info shows a text on "
-        "the phone in its call" : QString());
+        "the phone in its call"
+        : nmtPhone ? QString() : "Short messages go to an NMT phone: its country digit and six digits");
 }
 
 // "Table": the codepage of the SMS of a network as a table to click characters into a text field (as the
