@@ -1443,6 +1443,21 @@ int Cellular::webapiActionsPost(const QStringList& featureActionsKeys, SWGSDRang
         errorMessage = "The action needs networkId";
         return 400;
     }
+    // AMPS, TACS and JTACS have no short messages: refused for their networks and phones (10 digits)
+    if (action == MsgAction::Sms || action == MsgAction::Hold || action == MsgAction::ConsoleSms)
+    {
+        bool amps = action == MsgAction::ConsoleSms && number.size() == 10;
+        {
+            QMutexLocker locker(&m_settingsMutex);
+            const CellularNetworkSettings *network = m_settings.network(actions->getNetworkId());
+            amps = amps || (network && network->isAmpsFamily());
+        }
+        if (amps)
+        {
+            errorMessage = "AMPS, TACS and JTACS have no short messages";
+            return 400;
+        }
+    }
     if (number.isEmpty() && !consoleOwn)
     {
         errorMessage = "The action needs the number of the phone";
