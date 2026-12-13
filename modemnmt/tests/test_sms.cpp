@@ -181,7 +181,8 @@ static void testTime()
 
     CHECK(Bytes(bytes.begin(), bytes.begin() + 6) == Bytes({0x69, 0x21, 0x42, 0x31, 0x53, 0x4a}));
     CHECK(bytes[6] == 0xa0);                            // zone 0: the units zero is 1010
-    const SmsTime back = smsDecodeTime(bytes.data());
+    SmsTime back;
+    CHECK(smsDecodeTime(bytes.data(), bytes.size(), back) == SmsParse::Ok);
     CHECK(back.year == 96 && back.month == 12 && back.day == 24 && back.hour == 13 && back.minute == 35 && back.second == 4);
 
     // all values of the digits, with zeros; the zone with its sign in bit 3 of the first semi-octet
@@ -197,7 +198,8 @@ static void testTime()
         u.second = 59;
         u.zoneQuarters = zone;
         const Bytes b = smsEncodeTime(u);
-        const SmsTime v = smsDecodeTime(b.data());
+        SmsTime v;
+        CHECK(smsDecodeTime(b.data(), b.size(), v) == SmsParse::Ok);
 
         CHECK(v.year == 7 && v.month == 10 && v.day == 30 && v.hour == 0 && v.minute == 10 && v.second == 59);
         CHECK(v.zoneQuarters == zone);
@@ -578,8 +580,19 @@ static void testTimeRange()
     CHECK(b == Bytes({0xaa, 0xaa, 0xaa, 0xaa, 0xaa, 0xa6, 0xa0}));
     // a time stamp of nibbles that are no digits stays below 100
     const Bytes wild = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-    const SmsTime w = smsDecodeTime(wild.data());
+    SmsTime w;
+    CHECK(smsDecodeTime(wild.data(), wild.size(), w) == SmsParse::Ok);
     CHECK(w.year <= 99 && w.month <= 99 && w.second <= 99 && w.zoneQuarters >= -79 && w.zoneQuarters <= 79);
+
+    // a time stamp is 7 octets: fewer are not read (nothing is read past their end)
+    for (size_t length = 0; length < 7; length++)
+    {
+        SmsTime s;
+        s.year = 42;
+        CHECK(smsDecodeTime(wild.data(), length, s) == SmsParse::NeedMore);
+        CHECK(s.year == 42);
+    }
+    CHECK(smsDecodeTime(nullptr, 7, w) == SmsParse::NeedMore);
 }
 
 static void testErrorsWithMore()

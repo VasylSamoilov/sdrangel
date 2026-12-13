@@ -143,7 +143,8 @@ MODEMNMT_API SmsParse smsParseFromPhone(const uint8_t* data, size_t length, SmsF
 MODEMNMT_API bool smsEncodeAddress(const std::string& number, std::vector<uint8_t>& out, int type = -1, int plan = -1);
 MODEMNMT_API SmsParse smsDecodeAddress(const uint8_t* data, size_t length, std::string& number, size_t& consumed);
 MODEMNMT_API std::vector<uint8_t> smsEncodeTime(const SmsTime& time);
-MODEMNMT_API SmsTime smsDecodeTime(const uint8_t* data);
+// The 7 octets of a time stamp; NeedMore (out unchanged) if there are fewer.
+MODEMNMT_API SmsParse smsDecodeTime(const uint8_t* data, size_t length, SmsTime& out);
 // UTF-8 to the characters of the GSM default alphabet (septets, with the escape for the
 // extension table); unknown characters become '?'.
 MODEMNMT_API std::vector<uint8_t> smsGsmEncode(const std::string& utf8);

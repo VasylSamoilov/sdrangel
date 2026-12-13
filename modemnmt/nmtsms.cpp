@@ -440,8 +440,13 @@ std::vector<uint8_t> smsEncodeTime(const SmsTime& time)
     return out;
 }
 
-SmsTime smsDecodeTime(const uint8_t* data)
+SmsParse smsDecodeTime(const uint8_t* data, size_t length, SmsTime& out)
 {
+    // the time stamp is 7 octets (Annex 24 2.2.3.11)
+    if (!data || length < 7) {
+        return SmsParse::NeedMore;
+    }
+
     SmsTime time;
 
     time.year = twoDigitsValue(data[0]);
@@ -457,8 +462,9 @@ SmsTime smsDecodeTime(const uint8_t* data)
     if (data[6] & 8) {
         time.zoneQuarters = -time.zoneQuarters;
     }
+    out = time;
 
-    return time;
+    return SmsParse::Ok;
 }
 
 std::vector<uint8_t> smsHeader(const std::string& destination)
