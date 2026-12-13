@@ -565,11 +565,12 @@ static void testTap()
     CHECK(std::fabs(own - deviation) < 0.03 * deviation);
     CHECK(std::fabs(level - 0.5) < 0.05);
 
-    // off: no more calls
-    const int before = calls;
+    // off: a tap that was removed is never called
+    bool called = false;
+    rx.setTap(1, [&called](const std::complex<float>*, const float*, size_t) { called = true; });
     rx.setTap(-1, nullptr);
     rx.feed(stream.data(), stream.size());
-    CHECK(calls == before);
+    CHECK(!called);
 }
 
 int main()
