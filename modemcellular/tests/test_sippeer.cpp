@@ -1,0 +1,381 @@
+///////////////////////////////////////////////////////////////////////////////////
+// Copyright (C) 2026 Vasyl Samoilov                                             //
+//                                                                               //
+// This program is free software; you can redistribute it and/or modify          //
+// it under the terms of the GNU General Public License as published by          //
+// the Free Software Foundation as version 3 of the License, or                  //
+// (at your option) any later version.                                           //
+//                                                                               //
+// This program is distributed in the hope that it will be useful,               //
+// but WITHOUT ANY WARRANTY; without even the implied warranty of                //
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the                  //
+// GNU General Public License V3 for more details.                               //
+//                                                                               //
+// You should have received a copy of the GNU General Public License             //
+// along with this program. If not, see <http://www.gnu.org/licenses/>.          //
+///////////////////////////////////////////////////////////////////////////////////
+
+// The gateway against a far end written by hand on plain UDP sockets of the loopback: its
+// requests and RTP packets are exactly what the test says, and what the gateway sends is read as
+// it is. The test's thread is the owner of the network: it runs the system and pumps the gateway,
+// so what the owner gets happens at a known time.
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "cellularsystem.h"
+#include "sipgateway.h"
+
+using namespace modemcellular;
+
+static int g_failures = 0;
+
+#define CHECK(cond) \
+    do { \
+        if (!(cond)) { \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            g_failures++; \
+        } \
+    } while (0)
+
+// the gateway and the far end (its SIP port), on the loopback
+static const int kGatewayPort = 35080;
+static const int kPeerPort = 35082;
+
+// A UDP socket bound to an address of the loopback
+struct Udp
+{
+    int fd = -1;
+
+    Udp(const char *ip, int port)
+    {
+        fd = socket(AF_INET, SOCK_DGRAM, 0);
+        sockaddr_in a = address(ip, port);
+        if (fd >= 0 && bind(fd, reinterpret_cast<sockaddr *>(&a), sizeof(a)) != 0)
+        {
+            std::fprintf(stderr, "cannot bind %s:%d\n", ip, port);
+            close(fd);
+            fd = -1;
+        }
+    }
+    ~Udp()
+    {
+        if (fd >= 0) {
+            close(fd);
+        }
+    }
+    Udp(const Udp&) = delete;
+    Udp& operator=(const Udp&) = delete;
+
+    static sockaddr_in address(const char *ip, int port)
+    {
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(static_cast<uint16_t>(port));
+        inet_pton(AF_INET, ip, &a.sin_addr);
+        return a;
+    }
+    void send(const char *ip, int port, const std::string& data) const
+    {
+        sockaddr_in a = address(ip, port);
+        sendto(fd, data.data(), data.size(), 0, reinterpret_cast<sockaddr *>(&a), sizeof(a));
+    }
+    // one datagram within ms; false when none came
+    bool receive(std::string& data, int ms) const
+    {
+        pollfd p{fd, POLLIN, 0};
+        if (fd < 0 || poll(&p, 1, ms) <= 0) {
+            return false;
+        }
+        char buffer[4096];
+        const ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
+        if (n < 0) {
+            return false;
+        }
+        data.assign(buffer, static_cast<size_t>(n));
+        return true;
+    }
+    // the datagrams waiting now (read and dropped)
+    int drain() const
+    {
+        int count = 0;
+        std::string data;
+        while (receive(data, 0)) {
+            count++;
+        }
+        return count;
+    }
+};
+
+// A phone of the network: rings when called, answers when the test says
+struct Phone : public MobileLeg
+{
+    CallRef ref = 0;
+    bool ringing = false;
+    bool connected = false;
+    int setups = 0;
+    int releases = 0;
+    std::string callerId;
+    std::string dialled;
+
+    void setup(CallRef callref, const std::string& caller, NumberType, const std::string& number) override
+    {
+        ref = callref;
+        ringing = true;
+        setups++;
+        callerId = caller;
+        dialled = number;
+    }
+    void proceeding(CallRef) override {}
+    void alerting(CallRef) override {}
+    void answer(CallRef) override { connected = true; }
+    void release(CallRef, Cause) override
+    {
+        releases++;
+        ringing = false;
+        connected = false;
+        ref = 0;
+    }
+};
+
+static DialRule rule(DialRule::Match match, DialRule::Target target)
+{
+    DialRule r;
+    r.match = match;
+    r.target = target;
+    return r;
+}
+
+// The network with its phone 3222222 and its gateway (a trunk to the far end); the test's thread
+// is the owner
+struct Bench
+{
+    SteadyClock clock;
+    CellularSystem system{clock, ToneSet::Denmark};
+    SipGateway sip;
+    Phone phone;
+    std::mutex logMutex;
+    std::vector<std::string> log;
+    std::vector<float> heard;           // what the phone heard while connected
+
+    Bench()
+    {
+        system.setAnswerDelay(0.0);
+        system.setDialplan({rule(DialRule::Match::Phone, DialRule::Target::Phone)});
+        system.setPager([](const std::string&) -> MobileLeg* { return nullptr; });
+        system.registerSubscriber("3222222", phone);
+        sip.setEventHandler([this](int n, const std::string& t) {
+            std::lock_guard<std::mutex> l(logMutex);
+            log.push_back(t);
+            std::printf("  [%d] %s\n", n, t.c_str());
+        });
+    }
+    ~Bench()
+    {
+        sip.stop();
+        sip.removeNetwork(1);
+    }
+
+    static SipSettings settings()
+    {
+        SipSettings s;
+        s.server = "127.0.0.1:" + std::to_string(kPeerPort);
+        s.localAddress = "127.0.0.1";
+        s.localPort = kGatewayPort;
+        s.rtpPortMin = 35100;           // the RTP port: 35100 (the range gives the even port below its top)
+        s.rtpPortMax = 35102;
+        return s;
+    }
+    bool start(const SipSettings& s)
+    {
+        std::string error;
+        const bool ok = sip.start(s, error);
+        if (!ok) {
+            std::printf("  start: %s\n", error.c_str());
+        }
+        sip.addNetwork(1, system);
+        return ok;
+    }
+
+    // the owner's turns for ms, every 20 ms: the system, the phone's speech, the gateway's pump,
+    // then what the test does meanwhile
+    void turns(int ms, const std::function<void()>& meanwhile = nullptr)
+    {
+        auto next = std::chrono::steady_clock::now();
+        for (int t = 0; t < ms; t += 20)
+        {
+            system.run();
+            if (phone.connected && phone.ref != 0)
+            {
+                const float out[kAudioFrameSamples] = {0.0f};
+                float in[kAudioFrameSamples];
+                system.audioFromMobile(phone.ref, out, kAudioFrameSamples);
+                system.audioToMobile(phone.ref, in, kAudioFrameSamples);
+                heard.insert(heard.end(), in, in + kAudioFrameSamples);
+            }
+            sip.pump(1, kAudioFrameSamples);
+            if (meanwhile) {
+                meanwhile();
+            }
+            next += std::chrono::milliseconds(20);
+            std::this_thread::sleep_until(next);
+        }
+    }
+    bool logged(const std::string& what)
+    {
+        std::lock_guard<std::mutex> l(logMutex);
+        for (const std::string& t : log)
+        {
+            if (t.find(what) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// a request of the far end to the gateway
+static std::string request(const std::string& method, const std::string& user, const std::string& callId, int cseq,
+    const std::string& contentType, const std::string& body, const std::string& toTag = std::string())
+{
+    return method + " sip:" + user + "@127.0.0.1:" + std::to_string(kGatewayPort) + " SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:" + std::to_string(kPeerPort) + ";branch=z9hG4bK-" + callId + "-" + method + std::to_string(cseq) + ";rport\r\n"
+        "Max-Forwards: 70\r\n"
+        "From: <sip:3111111@127.0.0.1>;tag=peer-" + callId + "\r\n"
+        "To: <sip:" + user + "@127.0.0.1>" + (toTag.empty() ? std::string() : ";tag=" + toTag) + "\r\n"
+        "Call-ID: " + callId + "@127.0.0.1\r\n"
+        "CSeq: " + std::to_string(cseq) + " " + method + "\r\n"
+        "Contact: <sip:3111111@127.0.0.1:" + std::to_string(kPeerPort) + ">\r\n"
+        + (contentType.empty() ? std::string() : "Content-Type: " + contentType + "\r\n")
+        + "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+// an offer: the RTP port of the far end and its formats ("96 0" and their rtpmap lines)
+static std::string offer(int rtpPort, const std::string& formats, const std::string& rtpmaps)
+{
+    return "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio " + std::to_string(rtpPort) + " RTP/AVP " + formats + "\r\n" + rtpmaps;
+}
+
+// the answers the far end got: their status lines and whole texts
+struct Answers
+{
+    std::vector<std::string> all;
+
+    void read(const Udp& u)
+    {
+        std::string data;
+        while (u.receive(data, 0)) {
+            all.push_back(data);
+        }
+    }
+    // the first answer with this status ("SIP/2.0 488"), empty if none
+    std::string with(int code) const
+    {
+        const std::string status = "SIP/2.0 " + std::to_string(code) + " ";
+        for (const std::string& a : all)
+        {
+            if (a.compare(0, status.size(), status) == 0) {
+                return a;
+            }
+        }
+        return std::string();
+    }
+};
+
+// Formats with more than one channel are not ours: L16/8000/2 is skipped (PCMU is taken in its
+// place), and an offer of it alone is refused (488)
+static void testStereoSkipped()
+{
+    std::printf("stereo formats:\n");
+    Bench bench;
+    Udp peer("127.0.0.1", kPeerPort);
+    CHECK(bench.start(Bench::settings()));
+
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo1", 1, "application/sdp",
+        offer(35090, "96 0", "a=rtpmap:96 L16/8000/2\r\na=rtpmap:0 PCMU/8000\r\n")));
+    Answers answers;
+    bench.turns(600, [&]() { answers.read(peer); });
+    CHECK(bench.logged("call in (PCMU)"));
+    CHECK(!bench.logged("call in (L16)"));
+
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "stereo2", 1, "application/sdp",
+        offer(35092, "96", "a=rtpmap:96 L16/8000/2\r\n")));
+    bench.turns(600, [&]() { answers.read(peer); });
+    CHECK(!answers.with(488).empty());
+}
+
+// the first request the far end got with this method, empty if none
+static std::string requestOf(const Answers& got, const std::string& method)
+{
+    for (const std::string& a : got.all)
+    {
+        if (a.compare(0, method.size() + 1, method + " ") == 0) {
+            return a;
+        }
+    }
+    return std::string();
+}
+
+static std::string firstLine(const std::string& text)
+{
+    return text.substr(0, text.find("\r\n"));
+}
+
+// Numbers in SIP URIs: a code with # (not a character of a URI's user part) goes out escaped,
+// in a call and in a short message; a number that comes escaped is taken as its characters
+static void testUriUser()
+{
+    std::printf("numbers in URIs:\n");
+    Bench bench;
+    bench.system.setDialplan({rule(DialRule::Match::Phone, DialRule::Target::Phone), rule(DialRule::Match::Any, DialRule::Target::Sip)});
+    Udp peer("127.0.0.1", kPeerPort);
+    CHECK(bench.start(Bench::settings()));
+    Answers got;
+
+    // the phone dials a code: the INVITE's request URI has it escaped
+    const CallRouter::SetupResult dialled = bench.system.setup(bench.phone, "3222222", "#31#3111111");
+    CHECK(dialled.ok());
+    bench.turns(400, [&]() { got.read(peer); });
+    const std::string invite = requestOf(got, "INVITE");
+    std::printf("  the far end got: %s\n", firstLine(invite).c_str());
+    CHECK(firstLine(invite) == "INVITE sip:%2331%233111111@127.0.0.1:" + std::to_string(kPeerPort) + " SIP/2.0");
+    bench.system.release(dialled.callref, Cause::Normal);
+    bench.turns(200, [&]() { got.read(peer); });
+
+    // a short message to the code
+    CHECK(bench.sip.sendMessage(1, "3222222", "#31#3111111", "hello"));
+    bench.turns(200, [&]() { got.read(peer); });
+    const std::string message = requestOf(got, "MESSAGE");
+    std::printf("  the far end got: %s\n", firstLine(message).c_str());
+    CHECK(firstLine(message) == "MESSAGE sip:%2331%233111111@127.0.0.1:" + std::to_string(kPeerPort) + " SIP/2.0");
+
+    // a call for %33222222 (3222222 with its first digit escaped) rings the phone 3222222
+    const int setups = bench.phone.setups;
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "%33222222", "escaped1", 1, "application/sdp",
+        offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+    bench.turns(400, [&]() { got.read(peer); });
+    CHECK(bench.phone.setups == setups + 1 && bench.phone.dialled == "3222222");
+}
+
+int main()
+{
+    testStereoSkipped();
+    testUriUser();
+
+    if (g_failures == 0) {
+        std::printf("all sip peer tests passed\n");
+    }
+    return g_failures == 0 ? 0 : 1;
+}

@@ -52,6 +52,58 @@ std::string plText(const struct pl& p)
     return p.p ? std::string(p.p, p.l) : std::string();
 }
 
+// a number as the user part of a SIP URI: the characters RFC 3261 does not allow there as they
+// are (its user = unreserved / user-unreserved / escaped) as %XX: "#31#3111111" -> "%2331%233111111"
+std::string uriUser(const std::string& user)
+{
+    static const char kHex[] = "0123456789ABCDEF";
+    static const char kAllowed[] = "-_.!~*'()&=+$,;?/";
+    std::string out;
+    for (const char ch : user)
+    {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        const bool alnum = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+        if (alnum || (c != 0 && std::strchr(kAllowed, c)))
+        {
+            out += ch;
+        }
+        else
+        {
+            out += '%';
+            out += kHex[c >> 4];
+            out += kHex[c & 0x0f];
+        }
+    }
+    return out;
+}
+
+// the user part of a SIP URI as its characters: %XX unescaped ("%2331%23" -> "#31#")
+std::string userText(const std::string& user)
+{
+    auto hex = [](char c) -> int {
+        return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+    };
+    std::string out;
+    for (size_t i = 0; i < user.size(); i++)
+    {
+        if (user[i] == '%' && i + 2 < user.size() && hex(user[i + 1]) >= 0 && hex(user[i + 2]) >= 0)
+        {
+            out += static_cast<char>(hex(user[i + 1]) * 16 + hex(user[i + 2]));
+            i += 2;
+        }
+        else
+        {
+            out += user[i];
+        }
+    }
+    return out;
+}
+
+std::string userText(const struct pl& p)
+{
+    return userText(plText(p));
+}
+
 std::string saText(const struct sa& sa, bool withPort)
 {
     char buf[64] = {0};
@@ -557,10 +609,10 @@ struct SipGateway::Impl
         if ((account || m_settings.registerTrunk) && !m_settings.user.empty() && m_haveServer)
         {
             const std::string server = "sip:" + m_settings.server;
-            const std::string aor = "sip:" + m_settings.user + "@" + m_settings.server;
+            const std::string aor = "sip:" + uriUser(m_settings.user) + "@" + m_settings.server;
             int err = sipreg_alloc(&m_reg, m_sip, server.c_str(), aor.c_str(),
                 m_settings.displayName.empty() ? nullptr : m_settings.displayName.c_str(), aor.c_str(),
-                static_cast<uint32_t>(std::max(60, m_settings.registerSeconds)), m_settings.user.c_str(), nullptr, 0, 0,
+                static_cast<uint32_t>(std::max(60, m_settings.registerSeconds)), uriUser(m_settings.user).c_str(), nullptr, 0, 0,
                 onAuth, this, false, onRegistered, this, nullptr, nullptr);
             if (err == 0) {
                 err = sipreg_send(m_reg);
@@ -1210,9 +1262,9 @@ struct SipGateway::Impl
             return false;
         }
         const bool account = m_settings.mode == SipSettings::Mode::Account;
-        const std::string to = "sip:" + dialled + "@" + m_settings.server;
+        const std::string to = "sip:" + uriUser(dialled) + "@" + m_settings.server;
         // an account calls as itself; a trunk with the phone's number
-        const std::string user = account ? m_settings.user : (caller.empty() ? std::string("anonymous") : caller);
+        const std::string user = uriUser(account ? m_settings.user : (caller.empty() ? std::string("anonymous") : caller));
         const std::string domain = account ? m_settings.server : saText(m_laddr, false);
         const std::string from = "sip:" + user + "@" + domain;
         const std::string name = account ? m_settings.displayName : caller;
@@ -1455,9 +1507,9 @@ struct SipGateway::Impl
         // an account has one number for all that comes in (its calls, its messages)
         const bool isAccount = m_settings.mode == SipSettings::Mode::Account;
         std::string number = isAccount ? (m_settings.incomingNumber.empty() ? m_settings.user : m_settings.incomingNumber)
-            : plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+            : userText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
         if (number.empty()) {
-            number = account;
+            number = userText(account);
         }
         if (number.empty())
         {
@@ -1499,8 +1551,8 @@ struct SipGateway::Impl
         }
         const bool account = m_settings.mode == SipSettings::Mode::Account;
         const std::string number = account ? (m_settings.incomingNumber.empty() ? m_settings.user : m_settings.incomingNumber)
-            : plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
-        const std::string from = plText(msg->from.uri.user);
+            : userText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+        const std::string from = userText(msg->from.uri.user);
         const std::string peer = (from.empty() ? std::string("?") : from) + " -> " + number;
         if (number.empty())
         {
@@ -1571,8 +1623,8 @@ struct SipGateway::Impl
             return;
         }
         const bool account = m_settings.mode == SipSettings::Mode::Account;
-        const std::string to = "sip:" + command.dialled + "@" + m_settings.server;
-        const std::string user = account ? m_settings.user : (command.caller.empty() ? std::string("anonymous") : command.caller);
+        const std::string to = "sip:" + uriUser(command.dialled) + "@" + m_settings.server;
+        const std::string user = uriUser(account ? m_settings.user : (command.caller.empty() ? std::string("anonymous") : command.caller));
         const std::string domain = account ? m_settings.server : saText(m_laddr, false);
         const std::string from = "sip:" + user + "@" + domain;
         std::unique_ptr<OutMessage> m(new OutMessage());
@@ -1685,8 +1737,8 @@ struct SipGateway::Impl
         }
         const bool account = m_settings.mode == SipSettings::Mode::Account;
         const std::string number = account ? (m_settings.incomingNumber.empty() ? m_settings.user : m_settings.incomingNumber)
-            : plText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
-        const std::string caller = plText(msg->from.uri.user);
+            : userText(m_settings.numberFromTo ? msg->to.uri.user : msg->uri.user);
+        const std::string caller = userText(msg->from.uri.user);
         if (number.empty())
         {
             sip_treply(nullptr, m_sip, msg, 404, "Not Found");
@@ -1710,7 +1762,7 @@ struct SipGateway::Impl
         }
         // 183 at once: the transaction is ours (a repeated INVITE is not a new call); 180 when the
         // phone rings, 200 when it answers
-        if (sipsess_accept(&c.sess, m_sock, msg, 183, "Session Progress", REL100_DISABLED, number.c_str(), "application/sdp",
+        if (sipsess_accept(&c.sess, m_sock, msg, 183, "Session Progress", REL100_DISABLED, uriUser(number).c_str(), "application/sdp",
                 nullptr, onAuth, this, false, onReoffer, onAnswer, onEstablished, onInfo, nullptr, onClose, &c, nullptr) != 0)
         {
             freeCall(c);
