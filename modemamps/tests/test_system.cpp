@@ -1025,8 +1025,78 @@ static void testVoiceChannelHeld()
     CHECK(h.system.nextFocc(kCc, m) && field(words::kExtendedAddressChannel, m.word2, "CHAN") == 359);
 }
 
+// A registration of a phone ends its transaction: the network is told. A call to it not answered
+// yet fails (temporary failure), its call is cleared (in the conversation, or designated); the
+// registration is confirmed
+static void testRegistrationEndsTransaction()
+{
+    FoccMessage m;
+    const ReccMessage registration = phone(1, kOrderRegistration, 0, "");
+
+    // paged, waiting for the page response
+    {
+        Network n;
+        Mt mt;
+        mtHandlers(n, mt);
+        CHECK(n.system.startCall("2162177526"));
+        n.system.nextFocc(kCc, m);
+        n.system.nextFocc(kCc, m);
+        n.system.receivedRecc(kCc, registration);
+        CHECK(mt.failed.size() == 1 && !mt.failed.empty() && mt.failed[0] == modemcellular::Cause::TempFail && n.clears == 0);
+        CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderRegistration);
+        CHECK(!n.system.nextFocc(kCc, m) && n.system.transactions().empty());
+    }
+    // in the conversation: cleared, the voice channel off
+    {
+        Network n;
+        Mt mt;
+        mtHandlers(n, mt);
+        connect(n);
+        n.system.receivedRecc(kCc, registration);
+        CHECK(n.clears == 1 && mt.failed.empty() && n.system.mode(kVc) == AmpsMode::Off);
+    }
+    // its call accepted, the designation not out yet: cleared
+    {
+        Network n;
+        n.system.receivedRecc(kCc, phone(1, kOrderPage, 0, "555"));
+        n.system.receivedRecc(kCc, registration);
+        CHECK(n.clears == 1);
+        CHECK(n.system.nextFocc(kCc, m) && field(words::kExtendedAddressOrder, m.word2, "ORDER") == kOrderRegistration);
+    }
+    // ringing (alerted, not answered): the call fails
+    {
+        Network n;
+        Mt mt;
+        mtHandlers(n, mt);
+        uint64_t w = 0;
+        n.system.startCall("2162177526");
+        n.system.nextFocc(kCc, m);
+        n.system.nextFocc(kCc, m);
+        n.system.receivedRecc(kCc, phone(0, kOrderPage, 0, ""));
+        n.system.nextFocc(kCc, m);
+        n.system.nextFocc(kCc, m);
+        n.system.satChanged(kVc, 0);
+        n.system.nextFvc(kVc, w);
+        n.system.nextFvc(kVc, w);
+        n.system.signallingTone(kVc, true);
+        n.system.receivedRecc(kCc, registration);
+        CHECK(mt.alerting == 1 && mt.failed.size() == 1 && !mt.failed.empty() && mt.failed[0] == modemcellular::Cause::TempFail && n.clears == 0);
+        CHECK(n.system.mode(kVc) == AmpsMode::Off);
+    }
+    // an order to the idle phone waiting: replaced, nobody to tell
+    {
+        Network n;
+        Mt mt;
+        mtHandlers(n, mt);
+        CHECK(n.system.audit("2162177526") == AmpsSystem::OrderResult::Sent);
+        n.system.receivedRecc(kCc, registration);
+        CHECK(n.clears == 0 && mt.failed.empty());
+    }
+}
+
 int main()
 {
+    testRegistrationEndsTransaction();
     testVoiceChannelHeld();
     testQueueBehindPage();
     testCombinedBehindPage();

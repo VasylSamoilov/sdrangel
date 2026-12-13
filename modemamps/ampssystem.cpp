@@ -333,11 +333,23 @@ void AmpsSystem::receivedRecc(int channel, const ReccMessage& m)
 
     if (registration)
     {
-        // a transaction of the phone ends (it is destroyed, its channel idle)
+        // A transaction of the phone ends (it is destroyed, its channel idle). The phone that
+        // registers is in the System Access Task, not on a voice channel nor awaiting a designation
+        // (553-A 2.6.3.7, 2.6.3.9): the network is told as for any end of the call (a call to the
+        // phone not answered yet fails, a call the network knows is cleared); not for a release
+        // already told, nor the orders of an idle phone.
         if (Transaction* old = transactionOf(m.min1, m.min2))
         {
             const int on = old->channel;
             const bool voice = voiceRole(on);
+            const bool known = old->state == State::MoAssign || old->state == State::MoAssignSend || old->state == State::MoAssignConfirm
+                || old->state == State::Call || old->state == State::Handoff;
+            log(subscriber.number(m_config.variant) + ": registers, " + stateName(old->state) + " ended");
+            if (old->mt) {
+                callFailed(old, modemcellular::Cause::TempFail);
+            } else if (known && m_clearHandler) {
+                m_clearHandler(old->subscriber);
+            }
             destroy(old);
             if (voice) {
                 goIdle(on);
