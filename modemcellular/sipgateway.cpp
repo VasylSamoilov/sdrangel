@@ -360,9 +360,9 @@ struct SipGateway::Impl
         int keyEvent = -1;                  // the event going out, -1: none
         int keyFrames = 0;                  // frames of it sent
         uint32_t keyTimestamp = 0;          // of its start
-        struct sa remote;
+        struct sa remote;                   // our RTP goes there, its RTP is taken from there once latched
         struct sa described;                // the address in the far end's description
-        bool latched = false;
+        bool latched = false;               // its first packet came (from described's address)
         uint32_t timestamp = 0;
         bool marker = true;
         uint64_t starved = 0;               // frames sent as silence: the network's speech was late
@@ -1073,12 +1073,26 @@ struct SipGateway::Impl
     static void onRtp(const struct sa *src, const struct rtp_header *hdr, struct mbuf *mb, void *arg)
     {
         Call& c = *static_cast<Call *>(arg);
-        if (c.ended) {
+        if (c.ended || !src) {
             return;
         }
-        // the far end's address as its packets come (behind a NAT it differs from its description)
-        if (!c.latched && src)
+        // RTP from the far end only: anyone else who reaches the port would be heard, take our
+        // speech (by sending first) or cut it (a new synchronisation source restarts the jitter
+        // buffer). The far end is its description's address. Its first packet may come from
+        // another port of that address (a NAT maps the port): that port is followed, once
+        // (latching, RFC 7362, kept to the described address); then only that address and port
+        // count (symmetric RTP, RFC 4961). A new description starts this again (negotiate).
+        if (c.latched)
         {
+            if (!sa_cmp(src, &c.remote, SA_ALL)) {
+                return;
+            }
+        }
+        else
+        {
+            if (!sa_isset(&c.described, SA_ADDR) || !sa_cmp(src, &c.described, SA_ADDR)) {
+                return;
+            }
             c.remote = *src;
             c.latched = true;
         }

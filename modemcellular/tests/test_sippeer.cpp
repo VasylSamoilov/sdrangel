@@ -369,10 +369,157 @@ static void testUriUser()
     CHECK(bench.phone.setups == setups + 1 && bench.phone.dialled == "3222222");
 }
 
+// the gateway's RTP port (Bench::settings)
+static const int kGatewayRtpPort = 35100;
+
+// RTP of a tone (PCMU, 20 ms packets) from a socket to the gateway's RTP port
+struct RtpSender
+{
+    const Udp& socket;
+    uint32_t ssrc;
+    double hz;
+    uint16_t sequence = 0;
+    uint32_t timestamp = 0;
+    double phase = 0.0;
+
+    RtpSender(const Udp& s, uint32_t source, double frequency) : socket(s), ssrc(source), hz(frequency) {}
+
+    void send()
+    {
+        float samples[kAudioFrameSamples];
+        for (int i = 0; i < kAudioFrameSamples; i++)
+        {
+            samples[i] = static_cast<float>(0.5 * std::sin(phase));
+            phase += 2.0 * M_PI * hz / kAudioSampleRate;
+        }
+        std::vector<uint8_t> payload;
+        sipaudio::encode(sipaudio::Codec::Pcmu, samples, kAudioFrameSamples, payload);
+        std::string packet(12, '\0');
+        packet[0] = static_cast<char>(0x80);
+        packet[1] = 0;                              // PCMU
+        packet[2] = static_cast<char>(sequence >> 8);
+        packet[3] = static_cast<char>(sequence);
+        for (int i = 0; i < 4; i++)
+        {
+            packet[4 + i] = static_cast<char>(timestamp >> (24 - 8 * i));
+            packet[8 + i] = static_cast<char>(ssrc >> (24 - 8 * i));
+        }
+        packet.append(reinterpret_cast<const char *>(payload.data()), payload.size());
+        socket.send("127.0.0.1", kGatewayRtpPort, packet);
+        sequence++;
+        timestamp += kAudioFrameSamples;
+    }
+};
+
+static double amplitude(const std::vector<float>& s, size_t from, size_t count, double hz)
+{
+    double re = 0.0, im = 0.0;
+    for (size_t i = from; i < from + count && i < s.size(); i++)
+    {
+        re += s[i] * std::cos(2.0 * M_PI * hz * static_cast<double>(i) / kAudioSampleRate);
+        im += s[i] * std::sin(2.0 * M_PI * hz * static_cast<double>(i) / kAudioSampleRate);
+    }
+    return 2.0 * std::sqrt(re * re + im * im) / static_cast<double>(count);
+}
+
+// The far end calls the phone (its RTP described at rtpPort of 127.0.0.1); the phone rings and
+// answers, the far end acknowledges the 200. meanwhile runs every 20 ms from the INVITE on.
+static bool callIn(Bench& bench, const Udp& peer, const std::string& callId, int rtpPort, const std::function<void()>& meanwhile)
+{
+    Answers got;
+    peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", callId, 1, "application/sdp",
+        offer(rtpPort, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+    bench.turns(300, [&]() { got.read(peer); meanwhile(); });
+    if (!bench.phone.ringing) {
+        return false;
+    }
+    bench.system.alerting(bench.phone.ref);
+    bench.system.answer(bench.phone.ref);
+    bench.phone.ringing = false;
+    bench.phone.connected = true;
+    bench.turns(200, [&]() { got.read(peer); meanwhile(); });
+    const std::string ok = got.with(200);
+    const size_t to = ok.find("\r\nTo:");
+    const size_t tag = ok.find("tag=", to);
+    if (to == std::string::npos || tag == std::string::npos) {
+        return false;
+    }
+    const std::string toTag = ok.substr(tag + 4, ok.find_first_of(";\r", tag) - tag - 4);
+    peer.send("127.0.0.1", kGatewayPort, request("ACK", "3222222", callId, 1, std::string(), std::string(), toTag));
+    return true;
+}
+
+// RTP is taken from the far end only, and our RTP goes to it only: one on another address that
+// sends first (while the phone rings) and keeps sending gets nothing out and is not heard
+static void testRtpSource()
+{
+    std::printf("RTP from another address:\n");
+    Bench bench;
+    Udp peer("127.0.0.1", kPeerPort);
+    Udp far("127.0.0.1", 35090);                    // the address in the far end's description
+    Udp other("127.0.0.2", 35092);
+    RtpSender farTone(far, 0x600d, 600.0), otherTone(other, 0xbad, 1400.0);
+    CHECK(bench.start(Bench::settings()));
+
+    CHECK(callIn(bench, peer, "rtp1", 35090, [&]() { otherTone.send(); }));
+    // both send for a second; what each gets in its last half
+    int toFar = 0, toOther = 0;
+    bench.turns(500, [&]() { otherTone.send(); farTone.send(); });
+    far.drain();
+    other.drain();
+    const size_t from = bench.heard.size();
+    bench.turns(500, [&]() {
+        otherTone.send();
+        farTone.send();
+        toFar += far.drain();
+        toOther += other.drain();
+    });
+    const double farHeard = amplitude(bench.heard, from, bench.heard.size() - from, 600.0);
+    const double otherHeard = amplitude(bench.heard, from, bench.heard.size() - from, 1400.0);
+    std::printf("  in 0.5 s: %d packets to the far end, %d to the other; the phone hears the far end at %.3f, the other at %.3f\n",
+        toFar, toOther, farHeard, otherHeard);
+    CHECK(toFar >= 20 && toOther == 0);
+    CHECK(farHeard > 0.3 && otherHeard < 0.05);
+}
+
+// Behind a NAT the far end's packets come from another port of its described address: the first
+// is followed (latched), once; then another port of that address is not heard and gets nothing
+static void testRtpLatch()
+{
+    std::printf("RTP from another port of the described address:\n");
+    Bench bench;
+    Udp peer("127.0.0.1", kPeerPort);
+    Udp mapped("127.0.0.1", 35094);                 // the far end as its NAT maps it (described: 35096)
+    Udp other("127.0.0.1", 35098);
+    RtpSender mappedTone(mapped, 0x600d, 600.0), otherTone(other, 0xbad, 1400.0);
+    CHECK(bench.start(Bench::settings()));
+
+    CHECK(callIn(bench, peer, "rtp2", 35096, []() {}));
+    bench.turns(300, [&]() { mappedTone.send(); });    int toMapped = 0, toOther = 0;
+    bench.turns(300, [&]() { mappedTone.send(); otherTone.send(); });
+    mapped.drain();
+    other.drain();
+    const size_t from = bench.heard.size();
+    bench.turns(500, [&]() {
+        mappedTone.send();
+        otherTone.send();
+        toMapped += mapped.drain();
+        toOther += other.drain();
+    });
+    const double mappedHeard = amplitude(bench.heard, from, bench.heard.size() - from, 600.0);
+    const double otherHeard = amplitude(bench.heard, from, bench.heard.size() - from, 1400.0);
+    std::printf("  in 0.5 s: %d packets to the mapped port, %d to the other; the phone hears the far end at %.3f, the other at %.3f\n",
+        toMapped, toOther, mappedHeard, otherHeard);
+    CHECK(toMapped >= 20 && toOther == 0);
+    CHECK(mappedHeard > 0.3 && otherHeard < 0.05);
+}
+
 int main()
 {
     testStereoSkipped();
     testUriUser();
+    testRtpSource();
+    testRtpLatch();
 
     if (g_failures == 0) {
         std::printf("all sip peer tests passed\n");
