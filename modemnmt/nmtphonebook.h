@@ -86,10 +86,10 @@ public:
     // centre unless one is typed
     bool learnSmsCentre(modemcellular::Standard system,const std::string& number, const std::string& centre, int y1, int area);
     bool learnArea(modemcellular::Standard system,const std::string& number, int y1, int area);
-    // a network heard the phone: kept for a phone in the book (no record is made for it); true if
-    // it changed (another network, or a minute or more later)
+    // a network heard the phone: its record is made if there is none (every phone heard is kept
+    // until the user forgets it); true if it changed (new, another network, or a minute or more later)
     bool learnSeen(modemcellular::Standard system,const std::string& number, int64_t ms, const std::string& network);
-    // the ESN a phone of the book registered with (no record is made); true if it changed
+    // the ESN the phone registered with (its record made if there is none); true if it changed
     bool learnEsn(modemcellular::Standard system,const std::string& number, uint32_t esn);
 
     // The user's value; an empty value gives the field back to learning (its learned value is gone

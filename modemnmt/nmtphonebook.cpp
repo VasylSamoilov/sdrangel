@@ -111,12 +111,15 @@ bool NmtPhoneBook::learnArea(modemcellular::Standard system,const std::string& n
 
 bool NmtPhoneBook::learnSeen(modemcellular::Standard system,const std::string& number, int64_t ms, const std::string& network)
 {
-    const auto it = m_records.find(key(system, number));
+    const bool known = find(system, number) != nullptr;
+    NmtPhoneRecord& r = record(system, number);
 
-    if (it == m_records.end()) {
-        return false;
+    if (!known)
+    {
+        r.lastSeenMs = ms;
+        r.lastSeenNetwork = network;
+        return true;
     }
-    NmtPhoneRecord& r = it->second;
     if (ms <= r.lastSeenMs || (network == r.lastSeenNetwork && ms - r.lastSeenMs < 60000)) {
         return false;
     }
@@ -127,12 +130,14 @@ bool NmtPhoneBook::learnSeen(modemcellular::Standard system,const std::string& n
 
 bool NmtPhoneBook::learnEsn(modemcellular::Standard system,const std::string& number, uint32_t esn)
 {
-    const auto it = m_records.find(key(system, number));
-
-    if (it == m_records.end() || esn == 0 || it->second.esn == esn) {
+    if (esn == 0) {
         return false;
     }
-    it->second.esn = esn;
+    NmtPhoneRecord& r = record(system, number);
+    if (r.esn == esn) {
+        return false;
+    }
+    r.esn = esn;
     return true;
 }
 

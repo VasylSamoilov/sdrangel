@@ -121,17 +121,17 @@ static void testKeysAndAreas()
     CHECK(!book.find(standardOf(System::Nmt900), kPhone));
 }
 
-// Last seen: only for a phone in the book; another network or a minute later changes it; a merge
-// keeps the later one.
+// Last seen: a phone heard gets its record (kept until forgotten); another network or a minute
+// later changes it; a merge keeps the later one.
 static void testLastSeen()
 {
     NmtPhoneBook book;
     const int64_t t0 = 1796600000000;
 
-    CHECK(!book.learnSeen(k450, kPhone, t0, "Network 1"));         // not in the book: nothing made
-    CHECK(book.size() == 0);
-    book.record(k450, kPhone);
-    CHECK(book.learnSeen(k450, kPhone, t0, "Network 1"));
+    CHECK(book.learnSeen(k450, kPhone, t0, "Network 1"));          // not in the book: its record is made
+    CHECK(book.size() == 1);
+    CHECK(book.find(k450, kPhone)->lastSeenMs == t0 && book.find(k450, kPhone)->lastSeenNetwork == "Network 1");
+    CHECK(!book.learnSeen(k450, kPhone, t0, "Network 1"));         // the same again: no change
     CHECK(!book.learnSeen(k450, kPhone, t0 + 30000, "Network 1"));  // the same network within a minute
     CHECK(book.learnSeen(k450, kPhone, t0 + 30000, "Network 2"));   // another network
     CHECK(book.learnSeen(k450, kPhone, t0 + 100000, "Network 2"));  // a minute later
@@ -150,16 +150,17 @@ static void testLastSeen()
     CHECK(book.find(k450, kPhone)->lastSeenMs == t0 + 200000 && book.find(k450, kPhone)->lastSeenNetwork == "Network 1");
 }
 
-// The ESN: only for a phone in the book; the same again is no change; a merge does not lose it.
+// The ESN: a phone that registers with one gets its record; none (0) makes nothing; the same again
+// is no change; a merge does not lose it.
 static void testEsn()
 {
     NmtPhoneBook book;
     const modemcellular::Standard amps = modemcellular::Standard::Amps;
 
-    CHECK(!book.learnEsn(amps, "2162177526", 0x82123456));
-    book.record(amps, "2162177526");
     CHECK(!book.learnEsn(amps, "2162177526", 0));
+    CHECK(book.size() == 0);
     CHECK(book.learnEsn(amps, "2162177526", 0x82123456));
+    CHECK(book.size() == 1);
     CHECK(!book.learnEsn(amps, "2162177526", 0x82123456));
     NmtPhoneRecord none;
     none.system = amps;

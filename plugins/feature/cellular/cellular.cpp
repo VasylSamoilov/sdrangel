@@ -1108,7 +1108,7 @@ bool Cellular::handleMessage(const Message& cmd)
             keepReport(report);
         }
         announce(report);
-        // the phones of the book the network heard: their last sighting
+        // the phones the network heard go into the book (kept until forgotten), with their last sighting
         if (const CellularNetworkSettings *network = m_settings.network(report.m_network))
         {
             std::vector<modemnmt::NmtPhoneRecord> changed;
