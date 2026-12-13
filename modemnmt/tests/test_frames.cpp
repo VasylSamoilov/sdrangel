@@ -257,6 +257,38 @@ static void testANumberFrameCount()
     CHECK(((f.additionalInfo >> 20) & 0xf) == 0);
     encodeANumber(f, 0, NumberType::Unknown, "1", System::Nmt450, 1, 0, 0);
     CHECK(((f.additionalInfo >> 20) & 0xf) == 0);
+
+    // At most M(0)..M(15) (450-1 4.3.3.13): 16 frames carry 110 digits, a longer number is cut
+    // there; the sequence number and H1 do not wrap.
+    {
+        std::string longNumber;
+
+        for (int i = 0; i < 120; i++) {
+            longNumber += static_cast<char>('1' + i % 9);
+        }
+        encodeANumber(f, 0, NumberType::Unknown, longNumber, System::Nmt450, 1, 0, 0);
+        CHECK((f.additionalInfo >> 28) == 0);
+        CHECK(((f.additionalInfo >> 24) & 0xf) == 15);
+
+        int index = 0;
+        int count = 0;
+        Frame last;
+
+        do {
+            index = encodeANumber(last, index, NumberType::Unknown, longNumber, System::Nmt450, 1, 0, 0);
+            CHECK(last.seqNumber <= 15 && (last.additionalInfo >> 28) == 0);
+            count++;
+        } while (index != 0 && count < 32);
+
+        CHECK(count == 16);
+        // the last frame has digits 104 to 110 of the number (index 103 to 109)
+        uint64_t expected = 0;
+        for (int i = 103; i < 110; i++) {
+            expected = (expected << 4) | static_cast<uint64_t>(longNumber[static_cast<size_t>(i)] - '0');
+        }
+        CHECK(last.seqNumber == 15);
+        CHECK(last.additionalInfo == expected);
+    }
 }
 
 // ---- every frame ------------------------------------------------------------------------

@@ -16,6 +16,7 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cstring>
 
 #include "nmtframe.h"
@@ -577,7 +578,9 @@ int encodeANumber(Frame& frame, int index, modemcellular::NumberType type, const
 {
     using modemcellular::NumberType;
 
-    const int numberLength = static_cast<int>(number.size());
+    // The frames are numbered M(0) to M(15) (NMT Doc 450-1 4.3.3.13): 16 frames carry 5 + 15 * 7
+    // digits; a longer number is cut there.
+    const int numberLength = static_cast<int>(std::min(number.size(), static_cast<size_t>(5 + 15 * 7)));
     // 0..5 digits need one frame, 6..12 two frames, ...
     const int nframes = (numberLength + 8) / 7;
 
