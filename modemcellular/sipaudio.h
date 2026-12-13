@@ -86,8 +86,11 @@ namespace sipaudio
         bool m_started;
         bool m_playing;
         uint32_t m_ssrc;
-        uint32_t m_play;                        // the timestamp of the next sample out
-        std::map<uint32_t, std::vector<float>> m_packets;   // by timestamp
+        // the timestamps on a 64 bit clock (unwrapped around the last one that came): the 32 bit
+        // timestamp wraps within a stream
+        int64_t m_last;                         // the last timestamp that came
+        int64_t m_play;                         // the timestamp of the next sample out
+        std::map<int64_t, std::vector<float>> m_packets;    // by timestamp
         uint64_t m_lost;
         uint64_t m_late;
         uint64_t m_dropped;

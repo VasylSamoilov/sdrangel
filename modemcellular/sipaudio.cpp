@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 
 #include "calltypes.h"
 
@@ -200,11 +201,9 @@ int decode(Codec codec, const uint8_t *payload, size_t size, float *samples, int
 
 // ---- jitter buffer ----
 
-// the distance from a to b on the 32 bit timestamp clock (wrapping)
-static int32_t after(uint32_t a, uint32_t b)
-{
-    return static_cast<int32_t>(b - a);
-}
+// a stream's first timestamp on the 64 bit clock: the 32 bit one above 2^32, so the clock stays
+// positive when the stream goes back from there
+static constexpr int64_t kStreamBase = static_cast<int64_t>(1) << 32;
 
 JitterBuffer::JitterBuffer(int depth, int limit) :
     m_depth(depth),
@@ -212,6 +211,7 @@ JitterBuffer::JitterBuffer(int depth, int limit) :
     m_started(false),
     m_playing(false),
     m_ssrc(0),
+    m_last(0),
     m_play(0),
     m_lost(0),
     m_late(0),
@@ -232,9 +232,9 @@ int JitterBuffer::waiting() const
         return 0;
     }
     const auto last = std::prev(m_packets.end());
-    const uint32_t end = last->first + static_cast<uint32_t>(last->second.size());
-    const uint32_t from = m_playing ? m_play : m_packets.begin()->first;
-    return std::max(0, after(from, end));
+    const int64_t end = last->first + static_cast<int64_t>(last->second.size());
+    const int64_t from = m_playing ? m_play : m_packets.begin()->first;
+    return static_cast<int>(std::max<int64_t>(0, end - from));
 }
 
 void JitterBuffer::put(uint32_t timestamp, uint32_t ssrc, const float *samples, int count)
@@ -242,31 +242,36 @@ void JitterBuffer::put(uint32_t timestamp, uint32_t ssrc, const float *samples, 
     if (count <= 0) {
         return;
     }
+    // the timestamp on the 64 bit clock: the nearest to the last one of the stream
+    const bool sameStream = m_started && ssrc == m_ssrc;
+    int64_t ts = sameStream ? m_last + static_cast<int32_t>(timestamp - static_cast<uint32_t>(m_last)) : kStreamBase + timestamp;
     // a new stream, or a jump of more than 2 s: start again
-    const uint32_t reference = m_playing ? m_play : (m_packets.empty() ? timestamp : m_packets.begin()->first);
-    if (!m_started || ssrc != m_ssrc || std::abs(after(reference, timestamp)) > 2 * kAudioSampleRate)
+    const int64_t reference = m_playing ? m_play : (m_packets.empty() ? ts : m_packets.begin()->first);
+    if (!sameStream || std::llabs(ts - reference) > 2 * kAudioSampleRate)
     {
         reset();
         m_started = true;
         m_ssrc = ssrc;
+        ts = kStreamBase + timestamp;
     }
-    if (m_playing && after(m_play, timestamp + static_cast<uint32_t>(count)) <= 0)
+    m_last = ts;
+    if (m_playing && ts + count <= m_play)
     {
         m_late++;
         return;
     }
-    m_packets[timestamp].assign(samples, samples + count);
+    m_packets[ts].assign(samples, samples + count);
     // too much waiting (the far end sends faster, or a burst): the oldest goes
     const int waiting = this->waiting();
     if (waiting > m_limit)
     {
         const auto last = std::prev(m_packets.end());
-        const uint32_t end = last->first + static_cast<uint32_t>(last->second.size());
-        const uint32_t from = end - static_cast<uint32_t>(m_depth);
+        const int64_t end = last->first + static_cast<int64_t>(last->second.size());
+        const int64_t from = end - m_depth;
         m_dropped += static_cast<uint64_t>(waiting - m_depth);
         m_play = from;
         m_playing = true;
-        while (!m_packets.empty() && after(from, m_packets.begin()->first + static_cast<uint32_t>(m_packets.begin()->second.size())) <= 0) {
+        while (!m_packets.empty() && m_packets.begin()->first + static_cast<int64_t>(m_packets.begin()->second.size()) <= from) {
             m_packets.erase(m_packets.begin());
         }
     }
@@ -286,7 +291,7 @@ void JitterBuffer::get(float *samples, int count)
     for (int i = 0; i < count; i++)
     {
         // the packets that ended before the play position are done
-        while (!m_packets.empty() && after(m_play, m_packets.begin()->first + static_cast<uint32_t>(m_packets.begin()->second.size())) <= 0) {
+        while (!m_packets.empty() && m_packets.begin()->first + static_cast<int64_t>(m_packets.begin()->second.size()) <= m_play) {
             m_packets.erase(m_packets.begin());
         }
         if (m_packets.empty())
@@ -297,7 +302,7 @@ void JitterBuffer::get(float *samples, int count)
             return;
         }
         const auto& first = *m_packets.begin();
-        const int32_t offset = after(first.first, m_play);
+        const int64_t offset = m_play - first.first;
         if (offset >= 0) {
             samples[i] = first.second[static_cast<size_t>(offset)];
         } else {

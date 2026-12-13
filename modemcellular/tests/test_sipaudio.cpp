@@ -208,6 +208,35 @@ static void testJitter()
         jb.get(out.data(), 160);
         CHECK(out[0] == packet(2)[0]);
     }
+    // across the wrap of the 32 bit timestamp (a packet spans it): every sample in order, none
+    // lost; a burst across it is trimmed to the depth like any other
+    {
+        const uint32_t tw = 0xFFFFFFFFu - 400u;
+        JitterBuffer jb;
+        jb.put(tw, ssrc, packet(0).data(), 160);
+        jb.put(tw + 160, ssrc, packet(1).data(), 160);
+        bool right = true;
+        for (int k = 0; k < 10; k++)
+        {
+            jb.get(out.data(), 160);
+            right = right && out[0] == packet(k)[0] && out[159] == packet(k)[159];
+            jb.put(tw + static_cast<uint32_t>(160 * (k + 2)), ssrc, packet(k + 2).data(), 160);
+        }
+        std::printf("across the wrap: %llu samples lost, %d waiting\n", static_cast<unsigned long long>(jb.lost()), jb.waiting());
+        CHECK(right);
+        CHECK(jb.lost() == 0 && jb.late() == 0 && jb.underruns() == 0);
+        CHECK(jb.waiting() == 320);
+
+        JitterBuffer burst(320, 1600);
+        for (int k = 0; k < 20; k++) {
+            burst.put(tw - 1600u + static_cast<uint32_t>(160 * k), ssrc, packet(k).data(), 160);
+        }
+        std::printf("burst across the wrap: %d samples wait, %llu dropped\n", burst.waiting(),
+            static_cast<unsigned long long>(burst.dropped()));
+        CHECK(burst.waiting() <= 1600 && burst.dropped() > 0);
+        burst.get(out.data(), 160);
+        CHECK(out[0] == packet(20 - (burst.waiting() + 160) / 160)[0]);
+    }
 }
 
 static double goertzel(const std::vector<float>& s, int from, int count, double f)
