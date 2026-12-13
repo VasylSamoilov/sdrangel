@@ -156,7 +156,6 @@ NmtDmsLink::NmtDmsLink(bool eightBits) :
     m_minQuality(0.65)
 {
     reset();
-    m_identity = "F000000";
     m_random[0] = 0x5a;
     m_random[1] = 0xa5;
     m_random[2] = 0x3c;
@@ -207,11 +206,6 @@ void NmtDmsLink::reset()
     m_rxNeed = 0;
     m_framesReceived = 0;
     m_framesRejected = 0;
-}
-
-void NmtDmsLink::setIdentity(const std::string& id7)
-{
-    m_identity = id7.substr(0, 7);
 }
 
 void NmtDmsLink::queueFrame(bool control, const uint8_t data[kDataWords])

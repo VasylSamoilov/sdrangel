@@ -72,8 +72,6 @@ public:
     void setEstablishedHandler(EventHandler handler) { m_onEstablished = std::move(handler); }
     // The random number we send (3 bytes); without this it is random.
     void setRandom(uint8_t r1, uint8_t r2, uint8_t r3) { m_random[0] = r1; m_random[1] = r2; m_random[2] = r3; m_randomSet = true; }
-    // An identity for the caller; the identity frame itself carries the fixed id 3.
-    void setIdentity(const std::string& id7);
     // The receiver cannot take more data (NR is sent instead of RR).
     void setReady(bool ready);
     // Every frame taken (rx) or sent, as a short text for a trace: "DT 3 data 01 18 53 ...",
@@ -169,7 +167,6 @@ private:
     bool m_peerBusy;                // an NR came: no new frames until an RR, a DT or T
     double m_peerBusyTime;          // seconds since the last NR
     uint8_t m_random[3];
-    std::string m_identity;         // 7 characters
     std::vector<uint8_t> m_peerIdentity;
 
     // transmission
