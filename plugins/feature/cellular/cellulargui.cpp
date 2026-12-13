@@ -91,7 +91,8 @@ namespace
 enum MobileColumn
 {
     MobileName,         // two lines: the state dot, name and number; the chips
-    MobileState,        // two lines: what it does now; where and how it was heard
+    MobileNetwork,      // the network that hears it now (and the others that know it), else the one that heard it last
+    MobileState,      // two lines: what it does now; where and how it was heard
     MobileSpeech,       // two lines: the call meters, from the phone and to the phone
     MobileColCount
 };
@@ -1284,6 +1285,7 @@ void CellularGUI::resizeEvent(QResizeEvent *event)
     const bool narrow = width() < kNarrowWidth;
     if (m_phones && m_phones->isColumnHidden(MobileState) != narrow)
     {
+        m_phones->setColumnHidden(MobileNetwork, narrow);
         m_phones->setColumnHidden(MobileState, narrow);
         m_phones->setColumnHidden(MobileSpeech, narrow);
         m_phones->horizontalHeader()->setSectionResizeMode(MobileName, narrow ? QHeaderView::Stretch : QHeaderView::ResizeToContents);
@@ -1405,10 +1407,13 @@ QWidget *CellularGUI::buildPhones()
     layout->setContentsMargins(0, 0, 0, 0);
 
     // one row per phone: the book and the phones the networks hear; two lines each (the delegate)
-    m_phones = makeTable(page, {"Mobile", "State", "Speech"});
+    m_phones = makeTable(page, {"Mobile", "Network", "State", "Speech"});
     // the state takes the room that is left (its text grows with the call: destination and
-    // signalling state); the phone keeps the width of its name and chips
+    // signalling state); the phone keeps the width of its name and chips, the network of its name
     m_phones->horizontalHeader()->setSectionResizeMode(MobileName, QHeaderView::ResizeToContents);
+    m_phones->horizontalHeader()->setSectionResizeMode(MobileNetwork, QHeaderView::ResizeToContents);
+    m_phones->horizontalHeaderItem(MobileNetwork)->setToolTip("The network that hears the phone now (the other networks "
+        "that know it in brackets, reg: registered there); when none on the air hears it, the network that heard it last");
     m_phones->horizontalHeader()->setSectionResizeMode(MobileState, QHeaderView::Stretch);
     m_phones->horizontalHeader()->setSectionResizeMode(MobileSpeech, QHeaderView::ResizeToContents);
     m_phones->horizontalHeader()->setStretchLastSection(false);
@@ -2459,9 +2464,10 @@ QString CellularGUI::radioOf(const QString& number) const
     for (int row = 0; row < m_phones->rowCount() && !number.isEmpty(); row++)
     {
         const QTableWidgetItem *item = m_phones->item(row, MobileName);
+        const QTableWidgetItem *network = m_phones->item(row, MobileNetwork);
         const QTableWidgetItem *state = m_phones->item(row, MobileState);
         if (item && state && item->data(CellularMobileRole::Number).toString() == number) {
-            return state->text();
+            return network && !network->text().isEmpty() ? network->text() + ": " + state->text() : state->text();
         }
     }
     return QString();
@@ -2734,18 +2740,23 @@ modemcellular::Standard CellularGUI::systemOf(int network) const
     return n ? n->standard() : modemcellular::Standard::Nmt450;
 }
 
-// What the phone does on the networks now: the network that heard it last gives the state; the
-// other networks that know it are listed in `line`.
+// What the phone does on the networks now: the network that heard it last gives the state; how it
+// was heard is in `line`. The network's name, and the other networks that know it, go into `place`
+// when it is given (the Network column), else at the start of `line`.
 QString CellularGUI::liveText(const QString& number, int& network, QColor& colour, QString& line,
-    const modemnmt::NmtPhoneRecord *record) const
+    const modemnmt::NmtPhoneRecord *record, QString *place) const
 {
     QDateTime last;
     QString state;
-    QStringList where;
+    QString name;
+    QMap<int, QString> where;
 
     network = 0;
     colour = QColor(0x55, 0x55, 0x55);
     line.clear();
+    if (place) {
+        place->clear();
+    }
     for (auto it = m_status.constBegin(); it != m_status.constEnd(); ++it)
     {
         for (const Cellular::MsgReportStatus::Phone& p : it->phones)
@@ -2753,16 +2764,16 @@ QString CellularGUI::liveText(const QString& number, int& network, QColor& colou
             if (p.number != number) {
                 continue;
             }
-            where.append(networkName(it.key()) + (p.registered ? " (reg)" : ""));
+            where.insert(it.key(), networkName(it.key()) + (p.registered ? " (reg)" : ""));
             if (!network || (p.lastHeard.isValid() && (!last.isValid() || p.lastHeard > last)))
             {
                 network = it.key();
                 last = p.lastHeard;
                 state = p.state.isEmpty() ? QString("idle") : p.state;
-                line = QString("%1%2").arg(networkName(it.key()))
-                    .arg(p.lastHeard.isValid() ? QString(", %1 dB%2, %3").arg(p.level, 0, 'f', 1)
+                name = networkName(it.key());
+                line = p.lastHeard.isValid() ? QString("%1 dB%2, %3").arg(p.level, 0, 'f', 1)
                         .arg(p.power >= 0 ? QString(", power %1").arg(p.power) : QString())   // level in its frames
-                        .arg(p.lastHeard.toString("HH:mm:ss")) : QString());
+                        .arg(p.lastHeard.toString("HH:mm:ss")) : QString();
                 // in a call green (AMPS "Conversation", NMT "speech"); being called or signalling amber
                 colour = state.contains("conversation", Qt::CaseInsensitive) || state.contains("speech") ? QColor(0x3f, 0xbf, 0x5f)
                     : state.contains("ring") || state.contains("page", Qt::CaseInsensitive) || state.contains("Alerting")
@@ -2777,13 +2788,17 @@ QString CellularGUI::liveText(const QString& number, int& network, QColor& colou
         if (record && record->lastSeenMs > 0)
         {
             const QDateTime seen = QDateTime::fromMSecsSinceEpoch(record->lastSeenMs);
-            line = QString::fromStdString(record->lastSeenNetwork);
+            (place ? *place : line) = QString::fromStdString(record->lastSeenNetwork);
             return QString("last seen %1 %2").arg(seen.date().toString()).arg(seen.time().toString());
         }
         return "not seen";
     }
-    if (where.size() > 1) {
-        line += " (also " + where.mid(1).join(", ") + ")";
+    where.remove(network);
+    const QString also = where.isEmpty() ? QString() : " (also " + QStringList(where.values()).join(", ") + ")";
+    if (place) {
+        *place = name + also;
+    } else {
+        line = name + (line.isEmpty() ? QString() : ", " + line) + also;
     }
     return state;
 }
@@ -2828,12 +2843,18 @@ void CellularGUI::showMobiles()
         int network;
         QColor colour;
         QString line;
-        const QString state = liveText(k.number, network, colour, line, r);
+        QString place;
+        const QString state = liveText(k.number, network, colour, line, r, &place);
         const QString name = r ? QString::fromStdString(r->value(modemnmt::NmtPhoneRecord::Name)) : QString();
         QStringList chips;
-        // a narrow window has no State column: the state is the first chip, in its colour
-        if (m_phones->isColumnHidden(MobileState)) {
+        // a narrow window has no Network and State columns: the state is the first chip, in its
+        // colour, the network the second
+        if (m_phones->isColumnHidden(MobileState))
+        {
             chips << QString("%1|%2").arg(state).arg(colour.darker(180).name());
+            if (!place.isEmpty()) {
+                chips << QString("%1|#3a3a3a").arg(place);
+            }
         }
         if (r)
         {
@@ -2892,6 +2913,7 @@ void CellularGUI::showMobiles()
             m_phones->insertRow(row);
             QTableWidgetItem *item = new QTableWidgetItem();
             m_phones->setItem(row, MobileName, item);
+            setCell(m_phones, row, MobileNetwork, QString());
             setCell(m_phones, row, MobileState, QString());
             heightChanged = true;
         }
@@ -2905,6 +2927,7 @@ void CellularGUI::showMobiles()
         item->setData(CellularMobileRole::StateColour, colour);
         item->setData(CellularMobileRole::Chips, chips);
         item->setText(name.isEmpty() ? k.number : name + " " + k.number);     // for search and copy
+        setCell(m_phones, row, MobileNetwork, place);
         setCell(m_phones, row, MobileState, line.isEmpty() ? state : state + "\n" + line);
         heightChanged = heightChanged || oldChips != chips;
     }
