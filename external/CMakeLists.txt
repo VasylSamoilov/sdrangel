@@ -302,11 +302,12 @@ if (NOT OPUS_FOUND AND NOT USE_PRECOMPILED_LIBS)
 endif (NOT OPUS_FOUND AND NOT USE_PRECOMPILED_LIBS)
 
 # For the SIP calls of the cellular feature: libre, static, SIP and the media helpers only. Built
-# here on Linux and Windows when it is not found: the distributions' packages are older than
-# needed and there is no precompiled one for Windows.
+# here when it is not found: the distributions' packages are older than needed and there is no
+# precompiled one for Windows or macOS.
 # Windows: without OpenSSL and zlib (no development files of them there). The digests of the SIP
 # authentication then come from the Windows crypto API; there is no TLS, which the gateway does
 # not use.
+# macOS: without OpenSSL and zlib too; the digests come from CommonCrypto.
 # Linux: with OpenSSL and zlib.
 if (ENABLE_FEATURE_CELLULAR AND ENABLE_FEATURE_CELLULAR_SIP AND NOT LIBRE_FOUND AND WIN32)
     ExternalProject_Add(libre
@@ -327,6 +328,26 @@ if (ENABLE_FEATURE_CELLULAR AND ENABLE_FEATURE_CELLULAR_SIP AND NOT LIBRE_FOUND 
     set(LIBRE_INCLUDE_DIRS "${install_dir}/include/re" CACHE INTERNAL "")
     # the static library and the system libraries it needs
     set(LIBRE_LIBRARIES "${install_dir}/lib/re-static.lib;qwave;iphlpapi;wsock32;ws2_32;dbghelp" CACHE INTERNAL "")
+endif()
+if (ENABLE_FEATURE_CELLULAR AND ENABLE_FEATURE_CELLULAR_SIP AND NOT LIBRE_FOUND AND APPLE)
+    ExternalProject_Add(libre
+        GIT_REPOSITORY https://github.com/baresip/re.git
+        GIT_TAG ${LIBRE_TAG}
+        PREFIX "${EXTERNAL_BUILD_LIBRARIES}/libre"
+        CMAKE_ARGS ${COMMON_CMAKE_ARGS} -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR> -DCMAKE_INSTALL_LIBDIR=lib
+            -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLIBRE_BUILD_SHARED=OFF -DLIBRE_BUILD_STATIC=ON
+            -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
+            -DUSE_BFCP=OFF -DUSE_PCP=OFF -DUSE_RTMP=OFF
+        BUILD_BYPRODUCTS "${EXTERNAL_BUILD_LIBRARIES}/libre/lib/libre.a"
+        TEST_COMMAND ""
+    )
+    ExternalProject_Get_Property(libre install_dir)
+    set_global(LIBRE_DEPENDS libre)
+    set_global_cache(LIBRE_FOUND ON)
+    set(LIBRE_EXTERNAL ON CACHE INTERNAL "")
+    set(LIBRE_INCLUDE_DIRS "${install_dir}/include/re" CACHE INTERNAL "")
+    # the static library and the system libraries it needs (DNS servers from SystemConfiguration)
+    set(LIBRE_LIBRARIES "${install_dir}/lib/libre.a;-framework SystemConfiguration;-framework CoreFoundation;resolv;m" CACHE INTERNAL "")
 endif()
 if (ENABLE_FEATURE_CELLULAR AND ENABLE_FEATURE_CELLULAR_SIP AND NOT LIBRE_FOUND AND LINUX)
     find_package(OpenSSL)
