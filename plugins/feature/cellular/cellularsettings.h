@@ -276,6 +276,7 @@ struct CellularSip
     QString m_incomingNumber;       // Account: the number an incoming call dials, empty: the user
     int m_incomingNetwork = 0;      // the network incoming calls go to, 0: the first whose dialplan takes the number
     QString m_codecs = "L16 PCMU PCMA";     // in the order offered
+    int m_keepAliveSeconds = 0;     // Trunk: OPTIONS to the peer every so many seconds (a PBX's qualify), 0: none
 
     QByteArray serialize() const;
     bool deserialize(const QByteArray& data);

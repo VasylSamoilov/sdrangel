@@ -631,6 +631,7 @@ QByteArray CellularSip::serialize() const
     s.writeString(16, m_incomingNumber);
     s.writeS32(17, m_incomingNetwork);
     s.writeString(18, m_codecs);
+    s.writeS32(19, m_keepAliveSeconds);
 
     return s.final();
 }
@@ -663,12 +664,14 @@ bool CellularSip::deserialize(const QByteArray& data)
     d.readString(16, &m_incomingNumber, "");
     d.readS32(17, &m_incomingNetwork, defaults.m_incomingNetwork);
     d.readString(18, &m_codecs, defaults.m_codecs);
+    d.readS32(19, &m_keepAliveSeconds, defaults.m_keepAliveSeconds);
     // the ranges of the web API and the dialog
     m_mode = m_mode == ModeAccount ? ModeAccount : ModeTrunk;
     m_registerSeconds = std::max(60, std::min(86400, m_registerSeconds));
     m_localPort = std::max(0, std::min(65535, m_localPort));
     m_rtpPortMin = std::max(1024, std::min(65535, m_rtpPortMin));
     m_rtpPortMax = std::max(1024, std::min(65535, m_rtpPortMax));
+    m_keepAliveSeconds = std::max(0, std::min(3600, m_keepAliveSeconds));
     return true;
 }
 

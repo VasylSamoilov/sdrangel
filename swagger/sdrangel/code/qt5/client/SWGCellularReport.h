@@ -50,6 +50,12 @@ public:
     QString* getSipStatus();
     void setSipStatus(QString* sip_status);
 
+    qint32 getSipHealth();
+    void setSipHealth(qint32 sip_health);
+
+    qint32 getSipCalls();
+    void setSipCalls(qint32 sip_calls);
+
     QList<SWGCellularNetworkReport*>* getNetworks();
     void setNetworks(QList<SWGCellularNetworkReport*>* networks);
 
@@ -62,6 +68,12 @@ private:
 
     QString* sip_status;
     bool m_sip_status_isSet;
+
+    qint32 sip_health;
+    bool m_sip_health_isSet;
+
+    qint32 sip_calls;
+    bool m_sip_calls_isSet;
 
     QList<SWGCellularNetworkReport*>* networks;
     bool m_networks_isSet;

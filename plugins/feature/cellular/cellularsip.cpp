@@ -76,6 +76,14 @@ CellularSipDialog::CellularSipDialog(const CellularSip& sip, const QList<QPair<i
     m_registerSeconds->setSuffix(" s");
     m_registerSeconds->setToolTip("How long a registration lasts before it is renewed");
     m_form->addRow("Registration", m_registerSeconds);
+    m_keepAlive = new QSpinBox(this);
+    m_keepAlive->setRange(0, 3600);
+    m_keepAlive->setSuffix(" s");
+    m_keepAlive->setSpecialValueText("off");
+    m_keepAlive->setToolTip("A trunk asks the peer every so many seconds whether it is there (SIP OPTIONS, a PBX's "
+        "qualify): any answer means it is (the SIP button green), none that it is not (red). Off: the peer's state "
+        "is known only from calls and messages (amber until then). Not every peer answers OPTIONS");
+    m_form->addRow("Keep-alive", m_keepAlive);
     m_incomingNumber = new QLineEdit(this);
     m_incomingNumber->setPlaceholderText("the user");
     m_incomingNumber->setToolTip("The number an incoming call dials in the network, through its dialplan: a phone, "
@@ -132,6 +140,7 @@ CellularSipDialog::CellularSipDialog(const CellularSip& sip, const QList<QPair<i
     m_displayName->setText(sip.m_displayName);
     m_registerTrunk->setChecked(sip.m_registerTrunk);
     m_registerSeconds->setValue(sip.m_registerSeconds);
+    m_keepAlive->setValue(sip.m_keepAliveSeconds);
     m_incomingNumber->setText(sip.m_incomingNumber);
     m_numberFromTo->setChecked(sip.m_numberFromTo);
     m_incomingNetwork->setCurrentIndex(std::max(0, m_incomingNetwork->findData(sip.m_incomingNetwork)));
@@ -164,6 +173,7 @@ void CellularSipDialog::showMode()
     row(m_displayName, account);
     row(m_incomingNumber, account);
     row(m_registerTrunk, !account);
+    row(m_keepAlive, !account);
     row(m_numberFromTo, !account);
     adjustSize();
 }
@@ -180,6 +190,7 @@ CellularSip CellularSipDialog::sip() const
     s.m_displayName = m_displayName->text();
     s.m_registerTrunk = m_registerTrunk->isChecked();
     s.m_registerSeconds = m_registerSeconds->value();
+    s.m_keepAliveSeconds = m_keepAlive->value();
     s.m_incomingNumber = m_incomingNumber->text().trimmed();
     s.m_numberFromTo = m_numberFromTo->isChecked();
     s.m_incomingNetwork = m_incomingNetwork->currentData().toInt();

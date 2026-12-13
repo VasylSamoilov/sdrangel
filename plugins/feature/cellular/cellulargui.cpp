@@ -2087,12 +2087,28 @@ void CellularGUI::showSip()
     QFont font = m_sipButton->font();
     font.setBold(s.m_enabled);
     m_sipButton->setFont(font);
+    // its state in colour (0 off, 1 not confirmed, 2 working, 3 not working), its calls in the text
+    const int health = s.m_enabled ? m_sipHealth : 0;
+    m_sipButton->setText(health != 0 && m_sipCalls > 0 ? QString("SIP %1").arg(m_sipCalls) : QString("SIP"));
+    m_sipButton->setStyleSheet(health == 2 ? "QToolButton { background-color: rgb(40,120,40); }"
+        : health == 1 ? "QToolButton { background-color: rgb(150,110,20); }"
+        : health == 3 ? "QToolButton { background-color: rgb(160,40,40); }"
+        : QString());
     QString tip = "The SIP connection of the networks (a rule to SIP in a dialplan calls out by it): ";
     if (!s.m_enabled) {
         tip += "off";
     } else {
         tip += QString("%1 %2, %3").arg(s.m_mode == CellularSip::ModeAccount ? "account at" : "trunk to").arg(s.m_server)
             .arg(m_sipStatus.isEmpty() ? QString("not running") : m_sipStatus);
+        tip += health == 2 ? QString("\nGreen: working (registered, or the peer answered or sent something)")
+            : health == 1 ? QString("\nAmber: on, not confirmed yet (registering, or a trunk whose peer has not been heard: "
+                "its keep-alive is off, or it has not answered yet)")
+            : health == 3 ? QString("\nRed: not working (registration refused or timed out, the peer did not answer, or "
+                "the connection could not start)")
+            : QString("\nNot running (the tester is stopped)");
+        if (m_sipCalls > 0) {
+            tip += QString("\n%1 SIP call%2 up").arg(m_sipCalls).arg(m_sipCalls == 1 ? "" : "s");
+        }
     }
     m_sipButton->setToolTip(tip);
 }
@@ -4243,6 +4259,17 @@ bool CellularGUI::handleMessage(const Message& message)
     else if (Cellular::MsgReportStatus::match(message))
     {
         showStatus(static_cast<const Cellular::MsgReportStatus&>(message));
+        return true;
+    }
+    else if (Cellular::MsgReportSip::match(message))
+    {
+        const Cellular::MsgReportSip& r = static_cast<const Cellular::MsgReportSip&>(message);
+        m_sipHealth = r.getHealth();
+        m_sipCalls = r.getCalls();
+        if (!r.getStatus().isEmpty()) {
+            m_sipStatus = r.getStatus();
+        }
+        showSip();
         return true;
     }
     else if (Cellular::MsgReportConsole::match(message))

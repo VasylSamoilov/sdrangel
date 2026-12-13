@@ -58,6 +58,7 @@ private:
     QLineEdit *m_displayName;
     QCheckBox *m_registerTrunk;
     QSpinBox *m_registerSeconds;
+    QSpinBox *m_keepAlive;
     QLineEdit *m_incomingNumber;
     QComboBox *m_incomingNetwork;
     QLineEdit *m_allowed;

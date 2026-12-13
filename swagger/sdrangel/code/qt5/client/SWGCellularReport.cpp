@@ -32,6 +32,10 @@ SWGCellularReport::SWGCellularReport() {
     m_running_isSet = false;
     sip_status = nullptr;
     m_sip_status_isSet = false;
+    sip_health = 0;
+    m_sip_health_isSet = false;
+    sip_calls = 0;
+    m_sip_calls_isSet = false;
     networks = nullptr;
     m_networks_isSet = false;
 }
@@ -46,6 +50,10 @@ SWGCellularReport::init() {
     m_running_isSet = false;
     sip_status = new QString("");
     m_sip_status_isSet = false;
+    sip_health = 0;
+    m_sip_health_isSet = false;
+    sip_calls = 0;
+    m_sip_calls_isSet = false;
     networks = new QList<SWGCellularNetworkReport*>();
     m_networks_isSet = false;
 }
@@ -56,6 +64,8 @@ SWGCellularReport::cleanup() {
     if(sip_status != nullptr) { 
         delete sip_status;
     }
+
+
     if(networks != nullptr) { 
         auto arr = networks;
         for(auto o: *arr) { 
@@ -80,6 +90,10 @@ SWGCellularReport::fromJsonObject(QJsonObject &pJson) {
     
     ::SWGSDRangel::setValue(&sip_status, pJson["sipStatus"], "QString", "QString");
     
+    ::SWGSDRangel::setValue(&sip_health, pJson["sipHealth"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&sip_calls, pJson["sipCalls"], "qint32", "");
+    
     
     ::SWGSDRangel::setValue(&networks, pJson["networks"], "QList", "SWGCellularNetworkReport");
 }
@@ -103,6 +117,12 @@ SWGCellularReport::asJsonObject() {
     }
     if(sip_status != nullptr && *sip_status != QString("")){
         toJsonValue(QString("sipStatus"), sip_status, obj, QString("QString"));
+    }
+    if(m_sip_health_isSet){
+        obj->insert("sipHealth", QJsonValue(sip_health));
+    }
+    if(m_sip_calls_isSet){
+        obj->insert("sipCalls", QJsonValue(sip_calls));
     }
     if(networks && networks->size() > 0){
         toJsonArray((QList<void*>*)networks, obj, "networks", "SWGCellularNetworkReport");
@@ -131,6 +151,26 @@ SWGCellularReport::setSipStatus(QString* sip_status) {
     this->m_sip_status_isSet = true;
 }
 
+qint32
+SWGCellularReport::getSipHealth() {
+    return sip_health;
+}
+void
+SWGCellularReport::setSipHealth(qint32 sip_health) {
+    this->sip_health = sip_health;
+    this->m_sip_health_isSet = true;
+}
+
+qint32
+SWGCellularReport::getSipCalls() {
+    return sip_calls;
+}
+void
+SWGCellularReport::setSipCalls(qint32 sip_calls) {
+    this->sip_calls = sip_calls;
+    this->m_sip_calls_isSet = true;
+}
+
 QList<SWGCellularNetworkReport*>*
 SWGCellularReport::getNetworks() {
     return networks;
@@ -150,6 +190,12 @@ SWGCellularReport::isSet(){
             isObjectUpdated = true; break;
         }
         if(sip_status && *sip_status != QString("")){
+            isObjectUpdated = true; break;
+        }
+        if(m_sip_health_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_sip_calls_isSet){
             isObjectUpdated = true; break;
         }
         if(networks && (networks->size() > 0)){

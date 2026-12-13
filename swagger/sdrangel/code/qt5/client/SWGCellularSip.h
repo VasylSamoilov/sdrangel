@@ -69,6 +69,9 @@ public:
     qint32 getRegisterSeconds();
     void setRegisterSeconds(qint32 register_seconds);
 
+    qint32 getKeepAlive();
+    void setKeepAlive(qint32 keep_alive);
+
     QString* getLocalAddress();
     void setLocalAddress(QString* local_address);
 
@@ -126,6 +129,9 @@ private:
 
     qint32 register_seconds;
     bool m_register_seconds_isSet;
+
+    qint32 keep_alive;
+    bool m_keep_alive_isSet;
 
     QString* local_address;
     bool m_local_address_isSet;

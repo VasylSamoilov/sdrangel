@@ -31,6 +31,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 #include "audio/audioblockwriter.h"
 #include "audio/audiofifo.h"
@@ -401,6 +402,12 @@ private:
     void speakerSink(AudioFifo& fifo, bool& registered, bool on, int device = -1);
     // the SIP connection: started with its settings, each running network on it
     void setSip(const CellularSip& sip);
+    void pollSip();                     // the SIP health, calls and state to the feature when they changed
+    QTimer *m_sipTimer = nullptr;
+    int m_sipHealth = 0;                // as last sent: modemcellular::SipHealth
+    int m_sipCalls = 0;
+    QString m_sipStatus;
+    QString m_sipStartError;            // why the connection did not start, empty: it did (or is off)
     void attachSip(Network& n);
     void retireSip();
     // a short message by SIP for a number: the SIP status of the answer (in the worker's thread)

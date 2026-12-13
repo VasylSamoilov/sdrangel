@@ -91,6 +91,9 @@ CellularSip:
     registerSeconds:
       type: integer
       description: "How long a registration lasts before it is renewed, in s (60..86400)."
+    keepAlive:
+      type: integer
+      description: "Trunk: OPTIONS to the peer every so many seconds (0..3600), a PBX's qualify; any answer means the peer is there, none that it is not. 0: off (the peer's state is known only from calls and messages)."
     localAddress:
       type: string
       description: "The local address of the connection and its speech (RTP); empty: the one routed to the server."
@@ -324,6 +327,12 @@ CellularReport:
     sipStatus:
       type: string
       description: "The SIP connection now (listening on, registering at, registered at, not registered: why); empty: off."
+    sipHealth:
+      type: integer
+      description: "The SIP connection's state: 0 off, 1 on but not confirmed (registering, a trunk whose peer has not been heard yet), 2 working (registered, the peer answered or sent something), 3 not working (registration refused or timed out, the peer did not answer, the port or the server's name failed)."
+    sipCalls:
+      type: integer
+      description: "The SIP calls up now."
     networks:
       description: "The networks that run."
       type: array

@@ -217,6 +217,41 @@ CellularWorker::CellularWorker(MessageQueue *reports, const QObject *producer, u
     m_direct(false)
 {
     connect(&m_inputMessageQueue, SIGNAL(messageEnqueued()), this, SLOT(handleInputMessages()));
+    // the SIP connection's health, calls and state, looked at once a second (a child: it moves to
+    // the worker's thread with it)
+    m_sipTimer = new QTimer(this);
+    m_sipTimer->setInterval(1000);
+    connect(m_sipTimer, &QTimer::timeout, this, &CellularWorker::pollSip);
+}
+
+// The SIP connection to the feature (the button, the report): its health, its calls and its state
+// text, when one of them changed
+void CellularWorker::pollSip()
+{
+    int health = 0;
+    int calls = 0;
+    QString status;
+#ifdef CELLULAR_SIP
+    if (m_sipGateway)
+    {
+        health = static_cast<int>(m_sipGateway->health());
+        calls = m_sipGateway->activeCalls();
+        status = QString::fromStdString(m_sipGateway->status());
+    }
+    else if (m_sip.m_enabled && !m_sipStartError.isEmpty())
+    {
+        // on, but it could not start (its port taken, its server's name not found)
+        health = static_cast<int>(modemcellular::SipHealth::Failed);
+        status = "does not start: " + m_sipStartError;
+    }
+#endif
+    if (health == m_sipHealth && calls == m_sipCalls && status == m_sipStatus) {
+        return;
+    }
+    m_sipHealth = health;
+    m_sipCalls = calls;
+    m_sipStatus = status;
+    m_reports->push(Cellular::MsgReportSip::create(health, calls, status));
 }
 
 CellularWorker::~CellularWorker()
@@ -1473,6 +1508,9 @@ void CellularWorker::setSip(const CellularSip& sip)
             retireSip();
             log(0, "SIP: off", Cellular::MsgReportLog::Network);
         }
+        m_sipStartError.clear();
+        m_sipTimer->stop();
+        pollSip();
         return;
     }
     if (m_sipGateway && !changed) {
@@ -1488,6 +1526,7 @@ void CellularWorker::setSip(const CellularSip& sip)
     s.displayName = m_sip.m_displayName.toStdString();
     s.registerTrunk = m_sip.m_registerTrunk;
     s.registerSeconds = m_sip.m_registerSeconds;
+    s.keepAliveSeconds = m_sip.m_keepAliveSeconds;
     s.localAddress = m_sip.m_localAddress.trimmed().toStdString();
     s.localPort = m_sip.m_localPort;
     // the stack takes a port pair from the range: at least two ports, the first even
@@ -1539,9 +1578,15 @@ void CellularWorker::setSip(const CellularSip& sip)
         }
         log(0, QString("warning: SIP does not start: %1").arg(QString::fromStdString(error)), Cellular::MsgReportLog::Warning);
         m_sipRetried = false;
+        m_sipStartError = QString::fromStdString(error);
+        m_sipTimer->stop();
+        pollSip();
         return;
     }
     m_sipRetried = false;
+    m_sipStartError.clear();
+    m_sipTimer->start();
+    pollSip();
     for (std::unique_ptr<Network>& n : m_networks) {
         attachSip(*n);
     }

@@ -245,6 +245,8 @@ private:
     QLabel *m_summary;
     QToolButton *m_sipButton;
     QString m_sipStatus;        // the connection's last state ("registered at ..."), from the log
+    int m_sipHealth = 0;        // 0 off, 1 not confirmed, 2 working, 3 not working (the button's colour)
+    int m_sipCalls = 0;         // the SIP calls up
     QTabWidget *m_tabs;
     // Mobiles
     QTableWidget *m_phones = nullptr;

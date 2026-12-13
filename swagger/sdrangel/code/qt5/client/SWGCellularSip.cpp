@@ -46,6 +46,8 @@ SWGCellularSip::SWGCellularSip() {
     m_register_trunk_isSet = false;
     register_seconds = 0;
     m_register_seconds_isSet = false;
+    keep_alive = 0;
+    m_keep_alive_isSet = false;
     local_address = nullptr;
     m_local_address_isSet = false;
     local_port = 0;
@@ -90,6 +92,8 @@ SWGCellularSip::init() {
     m_register_trunk_isSet = false;
     register_seconds = 0;
     m_register_seconds_isSet = false;
+    keep_alive = 0;
+    m_keep_alive_isSet = false;
     local_address = new QString("");
     m_local_address_isSet = false;
     local_port = 0;
@@ -129,6 +133,7 @@ SWGCellularSip::cleanup() {
     if(display_name != nullptr) { 
         delete display_name;
     }
+
 
 
     if(local_address != nullptr) { 
@@ -178,6 +183,8 @@ SWGCellularSip::fromJsonObject(QJsonObject &pJson) {
     ::SWGSDRangel::setValue(&register_trunk, pJson["registerTrunk"], "qint32", "");
     
     ::SWGSDRangel::setValue(&register_seconds, pJson["registerSeconds"], "qint32", "");
+    
+    ::SWGSDRangel::setValue(&keep_alive, pJson["keepAlive"], "qint32", "");
     
     ::SWGSDRangel::setValue(&local_address, pJson["localAddress"], "QString", "QString");
     
@@ -239,6 +246,9 @@ SWGCellularSip::asJsonObject() {
     }
     if(m_register_seconds_isSet){
         obj->insert("registerSeconds", QJsonValue(register_seconds));
+    }
+    if(m_keep_alive_isSet){
+        obj->insert("keepAlive", QJsonValue(keep_alive));
     }
     if(local_address != nullptr && *local_address != QString("")){
         toJsonValue(QString("localAddress"), local_address, obj, QString("QString"));
@@ -361,6 +371,16 @@ SWGCellularSip::setRegisterSeconds(qint32 register_seconds) {
     this->m_register_seconds_isSet = true;
 }
 
+qint32
+SWGCellularSip::getKeepAlive() {
+    return keep_alive;
+}
+void
+SWGCellularSip::setKeepAlive(qint32 keep_alive) {
+    this->keep_alive = keep_alive;
+    this->m_keep_alive_isSet = true;
+}
+
 QString*
 SWGCellularSip::getLocalAddress() {
     return local_address;
@@ -481,6 +501,9 @@ SWGCellularSip::isSet(){
             isObjectUpdated = true; break;
         }
         if(m_register_seconds_isSet){
+            isObjectUpdated = true; break;
+        }
+        if(m_keep_alive_isSet){
             isObjectUpdated = true; break;
         }
         if(local_address && *local_address != QString("")){

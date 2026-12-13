@@ -56,6 +56,7 @@ MESSAGE_CLASS_DEFINITION(Cellular::MsgConfigureCellular, Message)
 MESSAGE_CLASS_DEFINITION(Cellular::MsgStartStop, Message)
 MESSAGE_CLASS_DEFINITION(Cellular::MsgToRadio, Message)
 MESSAGE_CLASS_DEFINITION(Cellular::MsgReportLog, Message)
+MESSAGE_CLASS_DEFINITION(Cellular::MsgReportSip, Message)
 MESSAGE_CLASS_DEFINITION(Cellular::MsgReportSpeech, Message)
 MESSAGE_CLASS_DEFINITION(Cellular::MsgReportConsole, Message)
 MESSAGE_CLASS_DEFINITION(Cellular::MsgBookLearn, Message)
@@ -719,6 +720,15 @@ void Cellular::stop()
     dropReport(-1);
     unannounce(-1);
     m_running = false;
+    // the SIP connection went with the worker: the button grey
+    {
+        QMutexLocker locker(&m_reportMutex);
+        m_sipHealth = 0;
+        m_sipCalls = 0;
+    }
+    if (getMessageQueueToGUI()) {
+        getMessageQueueToGUI()->push(MsgReportSip::create(0, 0, QString()));
+    }
     setState(StIdle);
     report(0, "stopped");
 }
@@ -1092,6 +1102,23 @@ bool Cellular::handleMessage(const Message& cmd)
         }
         return true;
     }
+    else if (MsgReportSip::match(cmd))
+    {
+        // the SIP connection's health, calls and state: for the report and the SIP button
+        const MsgReportSip& report = static_cast<const MsgReportSip&>(cmd);
+        {
+            QMutexLocker locker(&m_reportMutex);
+            m_sipHealth = report.getHealth();
+            m_sipCalls = report.getCalls();
+            if (!report.getStatus().isEmpty()) {
+                m_sipStatus = report.getStatus();
+            }
+        }
+        if (getMessageQueueToGUI()) {
+            getMessageQueueToGUI()->push(MsgReportSip::create(report.getHealth(), report.getCalls(), report.getStatus()));
+        }
+        return true;
+    }
     else if (MsgReportConsole::match(cmd))
     {
         if (getMessageQueueToGUI()) {
@@ -1354,6 +1381,8 @@ int Cellular::webapiReportGet(SWGSDRangel::SWGFeatureReport& response, QString& 
     }
     QMutexLocker locker(&m_reportMutex);
     *report->getSipStatus() = m_running && sipOn ? m_sipStatus : QString();
+    report->setSipHealth(m_running && sipOn ? m_sipHealth : 0);
+    report->setSipCalls(m_running && sipOn ? m_sipCalls : 0);
     for (const auto& r : m_reports)
     {
         const MsgReportStatus& status = *r.second;
@@ -1528,6 +1557,7 @@ void Cellular::webapiFormatFeatureSettings(SWGSDRangel::SWGFeatureSettings& resp
     setString(sip->getDisplayName(), p.m_displayName, [sip](QString *v) { sip->setDisplayName(v); });
     sip->setRegisterTrunk(p.m_registerTrunk ? 1 : 0);
     sip->setRegisterSeconds(p.m_registerSeconds);
+    sip->setKeepAlive(p.m_keepAliveSeconds);
     setString(sip->getLocalAddress(), p.m_localAddress, [sip](QString *v) { sip->setLocalAddress(v); });
     sip->setLocalPort(p.m_localPort);
     sip->setRtpPortMin(p.m_rtpPortMin);
@@ -1660,6 +1690,9 @@ void Cellular::webapiUpdateFeatureSettings(CellularSettings& settings, const QSt
         }
         if (featureSettingsKeys.contains("sip.registerSeconds")) {
             p.m_registerSeconds = std::max(60, std::min(86400, sip->getRegisterSeconds()));
+        }
+        if (featureSettingsKeys.contains("sip.keepAlive")) {
+            p.m_keepAliveSeconds = std::max(0, std::min(3600, sip->getKeepAlive()));
         }
         text("localAddress", sip->getLocalAddress(), p.m_localAddress);
         if (featureSettingsKeys.contains("sip.localPort")) {

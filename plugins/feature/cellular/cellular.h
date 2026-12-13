@@ -259,6 +259,24 @@ public:
         MsgReportLog(int network, const QString& text, Kind kind) : Message(), m_network(network), m_text(text), m_kind(kind) { }
     };
 
+    // the SIP connection when its health, calls or state changed (health: modemcellular::SipHealth,
+    // 0 off, 1 not confirmed, 2 working, 3 not working)
+    class MsgReportSip : public Message {
+        MESSAGE_CLASS_DECLARATION
+
+    public:
+        int getHealth() const { return m_health; }
+        int getCalls() const { return m_calls; }
+        const QString& getStatus() const { return m_status; }
+        static MsgReportSip* create(int health, int calls, const QString& status) { return new MsgReportSip(health, calls, status); }
+
+    private:
+        int m_health;
+        int m_calls;
+        QString m_status;
+        MsgReportSip(int health, int calls, const QString& status) : Message(), m_health(health), m_calls(calls), m_status(status) { }
+    };
+
     // the state of a network, once a second while it runs
     class MsgReportStatus : public Message {
         MESSAGE_CLASS_DECLARATION
@@ -431,6 +449,8 @@ private:
     std::map<ChannelAPI*, Pipe> m_pipes;        // the radios in use
     mutable QMutex m_reportMutex;
     QString m_sipStatus;            // the SIP connection's last state (m_reportMutex)
+    int m_sipHealth = 0;            // modemcellular::SipHealth (m_reportMutex)
+    int m_sipCalls = 0;             // its calls up (m_reportMutex)
     std::map<int, std::unique_ptr<MsgReportStatus>> m_reports;  // the last state of each network that runs
     // the book of phones: changed in the thread of the feature, read by the web API
     modemnmt::NmtPhoneBook m_book;
