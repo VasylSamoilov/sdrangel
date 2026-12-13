@@ -65,7 +65,7 @@ add_library(modemcellular
 
 # the radio primitives (filters, resampling, NCO, tone detection) are SDRangel's own
 find_package(Threads REQUIRED)
-target_link_libraries(modemcellular
+target_link_libraries(modemcellular PUBLIC
     Qt::Core
     sdrbase
     Threads::Threads
@@ -75,7 +75,8 @@ target_link_libraries(modemcellular
 if (LIBRE_FOUND AND LIBRE_LIBRARIES AND ENABLE_FEATURE_CELLULAR_SIP)
     target_sources(modemcellular PRIVATE sipgateway.cpp sipgateway.h)
     target_include_directories(modemcellular PRIVATE ${LIBRE_INCLUDE_DIRS})
-    target_link_libraries(modemcellular ${LIBRE_LIBRARIES})
+    # its headers stay inside (sipgateway.h has none of them): nothing that links the module links it
+    target_link_libraries(modemcellular PRIVATE ${LIBRE_LIBRARIES})
     target_compile_definitions(modemcellular PUBLIC CELLULAR_SIP)
     if (LIBRE_DEPENDS)
         add_dependencies(modemcellular ${LIBRE_DEPENDS})
