@@ -28,6 +28,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <mutex>
 #include <string>
@@ -617,8 +618,55 @@ static void testOwnerSilent()
     CHECK(delivered == 0 && bench.phone.setups == 0);
 }
 
+// A server by name, with the name servers of the system: so only when asked for, in a network
+// namespace (unshare -rnm) whose /etc/resolv.conf names 127.0.0.1 and where a name server of the
+// test's own is on 127.0.0.1:53 (the suite itself asks no name server).
+// MODEMCELLULAR_SIPPEER_DNS=silent: that name server takes the queries and never answers; start
+// and stop do not wait for it (a blocking lookup held the stop for the resolver's timeout).
+// MODEMCELLULAR_SIPPEER_DNS=answer: it answers sip-server.test with 127.0.0.1; the far end there
+// is the server, so its call is taken (not 403: not an allowed address).
+static void testServerByName()
+{
+    const char *mode = std::getenv("MODEMCELLULAR_SIPPEER_DNS");
+    if (!mode)
+    {
+        std::printf("a server by name: skipped (MODEMCELLULAR_SIPPEER_DNS not set)\n");
+        return;
+    }
+    const bool answer = std::string(mode) == "answer";
+    std::printf("a server by name (the name server %s):\n", answer ? "answers" : "is silent");
+    Bench bench;
+    Udp peer("127.0.0.1", kPeerPort);
+    SipSettings s = Bench::settings();
+    s.server = std::string(answer ? "sip-server.test:" : "sip-server.invalid:") + std::to_string(kPeerPort);
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(bench.start(s));
+    const double startMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (answer)
+    {
+        Answers got;
+        bench.turns(500);
+        peer.send("127.0.0.1", kGatewayPort, request("INVITE", "3222222", "byname1", 1, "application/sdp",
+            offer(35090, "0", "a=rtpmap:0 PCMU/8000\r\n")));
+        bench.turns(300, [&]() { got.read(peer); });
+        std::printf("  %s; the call from the server: %s\n", bench.sip.status().c_str(),
+            got.all.empty() ? "no answer" : firstLine(got.all.front()).c_str());
+        CHECK(got.with(403).empty() && !got.with(183).empty());
+    }
+    else
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    }
+    const auto t1 = std::chrono::steady_clock::now();
+    bench.sip.stop();
+    const double stopMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count();
+    std::printf("  start %.0f ms, stop %.0f ms; %s\n", startMs, stopMs, bench.sip.status().c_str());
+    CHECK(startMs < 1000.0 && stopMs < 1000.0);
+}
+
 int main()
 {
+    testServerByName();
     testStereoSkipped();
     testUriUser();
     testRtpSource();

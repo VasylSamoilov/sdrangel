@@ -31,7 +31,6 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
-#include <netdb.h>
 #include <sys/socket.h>
 #endif
 
@@ -126,28 +125,6 @@ void splitHost(const std::string& text, std::string& host, int& port)
         host = text;
         port = 0;
     }
-}
-
-// the address of a host name or an IPv4/IPv6 literal (a name blocks: in the SIP thread only)
-bool resolve(const std::string& host, int port, struct sa& out)
-{
-    if (sa_set_str(&out, host.c_str(), static_cast<uint16_t>(port)) == 0) {
-        return true;
-    }
-    struct addrinfo hints;
-    std::memset(&hints, 0, sizeof(hints));
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_DGRAM;
-    struct addrinfo *result = nullptr;
-    if (getaddrinfo(host.c_str(), nullptr, &hints, &result) != 0 || !result) {
-        return false;
-    }
-    const bool ok = sa_set_sa(&out, result->ai_addr) == 0;
-    freeaddrinfo(result);
-    if (ok) {
-        sa_set_port(&out, static_cast<uint16_t>(port));
-    }
-    return ok;
 }
 
 Cause causeOfCode(uint16_t code)
@@ -544,8 +521,7 @@ struct SipGateway::Impl
             m_ready = true;
             m_readyChanged.notify_all();
         }
-        // the server by name and the registration, after the start: a name that does not resolve
-        // only holds this thread
+        // the server (a name is looked up in the loop) and the registration, after the start
         findServer();
         re_main(nullptr);
         // after the stop: commands still queued are dropped
@@ -635,18 +611,63 @@ struct SipGateway::Impl
         return true;
     }
 
+    // The server's address: an address as it is; a name by the name servers (the stack's DNS
+    // client, as the SIP requests find it), A then AAAA. The query runs in this thread's loop: a
+    // name server that does not answer holds nothing, and the stop cancels it.
     void findServer()
     {
         std::string host;
         int port;
         splitHost(m_settings.server, host, port);
-        m_haveServer = !host.empty() && resolve(host, port ? port : 5060, m_serverAddress);
-        if (!host.empty() && !m_haveServer)
-        {
-            setStatus("no server: cannot resolve " + host);
+        if (host.empty()) {
             return;
         }
-        // the registration
+        m_serverPort = port ? port : 5060;
+        if (sa_set_str(&m_serverAddress, host.c_str(), static_cast<uint16_t>(m_serverPort)) == 0)
+        {
+            m_haveServer = true;
+            registerAtServer();
+            return;
+        }
+        m_serverName = host;
+        if (!m_dnsc || dnsc_query(&m_serverQuery, m_dnsc, host.c_str(), DNS_TYPE_A, DNS_CLASS_IN, true, onServerFound, this) != 0) {
+            setStatus("no server: cannot resolve " + host);
+        }
+    }
+
+    static void onServerFound(int err, const struct dnshdr *, struct list *ansl, struct list *, struct list *, void *arg)
+    {
+        Impl& impl = *static_cast<Impl *>(arg);
+        if (impl.m_stopping) {
+            return;
+        }
+        const char *name = impl.m_serverName.c_str();
+        struct dnsrr *a = err ? nullptr : dns_rrlist_find(ansl, name, DNS_TYPE_A, DNS_CLASS_IN, true);
+        struct dnsrr *aaaa = err ? nullptr : dns_rrlist_find(ansl, name, DNS_TYPE_AAAA, DNS_CLASS_IN, true);
+        if (a) {
+            sa_set_in(&impl.m_serverAddress, a->rdata.a.addr, static_cast<uint16_t>(impl.m_serverPort));
+        } else if (aaaa) {
+            sa_set_in6(&impl.m_serverAddress, aaaa->rdata.aaaa.addr, static_cast<uint16_t>(impl.m_serverPort));
+        }
+        if (a || aaaa)
+        {
+            impl.m_haveServer = true;
+            impl.registerAtServer();
+            return;
+        }
+        // no IPv4 address: an IPv6 one, then none
+        if (!impl.m_triedAaaa)
+        {
+            impl.m_triedAaaa = true;
+            if (dnsc_query(&impl.m_serverQuery, impl.m_dnsc, name, DNS_TYPE_AAAA, DNS_CLASS_IN, true, onServerFound, arg) == 0) {
+                return;
+            }
+        }
+        impl.setStatus("no server: cannot resolve " + impl.m_serverName);
+    }
+
+    void registerAtServer()
+    {
         const bool account = m_settings.mode == SipSettings::Mode::Account;
         if ((account || m_settings.registerTrunk) && !m_settings.user.empty() && m_haveServer)
         {
@@ -675,6 +696,7 @@ struct SipGateway::Impl
     {
         tmr_cancel(&m_tick);
         tmr_cancel(&m_guard);
+        m_serverQuery = static_cast<struct dns_query *>(mem_deref(m_serverQuery));
         for (auto& c : m_calls) {
             freeCall(*c.second);
         }
@@ -971,6 +993,8 @@ struct SipGateway::Impl
     void stopAll()
     {
         m_stopping = true;
+        // the server's name not found yet: not waited for
+        m_serverQuery = static_cast<struct dns_query *>(mem_deref(m_serverQuery));
         for (auto& c : m_calls)
         {
             // a call the owner has not placed yet is not placed
@@ -1992,6 +2016,10 @@ struct SipGateway::Impl
     struct sa m_laddr;
     struct sa m_serverAddress;
     bool m_haveServer = false;
+    std::string m_serverName;           // a server by name: the name asked for
+    int m_serverPort = 5060;
+    struct dns_query *m_serverQuery = nullptr;
+    bool m_triedAaaa = false;
     bool m_stopping = false;
     std::map<int, std::unique_ptr<Call>> m_calls;
     std::vector<int> m_dead;
@@ -2033,6 +2061,8 @@ bool SipGateway::start(const SipSettings& settings, std::string& error)
     impl.m_settings = settings;
     impl.m_stopping = false;
     impl.m_haveServer = false;
+    impl.m_serverName.clear();
+    impl.m_triedAaaa = false;
     impl.m_ready = false;
     impl.m_startError.clear();
     impl.m_status.clear();
