@@ -293,7 +293,12 @@ bool CellularSpeechDelegate::editorEvent(QEvent *event, QAbstractItemModel *mode
 
         if (seen && seen->live() && CellularSpeechPaint::speakerRect(option.rect).contains(mouse->pos()))
         {
-            m_speaker(index, mouse->globalPos(), seen->call.listen);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            const QPoint global = mouse->globalPosition().toPoint();
+#else
+            const QPoint global = mouse->globalPos();
+#endif
+            m_speaker(index, global, seen->call.listen);
             return true;
         }
     }
