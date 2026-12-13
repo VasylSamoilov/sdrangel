@@ -2419,6 +2419,8 @@ QWidget *CellularGUI::buildConsole()
     connect(back, &QToolButton::clicked, this, [this]() { m_consoleNumber->backspace(); });
     // the rows of the number's system as it is typed
     connect(m_consoleNumber, &QLineEdit::textChanged, this, [this]() { showConsole(); });
+    // the network to call on decides the rows of its system (AMPS: no SMS, its messages waiting count)
+    connect(m_consoleNetwork, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this]() { showConsole(); });
     connect(m_consoleNumber, &QLineEdit::returnPressed, this, [this]() {
         if (!m_consoleNumber->text().isEmpty()) {
             requestAction(m_consoleNetwork->currentData().toInt(), m_consoleNumber->text(), Cellular::MsgAction::ConsoleDial, QString(), 0);
@@ -2601,8 +2603,17 @@ void CellularGUI::showConsole()
         voiceChannels(m_consoleChannel, r.m_network);
     }
     // the rows of the phone the console is on (in a call) or dials, of its system
+    // (AMPS has no short messages): the network chosen to call on, else the phone's number (10 digits
+    // AMPS, 7 NMT), else the network that heard it, else AMPS when the feature has no NMT network
     const QString target = consoleTarget();
-    const bool amps = target.size() == 10 || (target.size() != 7 && !target.isEmpty() && isAmpsNetwork(networkOfPhone(target)));
+    const int chosen = m_consoleNetwork->currentData().toInt();
+    const bool anyNmt = std::any_of(m_settings.m_networks.begin(), m_settings.m_networks.end(),
+        [](const CellularNetworkSettings& n) { return !n.isAmpsFamily(); });
+    const bool amps = chosen ? isAmpsNetwork(chosen)
+        : target.size() == 10 ? true
+        : target.size() == 7 ? false
+        : !target.isEmpty() && networkOfPhone(target) ? isAmpsNetwork(networkOfPhone(target))
+        : !anyNmt;
     powerLevels(m_consolePower, amps);
     m_consoleMwiNmt->setVisible(!amps);
     m_consoleMwiAmps->setVisible(amps);
@@ -3062,6 +3073,7 @@ void CellularGUI::fillNetworkCombos()
     m_logNetwork->blockSignals(false);
     showTestSystem();           // a network's system may have changed
     showTestPhone();
+    showConsole();              // its rows follow the systems of the networks too
 
     const int numbers = m_numbersNetwork->currentData().toInt();
     m_numbersNetwork->blockSignals(true);
