@@ -210,7 +210,8 @@ private:
     double m_callLimit = 0.0;
     void onEndpointCheck(CallRef refA);
     void endEndpointCall(CallRef refA);
-    void startLimit(CallRef refA);
+    // the time limit of the call, the whole limit or (seconds >= 0) what was left of it
+    void startLimit(CallRef refA, double seconds = -1.0);
     ToneSet m_toneSet;
     std::function<void(Notification&&)> m_handler;
     CallRef m_nextRef;

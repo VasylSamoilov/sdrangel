@@ -63,6 +63,7 @@ private:
 
     void arm(Timer* timer, double delaySeconds);
     void disarm(Timer* timer);
+    double remaining(const Timer* timer) const;
 
     const Clock& m_clock;
     std::vector<Entry> m_entries;
@@ -83,6 +84,8 @@ public:
     // Stops the timer. Does nothing if it is not pending.
     void stop();
     bool active() const { return m_active; }
+    // the time to its expiry in seconds, 0 if it is not pending
+    double remaining() const;
 
 private:
     friend class TimerService;

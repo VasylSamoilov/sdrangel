@@ -1112,8 +1112,43 @@ static void testCallWaitingActions()
     (void) rb;
 }
 
+// A call held and called back keeps the time left of its limit: limit 20 s, the call to the echo
+// talks 8 s, is held for a waiting call, the phone hangs up and is called back for it; the call ends
+// at 20 s from its answer, not 20 s after the recall.
+static void testCallLimitOverRecall()
+{
+    Fixture f;
+    f.router.setCallWaiting(true, 30.0);
+    f.router.setFallback(CallRouter::Fallback::Echo);
+    f.router.setCallLimit(20.0);
+    FakeLeg a("A"), c("C");
+    f.router.registerSubscriber("100", a);
+    f.router.registerSubscriber("300", c);
+    const CallRef ra = f.router.setup(a, "100", "999").callref;
+    f.step(0);
+    f.step(0);
+    CHECK(a.joined() == "proceeding,answer");
+    f.step(8000);
+    f.router.setup(c, "300", "100");
+    f.run();
+    CHECK(f.router.waitingAction("100", CallRouter::WaitingAction::Swap));     // the echo held, C taken
+    f.run();
+    f.router.release(ra, Cause::Normal);                                        // C ends, the echo calls A back
+    f.run();
+    f.step(3100);
+    CHECK(a.events.back().rfind("setup:", 0) == 0);
+    f.router.answer(a.lastRef);
+    f.run();
+    const size_t events = a.events.size();
+    f.step(8000);           // 19.1 s since the answer of the echo call: still up
+    CHECK(a.events.size() == events);
+    f.step(1500);           // 20.6 s: ended by the limit (the old code went on to 31 s)
+    CHECK(a.events.size() > events && a.events.back() == "release:normal");
+}
+
 int main()
 {
+    testCallLimitOverRecall();
     testCallWaiting();
     testCallWaitingNamedLeg();
     testCallWaitingActions();

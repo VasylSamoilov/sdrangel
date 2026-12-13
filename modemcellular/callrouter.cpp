@@ -713,14 +713,14 @@ void CallRouter::onEndpointAnswer(CallRef refA)
     startLimit(refA);
 }
 
-void CallRouter::startLimit(CallRef refA)
+void CallRouter::startLimit(CallRef refA, double seconds)
 {
     Call* call = findCall(refA);
 
     if (call && m_callLimit > 0.0)
     {
         call->limitTimer.reset(new Timer(m_timers, [this, refA] { endEndpointCall(refA); }));
-        call->limitTimer->start(m_callLimit);
+        call->limitTimer->start(seconds >= 0.0 ? seconds : m_callLimit);
     }
 }
 
@@ -1181,7 +1181,7 @@ void CallRouter::recallPhone(Call* call, MobileLeg* leg, const std::string& numb
                 call->checkTimer->start(kEndpointCheck);
             }
             if (call->limitTimer) {
-                startLimit(ref);
+                startLimit(ref, call->limitTimer->remaining());     // the time left, not the whole limit again
             }
         }
         else

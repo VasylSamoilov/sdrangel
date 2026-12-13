@@ -49,6 +49,14 @@ void TimerService::disarm(Timer* timer)
     timer->m_active = false;
 }
 
+double TimerService::remaining(const Timer* timer) const
+{
+    auto it = std::find_if(m_entries.begin(), m_entries.end(),
+        [timer](const Entry& e) { return e.timer == timer; });
+
+    return it != m_entries.end() ? std::max(0.0, it->expiry - m_clock.now()) : 0.0;
+}
+
 void TimerService::run()
 {
     const double now = m_clock.now();
@@ -107,6 +115,11 @@ void Timer::start(double delaySeconds)
 void Timer::stop()
 {
     m_service.disarm(this);
+}
+
+double Timer::remaining() const
+{
+    return m_service.remaining(this);
 }
 
 } // namespace modemcellular
