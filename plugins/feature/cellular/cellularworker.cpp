@@ -1293,20 +1293,31 @@ void CellularWorker::setDialplan(Network& n, const QList<CellularDialRule>& rule
                     log(id, "warning: music: " + error + "; the built-in melody plays", Cellular::MsgReportLog::Warning);
                 }
             }
-            else if (farEnd.m_musicSource == CellularFarEnd::MusicInput)
+            std::shared_ptr<CellularMusicInput> input;
+            if (farEnd.m_musicSource == CellularFarEnd::MusicInput)
             {
-                std::shared_ptr<CellularMusicInput> input = std::make_shared<CellularMusicInput>(farEnd.m_musicInput);
+                input = std::make_shared<CellularMusicInput>(farEnd.m_musicInput);
                 inputs.push_back(input);
-                options.input = [input](float* samples, int count) { input->fill(samples, count); };
                 what = QString("the audio input %1 (%2 Hz)").arg(farEnd.m_musicInput.isEmpty() ? "by default" : farEnd.m_musicInput)
                     .arg(input->rate());
             }
             rule.target = modemcellular::DialRule::Target::Endpoint;
-            rule.endpoint = [options]() {
-                return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::MusicEndpoint(options));
+            rule.endpoint = [options, input]() {
+                modemcellular::MusicOptions o = options;
+                if (input)
+                {
+                    // each call its own reader of the input (calls at once hear the same audio, the
+                    // input is read once); the reader goes with the call's endpoint
+                    std::shared_ptr<int> reader(new int(input->addReader()), [input](int *id) {
+                        input->removeReader(*id);
+                        delete id;
+                    });
+                    o.input = [input, reader](float* samples, int count) { input->fill(*reader, samples, count); };
+                }
+                return std::unique_ptr<modemcellular::AudioEndpoint>(new modemcellular::MusicEndpoint(o));
             };
             rule.name = QString("music, %1, %2 dB, %3").arg(what).arg(options.levelDb, 0, 'f', 0)
-                .arg(options.loop || options.input ? "looped" : "once").toStdString();
+                .arg(options.loop || input ? "looped" : "once").toStdString();
             lastFarEnd = rule.endpoint;
             lastMusic = true;
             break;

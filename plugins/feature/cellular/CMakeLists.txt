@@ -15,6 +15,7 @@ set(cellular_SOURCES
 set(cellular_HEADERS
     cellular.h
     cellularbook.h
+    cellularfanout.h
     cellularfarend.h
     cellularlogfile.h
     cellularsettings.h

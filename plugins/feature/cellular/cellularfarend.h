@@ -28,6 +28,8 @@
 #include "dsp/interpolator.h"
 #include "util/messagequeue.h"
 
+#include "cellularfanout.h"
+
 // The sources of the music far end that come from outside: a sound file and an audio input.
 namespace CellularFarEndAudio
 {
@@ -86,10 +88,16 @@ public:
     void fill(float* samples, int count);
     void drain();
     int rate() const { return m_input->rate(); }
+    // several calls at once (the music of one rule): each its own reader of the same audio, which
+    // is taken from the input once (from the thread of the worker, as fill)
+    int addReader() { return m_fanOut.addReader(); }
+    void removeReader(int id) { m_fanOut.removeReader(id); }
+    void fill(int reader, float* samples, int count) { m_fanOut.read(reader, samples, count); }
 
 private:
     QString m_device;               // empty: the default input
     std::unique_ptr<CellularInputAudio> m_input;
+    CellularFanOut m_fanOut{[this](float* samples, int count) { fill(samples, count); }};
     MessageQueue m_queue;           // the device's rate reports
 
     int deviceIndex() const;
