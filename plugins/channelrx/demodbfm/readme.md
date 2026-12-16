@@ -48,6 +48,21 @@ This is the power of the reconstructed stereo pilot signal.
 
 Use this button to activate or de-activate RDS decoding
 
+<h3>A.7a: SCA subcarriers</h3>
+
+Two buttons after RDS decode SCA subcarriers: narrow FM channels in the multiplex above the stereo and RDS bands that some stations use for a second programme (reading services, background music). They show the subcarrier frequency, 67k and 92k by default. Each is off by default; left click decodes it, right click opens its options:
+
+  - **Audio device** and **Audio channel**: the subcarrier is mono and plays on its own audio device, to both channels or to the left or right one only, so two subcarriers can share one device (one left, one right)
+  - **Frequency**: 67 or 92 kHz in practice (20 to 99 kHz)
+  - **Deviation**: the rated deviation of the subcarrier, which comes out at -6 dBFS: +-6 kHz at 67 kHz (+-4 kHz on stations that also send RDS), +-5 kHz at 92 kHz in practice
+  - **Audio bandwidth**: 5 kHz in practice
+  - **De-emphasis**: flat by default; there is no standard (stations from flat to about 150 us)
+  - **Squelch**: mutes the audio while the subcarrier is missing or weak, by its SINAD (opens at 12 dB, closes below 8 dB by default)
+
+The top line of the options shows the subcarrier measured now: squelch, SINAD, injection (its share of the 75 kHz deviation, about 10 % in practice), frequency error and deviation. The button is green while the squelch is open, yellow while it is closed and red when the subcarrier does not fit the demodulator rate.
+
+The subcarriers are taken from the whole FM signal (+-150 kHz), not from the RF bandwidth set for the main programme, so a narrow RF bandwidth does not cut them.
+
 <h3>A.8: Audio mute</h3>
 
 Use this button to mute or unmute audio

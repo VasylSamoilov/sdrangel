@@ -55,6 +55,20 @@ Toggles Radio Data System information on a 57 kHz subcarrier. This includes the 
 
 The RDS signal is shaped to occupy &plusmn;2.4 kHz around 57 kHz. The station is flagged as music and not as a traffic programme. The stereo decoder identification flag follows the Stereo setting.
 
+<h3>9a: SCA subcarriers</h3>
+
+Two buttons after RDS send SCA subcarriers: narrow FM channels in the multiplex above the stereo and RDS bands, each with its own mono audio. They show the subcarrier frequency, 67k and 92k by default. Each is off by default; left click sends it, right click opens its options:
+
+  - **Source**: the audio of an input device, or a test tone (frequency and level, 0 dB being the rated deviation)
+  - **Audio device** and **Audio channel**: the input device, and its left and right channels mixed, or the left or right one only, so two subcarriers can take one stereo device (one each)
+  - **Frequency**: 67 or 92 kHz in practice (20 to 99 kHz)
+  - **Deviation**: the rated deviation of the subcarrier, reached by audio at 0 dBFS: +-6 kHz at 67 kHz (+-4 kHz with RDS on, as RDS's upper half falls into a +-6 kHz channel), +-5 kHz at 92 kHz in practice
+  - **Injection**: the subcarrier's share of the deviation, 10 % in practice; it is taken from the programme's share
+  - **Audio bandwidth**: 5 kHz in practice
+  - **Pre-emphasis**: flat by default; there is no standard
+
+The audio is limited smoothly (a look-ahead gain, no clipping) to the rated deviation. The options warn when the RF bandwidth is below 300 kHz (the FM signal with subcarriers is wider: they are cut), when a subcarrier below 75 kHz deviates more than +-4 kHz with RDS on, and when the injections add up to more than 47 CFR 73.319 allows (20 % with stereo, 30 % in mono, 10 % above 75 kHz). The button is green while the subcarrier is sent and red when it does not fit the channel rate.
+
 <h3>10: Pilot level (Pilot)</h3>
 
 Sets the 19 kHz pilot level as a percentage of peak deviation, from 0% to 20% in 0.5 percentage-point steps. The default is 9%. This setting applies when Stereo or RDS is enabled. Setting it to zero removes the pilot even when either feature is enabled, preventing normal pilot-based stereo decoding.

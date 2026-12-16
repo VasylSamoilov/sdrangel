@@ -4258,9 +4258,106 @@ margin-bottom: 20px;
     "rdsReport" : {
       "description" : "RDS decoder status and decoded programme information.",
       "$ref" : "#/definitions/RDSReport"
+    },
+    "scaReport" : {
+      "type" : "array",
+      "description" : "SCA subcarrier receivers, in the order of the settings.",
+      "items" : {
+        "$ref" : "#/definitions/BFMDemodSCAReport"
+      }
     }
   },
   "description" : "BFMDemod"
+};
+            defs.BFMDemodSCAReport = {
+  "properties" : {
+    "decoding" : {
+      "type" : "integer",
+      "description" : "1 when it decodes (enabled and the subcarrier fits the demodulator rate)."
+    },
+    "squelchOpen" : {
+      "type" : "integer",
+      "description" : "1 when the squelch is open."
+    },
+    "sinad" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "The noise squelch's SINAD estimate (dB)."
+    },
+    "injection" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Measured injection (% of 75 kHz), last second."
+    },
+    "frequencyOffset" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Measured subcarrier frequency error (Hz), last second."
+    },
+    "deviationRms" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Measured deviation (Hz rms), last second."
+    }
+  },
+  "description" : "An SCA subcarrier receiver's state"
+};
+            defs.BFMDemodSCASettings = {
+  "properties" : {
+    "enabled" : {
+      "type" : "integer",
+      "description" : "Decode it (1) or not (0, default).",
+      "minimum" : 0,
+      "maximum" : 1
+    },
+    "frequency" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Subcarrier frequency (Hz): 67000 or 92000 in practice; 20000 to 99000."
+    },
+    "deviation" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Rated deviation (Hz): comes out at -6 dBFS. Practice +-6 kHz at 67 kHz (+-4 kHz beside RDS), +-5 kHz at 92 kHz."
+    },
+    "audioBandwidth" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Audio bandwidth (Hz), 5000 in practice."
+    },
+    "emphasis" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "De-emphasis time constant (us), 0 flat (default): there is no standard."
+    },
+    "squelch" : {
+      "type" : "integer",
+      "description" : "Noise squelch on (1, default) or off (0).",
+      "minimum" : 0,
+      "maximum" : 1
+    },
+    "squelchOpen" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "The squelch opens at this SINAD (dB)."
+    },
+    "squelchClose" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "The squelch closes below this SINAD (dB), at most squelchOpen."
+    },
+    "audioDeviceName" : {
+      "type" : "string",
+      "description" : "Audio output device."
+    },
+    "audioChannel" : {
+      "type" : "integer",
+      "description" : "Audio channel: 0 both (default), 1 left, 2 right.",
+      "minimum" : 0,
+      "maximum" : 2
+    }
+  },
+  "description" : "An SCA subcarrier receiver: a narrow FM channel in the multiplex, mono audio to its own device"
 };
             defs.BFMDemodSettings = {
   "properties" : {
@@ -4378,6 +4475,13 @@ margin-bottom: 20px;
       "minimum" : 0,
       "maximum" : 1
     },
+    "sca" : {
+      "type" : "array",
+      "description" : "SCA subcarrier receivers (2: 67 kHz and 92 kHz by default). A PATCH may give fewer: the first ones are set.",
+      "items" : {
+        "$ref" : "#/definitions/BFMDemodSCASettings"
+      }
+    },
     "rgbColor" : {
       "type" : "integer",
       "description" : "Display color encoded as an RGB integer."
@@ -4447,9 +4551,86 @@ margin-bottom: 20px;
     "channelSampleRate" : {
       "type" : "integer",
       "description" : "Effective sample rate delivered to the channel in samples per second."
+    },
+    "scaReport" : {
+      "type" : "array",
+      "description" : "SCA subcarrier transmitters, in the order of the settings.",
+      "items" : {
+        "$ref" : "#/definitions/BFMModSCAReport"
+      }
     }
   },
   "description" : "BFMMod"
+};
+            defs.BFMModSCAReport = {
+  "properties" : {
+    "transmitting" : {
+      "type" : "integer",
+      "description" : "1 when it is sent (enabled and the subcarrier fits the channel rate)."
+    },
+    "peak" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Highest deviation sent so far, in units of the rated deviation."
+    }
+  },
+  "description" : "An SCA subcarrier transmitter's state"
+};
+            defs.BFMModSCASettings = {
+  "properties" : {
+    "enabled" : {
+      "type" : "integer",
+      "description" : "Transmit it (1) or not (0, default).",
+      "minimum" : 0,
+      "maximum" : 1
+    },
+    "frequency" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Subcarrier frequency (Hz): 67000 or 92000 in practice; 20000 to 99000."
+    },
+    "deviation" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Rated deviation (Hz): reached by audio at 0 dBFS. Practice +-6 kHz at 67 kHz (+-4 kHz beside RDS), +-5 kHz at 92 kHz."
+    },
+    "injection" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Injection: the subcarrier's modulation of the carrier, % of the deviation (10 in practice). Taken from the programme's share."
+    },
+    "audioBandwidth" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Audio bandwidth (Hz), 5000 in practice."
+    },
+    "emphasis" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "Pre-emphasis time constant (us), 0 flat (default): there is no standard."
+    },
+    "audioDeviceName" : {
+      "type" : "string",
+      "description" : "Audio input device."
+    },
+    "audioChannel" : {
+      "type" : "integer",
+      "description" : "Audio input channel: 0 left and right mixed (default), 1 left, 2 right.",
+      "minimum" : 0,
+      "maximum" : 2
+    },
+    "toneFrequency" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "A test tone instead of the audio (Hz), 0 none (default)."
+    },
+    "toneLevel" : {
+      "type" : "number",
+      "format" : "float",
+      "description" : "The test tone's level (dB of the rated deviation), -6 by default."
+    }
+  },
+  "description" : "An SCA subcarrier transmitter: a narrow FM channel in the multiplex, mono audio from its own device"
 };
             defs.BFMModSettings = {
   "properties" : {
@@ -4536,6 +4717,13 @@ margin-bottom: 20px;
       "type" : "string",
       "description" : "RDS RadioText, up to 64 characters.",
       "maxLength" : 64
+    },
+    "sca" : {
+      "type" : "array",
+      "description" : "SCA subcarrier transmitters (2: 67 kHz and 92 kHz by default). A PATCH may give fewer: the first ones are set.",
+      "items" : {
+        "$ref" : "#/definitions/BFMModSCASettings"
+      }
     },
     "channelMute" : {
       "type" : "integer",

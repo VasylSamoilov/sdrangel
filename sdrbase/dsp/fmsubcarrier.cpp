@@ -121,12 +121,12 @@ static bool emphasisInit(double fs, double tauUs, bool pre, double& b0, double& 
     }
 
     double k = 2.0 * fs;
-    double pole = std::min(emphasisPole, 0.4 * fs);
-    double tau2 = 1.0 / (2.0 * M_PI * pole);
     double nb0, nb1, a0, na1;
 
     if (pre)
     {
+        double pole = std::min(emphasisPole, 0.4 * fs);
+        double tau2 = 1.0 / (2.0 * M_PI * pole);
         nb0 = 1.0 + tau * k;
         nb1 = 1.0 - tau * k;
         a0 = 1.0 + tau2 * k;
@@ -325,9 +325,9 @@ bool FMSubcarrierRx::init(int fs, int fa, const FMSubcarrierSettings& settings)
     m_fs = fs;
     m_fa = fa;
     double pass = settings.m_deviation + rxPassGuard;
-    double stop = settings.m_deviation + (settings.m_frequency > 75000.0f ? rxStopGuardHigh : rxStopGuard);
+    double stopEdge = settings.m_deviation + (settings.m_frequency > 75000.0f ? rxStopGuardHigh : rxStopGuard);
 
-    if ((settings.m_frequency + stop >= fs / 2.0) || (stop >= fa / 2.0)) {
+    if ((settings.m_frequency + stopEdge >= fs / 2.0) || (stopEdge >= fa / 2.0)) {
         return false;
     }
 
@@ -336,16 +336,16 @@ bool FMSubcarrierRx::init(int fs, int fa, const FMSubcarrierSettings& settings)
     int d = std::max(1, (int) std::floor(fs / intermediateRate));
     double fi = (double) fs / d;
 
-    if (fi - stop <= pass)
+    if (fi - stopEdge <= pass)
     {
         d = 1;
         fi = fs;
     }
 
-    m_stage1.createKaiser(phaseSteps, fs, pass, fi - stop, filterAttenuation);
+    m_stage1.createKaiser(phaseSteps, fs, pass, fi - stopEdge, filterAttenuation);
     m_step1 = (Real) d;
     m_dist1 = m_step1;
-    m_stage2.createKaiser(phaseSteps, fi, pass, stop, filterAttenuation);
+    m_stage2.createKaiser(phaseSteps, fi, pass, stopEdge, filterAttenuation);
     m_step2 = (Real) (fi / fa);
     m_dist2 = m_step2;
 
@@ -478,9 +478,9 @@ bool FMSubcarrierTx::init(int fa, int fs, const FMSubcarrierSettings& settings)
     m_fa = fa;
     m_fs = fs;
     double pass = settings.m_deviation + txPassGuard;
-    double stop = settings.m_deviation + txStopGuard;
+    double stopEdge = settings.m_deviation + txStopGuard;
 
-    if ((settings.m_frequency + stop >= fs / 2.0) || (stop >= fa / 2.0)) {
+    if ((settings.m_frequency + stopEdge >= fs / 2.0) || (stopEdge >= fa / 2.0)) {
         return false;
     }
 
@@ -498,7 +498,7 @@ bool FMSubcarrierTx::init(int fa, int fs, const FMSubcarrierSettings& settings)
     m_release = 1.0 - std::exp(-1.0 / (limReleaseS * fa));
     m_phi = 0.0;
     m_k = 2.0 * M_PI * settings.m_deviation / fa;
-    m_up.createKaiser(phaseSteps, fa, pass, stop, filterAttenuation);
+    m_up.createKaiser(phaseSteps, fa, pass, stopEdge, filterAttenuation);
     m_step = (Real) ((double) fa / fs);
     m_dist = 1.0f; // an audio sample first
     m_cur = Complex(1.0f, 0.0f);

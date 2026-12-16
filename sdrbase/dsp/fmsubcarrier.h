@@ -128,24 +128,24 @@ private:
     FMSubcarrierSettings m_settings;
     bool m_ready;
     int m_fs, m_fa;
-    double m_ncoRe, m_ncoIm, m_rotRe, m_rotIm;
-    unsigned int m_ncoCount;
+    double m_ncoRe = 1.0, m_ncoIm = 0.0, m_rotRe = 1.0, m_rotIm = 0.0;
+    unsigned int m_ncoCount = 0;
     Interpolator m_stage1;  //!< fs -> fi
     Interpolator m_stage2;  //!< fi -> fa: the channel filter
-    Real m_dist1, m_step1, m_dist2, m_step2;
+    Real m_dist1 = 1.0f, m_step1 = 1.0f, m_dist2 = 1.0f, m_step2 = 1.0f;
     Complex m_last;
-    double m_k;             //!< discriminator to rated deviation units
+    double m_k = 0.0;       //!< discriminator to rated deviation units
     // de-emphasis 1 / (1 + s tau), bilinear
-    bool m_emph;
-    double m_eb0, m_eb1, m_ea1, m_ex1, m_ey1;
-    std::vector<Real> m_audioTaps; //!< audio low-pass (half, symmetric)
+    bool m_emph = false;
+    double m_eb0 = 0.0, m_eb1 = 0.0, m_ea1 = 0.0, m_ex1 = 0.0, m_ey1 = 0.0;
+    std::vector<Real> m_audioTaps; //!< audio low-pass (full, odd length)
     std::vector<Real> m_audioHist;
     unsigned int m_audioPtr;
     FMSubcarrierSquelch m_squelch;
     // measurements
-    double m_sum, m_sum2, m_mag;
-    int m_count, m_measLen;
-    double m_offsetHz, m_devRmsHz, m_injection;
+    double m_sum = 0.0, m_sum2 = 0.0, m_mag = 0.0;
+    int m_count = 0, m_measLen = 1;
+    double m_offsetHz = 0.0, m_devRmsHz = 0.0, m_injection = 0.0;
 
     Real audioFilter(Real x);
 };
@@ -175,19 +175,19 @@ private:
     std::vector<Real> m_audioTaps;
     std::vector<Real> m_audioHist;
     unsigned int m_audioPtr;
-    bool m_emph;
-    double m_eb0, m_eb1, m_ea1, m_ex1, m_ey1;
+    bool m_emph = false;
+    double m_eb0 = 0.0, m_eb1 = 0.0, m_ea1 = 0.0, m_ex1 = 0.0, m_ey1 = 0.0;
     // look-ahead scaler: a smooth gain, down before a peak arrives
     std::vector<Real> m_delay;
     std::vector<Real> m_peaks;
-    unsigned int m_delayPtr;
-    double m_gain, m_release;
-    double m_phi, m_k;
+    unsigned int m_delayPtr = 0;
+    double m_gain = 1.0, m_release = 0.0;
+    double m_phi = 0.0, m_k = 0.0;
     Interpolator m_up; //!< fa -> fs, the shaping filter
-    Real m_dist, m_step;
+    Real m_dist = 1.0f, m_step = 1.0f;
     Complex m_cur;
-    double m_ncoRe, m_ncoIm, m_rotRe, m_rotIm;
-    unsigned int m_ncoCount;
+    double m_ncoRe = 1.0, m_ncoIm = 0.0, m_rotRe = 1.0, m_rotIm = 0.0;
+    unsigned int m_ncoCount = 0;
     double m_peak;
 
     Real audioFilter(Real x);
