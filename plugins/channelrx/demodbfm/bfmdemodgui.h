@@ -35,7 +35,9 @@ class RDSParser;
 class SpectrumVis;
 class BFMDemod;
 class BFMDemodBlendDialog;
+class BFMDemodSCADialog;
 class BasebandSampleSink;
+class ButtonSwitch;
 
 namespace Ui {
 	class BFMDemodGUI;
@@ -87,6 +89,12 @@ private:
 
 	BFMDemod* m_bfmDemod;
 	BFMDemodBlendDialog* m_blendDialog; //!< while open
+	ButtonSwitch *m_scaButton[BFMDemodSettings::m_nbSCA]; //!< on: decoding; right click: its options
+	BFMDemodSCADialog *m_scaDialog; //!< while open
+	int m_scaDialogIndex;
+	int m_scaState[BFMDemodSettings::m_nbSCA]; //!< button colour shown: -1 unknown, 0 off, 1 squelched, 2 open, 3 cannot decode
+	void scaOptions(int i, const QPoint& p);
+	void updateSCAButtons();
 	int m_rate;
 	std::vector<unsigned int> m_g14ComboIndex;
 	MessageQueue m_inputMessageQueue;

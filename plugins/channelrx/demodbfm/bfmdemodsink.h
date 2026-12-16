@@ -20,6 +20,7 @@
 #define INCLUDE_BFMDEMODSINK_H
 
 #include <vector>
+#include <memory>
 #include <algorithm>
 #include <cmath>
 
@@ -132,6 +133,18 @@ public:
     void setAudioFifoLabel(const QString& label) { m_audioFifo.setLabel(label); }
     void applyAudioSampleRate(int sampleRate);
     int getAudioSampleRate() const { return m_audioSampleRate; }
+
+    // SCA subcarrier receivers: each has its own audio FIFO on its own device
+    AudioFifo *getSCAAudioFifo(int i) { return &m_scaFifo[i]; }
+    void setSCAAudioFifoLabel(int i, const QString& label) { m_scaFifo[i].setLabel(label); }
+    void applySCAAudioSampleRate(int i, int sampleRate);
+    int getSCAAudioSampleRate(int i) const { return m_scaAudioRate[i]; }
+    bool getSCADecoding(int i) const { return m_scaRx[i].ready(); }
+    bool getSCASquelchOpen(int i) const { return m_scaRx[i].ready() && m_scaRx[i].squelchOpen(); }
+    double getSCASINAD(int i) const { return m_scaRx[i].sinadDB(); }
+    double getSCAInjection(int i) const { return m_scaRx[i].injectionPercent(); }
+    double getSCAOffset(int i) const { return m_scaRx[i].offsetHz(); }
+    double getSCADeviationRms(int i) const { return m_scaRx[i].deviationRmsHz(); }
     //! demodulator (and multiplex spectrum) sample rate
     int getDemodSampleRate() const { return m_channelSampleRate; }
 
@@ -161,6 +174,11 @@ private:
     int m_audioSampleRate;
     AudioFifo m_audioFifo;
     AudioBlockWriter m_audioWriter;
+    FMSubcarrierRx m_scaRx[BFMDemodSettings::m_nbSCA];
+    AudioFifo m_scaFifo[BFMDemodSettings::m_nbSCA];
+    std::vector<std::unique_ptr<AudioBlockWriter>> m_scaWriter;
+    int m_scaAudioRate[BFMDemodSettings::m_nbSCA];
+    void applySCA(int i); //!< (re)starts SCA receiver i from the settings and rates, or stops it
 	SampleVector m_sampleBuffer;
 
 	NCO m_nco;

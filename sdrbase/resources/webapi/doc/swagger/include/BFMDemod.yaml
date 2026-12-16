@@ -102,6 +102,11 @@ BFMDemodSettings:
       description: "Enable RDS decoding (1 enabled, 0 disabled)."
       minimum: 0
       maximum: 1
+    sca:
+      description: "SCA subcarrier receivers (2: 67 kHz and 92 kHz by default). A PATCH may give fewer: the first ones are set."
+      type: array
+      items:
+        $ref: "/doc/swagger/include/BFMDemod.yaml#/BFMDemodSCASettings"
     rgbColor:
       type: integer
       description: "Display color encoded as an RGB integer."
@@ -171,6 +176,83 @@ BFMDemodReport:
     rdsReport:
       $ref: "/doc/swagger/include/BFMDemod.yaml#/RDSReport"
       description: "RDS decoder status and decoded programme information."
+    scaReport:
+      description: "SCA subcarrier receivers, in the order of the settings."
+      type: array
+      items:
+        $ref: "/doc/swagger/include/BFMDemod.yaml#/BFMDemodSCAReport"
+
+BFMDemodSCASettings:
+  description: "An SCA subcarrier receiver: a narrow FM channel in the multiplex, mono audio to its own device"
+  properties:
+    enabled:
+      type: integer
+      description: "Decode it (1) or not (0, default)."
+      minimum: 0
+      maximum: 1
+    frequency:
+      type: number
+      format: float
+      description: "Subcarrier frequency (Hz): 67000 or 92000 in practice; 20000 to 99000."
+    deviation:
+      type: number
+      format: float
+      description: "Rated deviation (Hz): comes out at -6 dBFS. Practice +-6 kHz at 67 kHz (+-4 kHz beside RDS), +-5 kHz at 92 kHz."
+    audioBandwidth:
+      type: number
+      format: float
+      description: "Audio bandwidth (Hz), 5000 in practice."
+    emphasis:
+      type: number
+      format: float
+      description: "De-emphasis time constant (us), 0 flat (default): there is no standard."
+    squelch:
+      type: integer
+      description: "Noise squelch on (1, default) or off (0)."
+      minimum: 0
+      maximum: 1
+    squelchOpen:
+      type: number
+      format: float
+      description: "The squelch opens at this SINAD (dB)."
+    squelchClose:
+      type: number
+      format: float
+      description: "The squelch closes below this SINAD (dB), at most squelchOpen."
+    audioDeviceName:
+      type: string
+      description: "Audio output device."
+    audioChannel:
+      type: integer
+      description: "Audio channel: 0 both (default), 1 left, 2 right."
+      minimum: 0
+      maximum: 2
+
+BFMDemodSCAReport:
+  description: "An SCA subcarrier receiver's state"
+  properties:
+    decoding:
+      type: integer
+      description: "1 when it decodes (enabled and the subcarrier fits the demodulator rate)."
+    squelchOpen:
+      type: integer
+      description: "1 when the squelch is open."
+    sinad:
+      type: number
+      format: float
+      description: "The noise squelch's SINAD estimate (dB)."
+    injection:
+      type: number
+      format: float
+      description: "Measured injection (% of 75 kHz), last second."
+    frequencyOffset:
+      type: number
+      format: float
+      description: "Measured subcarrier frequency error (Hz), last second."
+    deviationRms:
+      type: number
+      format: float
+      description: "Measured deviation (Hz rms), last second."
 
 RDSReport:
   description: RDS information

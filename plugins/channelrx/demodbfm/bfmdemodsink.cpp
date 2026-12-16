@@ -265,6 +265,12 @@ BFMDemodSink::BFMDemodSink() :
     m_demodBuffer.resize(1<<13);
     m_demodBufferFill = 0;
 
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        m_scaWriter.push_back(std::make_unique<AudioBlockWriter>(&m_scaFifo[i], 1.0));
+        m_scaAudioRate[i] = 48000;
+    }
+
 	initBlend();
 	applySettings(QStringList(), m_settings, true);
     applyChannelSettings(m_channelSampleRate, m_channelFrequencyOffset, true);
@@ -332,6 +338,29 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 			if (!m_settings.m_showPilot) {
 				m_sampleBuffer.push_back(Sample(demod * SDR_RX_SCALEF, 0.0));
+			}
+
+			for (int k = 0; k < BFMDemodSettings::m_nbSCA; k++)
+			{
+				Real scaAudio;
+
+				if (m_scaRx[k].ready() && m_scaRx[k].process(demod * 5.0f, &scaAudio)) // 1.0 = 75 kHz
+				{
+					qint16 s = (qint16) std::clamp(scaAudio * 32768.0f, -32768.0f, 32767.0f);
+
+					switch (m_settings.m_sca[k].m_audioChannel)
+					{
+					case BFMDemodSCASettings::ChannelLeft:
+						m_scaWriter[k]->push(AudioSample{s, 0});
+						break;
+					case BFMDemodSCASettings::ChannelRight:
+						m_scaWriter[k]->push(AudioSample{0, s});
+						break;
+					default:
+						m_scaWriter[k]->push(AudioSample{s, s});
+						break;
+					}
+				}
 			}
 
 			// RDS also uses the pilot PLL's third harmonic. Keep the reference
@@ -507,6 +536,34 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
     }
 }
 
+void BFMDemodSink::applySCA(int i)
+{
+    const FMSubcarrierSettings& s = m_settings.m_sca[i].m_subcarrier;
+
+    if (s.m_enabled)
+    {
+        if (!m_scaRx[i].init(m_channelSampleRate, m_scaAudioRate[i], s)) {
+            qWarning("BFMDemodSink::applySCA: SCA %d at %.0f Hz does not fit the demodulator rate %d", i + 1, s.m_frequency, m_channelSampleRate);
+        }
+    }
+    else
+    {
+        m_scaRx[i].stop(); // nothing runs
+        m_scaWriter[i]->discard();
+    }
+}
+
+void BFMDemodSink::applySCAAudioSampleRate(int i, int sampleRate)
+{
+    if (sampleRate <= 0) {
+        return;
+    }
+
+    m_scaWriter[i]->setSampleRate(sampleRate);
+    m_scaAudioRate[i] = sampleRate;
+    applySCA(i);
+}
+
 void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFrequencyOffset, bool force)
 {
     qDebug() << "BFMDemodSink::applyChannelSettings:"
@@ -561,8 +618,16 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         m_diffGain = 2.0 * x / std::sin(x);
     }
 
+    bool rateChanged = channelSampleRate != m_channelSampleRate;
     m_channelSampleRate = channelSampleRate;
     m_channelFrequencyOffset = channelFrequencyOffset;
+
+    if (rateChanged || force)
+    {
+        for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++) {
+            applySCA(i);
+        }
+    }
 }
 
 void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemodSettings& settings, bool force)
@@ -616,7 +681,16 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
         m_settings.applySettings(settingsKeys, settings);
     }
 
-    if (rfBandwidthChanged || force) { // the decimation follows the RF bandwidth
+    if (rfBandwidthChanged || force) { // the decimation follows the RF bandwidth (and restarts the SCA receivers)
         applyChannelSettings(m_inputSampleRate, m_channelFrequencyOffset, true);
+    }
+    else
+    {
+        for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+        {
+            if (settingsKeys.contains(BFMDemodSettings::scaKey(i))) {
+                applySCA(i);
+            }
+        }
     }
 }

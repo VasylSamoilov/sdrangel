@@ -76,6 +76,8 @@
 #include "SWGAudioOutputDevice.h"
 #include "SWGAudioOutputSettings.h"
 #include "SWGBFMDemodReport.h"
+#include "SWGBFMDemodSCAReport.h"
+#include "SWGBFMDemodSCASettings.h"
 #include "SWGBFMDemodSettings.h"
 #include "SWGBFMModReport.h"
 #include "SWGBFMModSettings.h"
@@ -814,6 +816,16 @@ namespace SWGSDRangel {
     }
     if(QString("SWGBFMDemodReport").compare(type) == 0) {
       SWGBFMDemodReport *obj = new SWGBFMDemodReport();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGBFMDemodSCAReport").compare(type) == 0) {
+      SWGBFMDemodSCAReport *obj = new SWGBFMDemodSCAReport();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGBFMDemodSCASettings").compare(type) == 0) {
+      SWGBFMDemodSCASettings *obj = new SWGBFMDemodSCASettings();
       obj->init();
       return obj;
     }

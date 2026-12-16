@@ -21,12 +21,38 @@
 #ifndef PLUGINS_CHANNELRX_DEMODBFM_BFMDEMODSETTINGS_H_
 #define PLUGINS_CHANNELRX_DEMODBFM_BFMDEMODSETTINGS_H_
 
+#include <QByteArray>
+#include <QString>
+
 #include "dsp/dsptypes.h"
+#include "dsp/fmsubcarrier.h"
 
 class Serializable;
 
+//! One SCA subcarrier receiver: what it decodes and where its (mono) audio goes
+struct BFMDemodSCASettings
+{
+    enum AudioChannel
+    {
+        ChannelBoth,
+        ChannelLeft,
+        ChannelRight
+    };
+
+    FMSubcarrierSettings m_subcarrier;
+    QString m_audioDeviceName;
+    AudioChannel m_audioChannel;
+
+    BFMDemodSCASettings() : m_audioChannel(ChannelBoth) {}
+    void resetToDefaults(float frequency);
+    QByteArray serialize() const;
+    bool deserialize(const QByteArray& data, float defaultFrequency);
+};
+
 struct BFMDemodSettings
 {
+    static const int m_nbSCA = 2; //!< SCA subcarrier receivers (67 kHz and 92 kHz by default)
+
     enum DeEmphasis
     {
         DeEmphasis50us,
@@ -58,6 +84,7 @@ struct BFMDemodSettings
     static const Real m_blendReleaseDefault;
     bool m_showPilot;
     bool m_rdsActive;
+    BFMDemodSCASettings m_sca[m_nbSCA];
     DeEmphasis m_deEmphasis;
     quint32 m_rgbColor;
     QString m_title;
@@ -90,6 +117,8 @@ struct BFMDemodSettings
     void applySettings(const QStringList& settingsKeys, const BFMDemodSettings& settings);
     QString getDebugString(const QStringList& settingsKeys, bool force=false) const;
 
+    //! the settings key of SCA receiver i ("sca1", "sca2")
+    static QString scaKey(int i) { return QString("sca%1").arg(i + 1); }
     static int getRFBW(int index);
     static int getRFBWIndex(int rfbw);
 

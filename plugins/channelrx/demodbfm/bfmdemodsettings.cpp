@@ -41,6 +41,58 @@ const Real BFMDemodSettings::m_softMuteCNRDefault = 12.0f;
 const Real BFMDemodSettings::m_blendAttackDefault = 2.0f;
 const Real BFMDemodSettings::m_blendReleaseDefault = 5.0f;
 
+// SCA subcarriers: the first at 67 kHz, the second at 92 kHz
+static const float scaDefaultFrequency[BFMDemodSettings::m_nbSCA] = { 67000.0f, 92000.0f };
+
+void BFMDemodSCASettings::resetToDefaults(float frequency)
+{
+    m_subcarrier.resetToDefaults(frequency);
+    m_audioDeviceName = AudioDeviceManager::m_defaultDeviceName;
+    m_audioChannel = ChannelBoth;
+}
+
+QByteArray BFMDemodSCASettings::serialize() const
+{
+    SimpleSerializer s(1);
+    s.writeBool(1, m_subcarrier.m_enabled);
+    s.writeFloat(2, m_subcarrier.m_frequency);
+    s.writeFloat(3, m_subcarrier.m_deviation);
+    s.writeFloat(4, m_subcarrier.m_audioBandwidth);
+    s.writeFloat(5, m_subcarrier.m_emphasis);
+    s.writeBool(6, m_subcarrier.m_squelch);
+    s.writeFloat(7, m_subcarrier.m_squelchOpen);
+    s.writeFloat(8, m_subcarrier.m_squelchClose);
+    s.writeString(9, m_audioDeviceName);
+    s.writeS32(10, (int) m_audioChannel);
+    return s.final();
+}
+
+bool BFMDemodSCASettings::deserialize(const QByteArray& data, float defaultFrequency)
+{
+    SimpleDeserializer d(data);
+    resetToDefaults(defaultFrequency);
+
+    if (!d.isValid() || (d.getVersion() != 1)) {
+        return false;
+    }
+
+    FMSubcarrierSettings defaults;
+    defaults.resetToDefaults(defaultFrequency);
+    int channel;
+    d.readBool(1, &m_subcarrier.m_enabled, false);
+    d.readFloat(2, &m_subcarrier.m_frequency, defaults.m_frequency);
+    d.readFloat(3, &m_subcarrier.m_deviation, defaults.m_deviation);
+    d.readFloat(4, &m_subcarrier.m_audioBandwidth, defaults.m_audioBandwidth);
+    d.readFloat(5, &m_subcarrier.m_emphasis, defaults.m_emphasis);
+    d.readBool(6, &m_subcarrier.m_squelch, defaults.m_squelch);
+    d.readFloat(7, &m_subcarrier.m_squelchOpen, defaults.m_squelchOpen);
+    d.readFloat(8, &m_subcarrier.m_squelchClose, defaults.m_squelchClose);
+    d.readString(9, &m_audioDeviceName, AudioDeviceManager::m_defaultDeviceName);
+    d.readS32(10, &channel, (int) ChannelBoth);
+    m_audioChannel = (channel >= ChannelBoth) && (channel <= ChannelRight) ? (AudioChannel) channel : ChannelBoth;
+    return true;
+}
+
 BFMDemodSettings::BFMDemodSettings() :
     m_channelMarker(nullptr),
     m_spectrumGUI(nullptr),
@@ -65,6 +117,11 @@ void BFMDemodSettings::resetToDefaults()
     resetBlendLevels();
     m_showPilot = false;
     m_rdsActive = false;
+
+    for (int i = 0; i < m_nbSCA; i++) {
+        m_sca[i].resetToDefaults(scaDefaultFrequency[i]);
+    }
+
     m_deEmphasis = DeEmphasis50us;
     m_rgbColor = QColor(80, 120, 228).rgb();
     m_title = "Broadcast FM Demod";
@@ -128,6 +185,10 @@ QByteArray BFMDemodSettings::serialize() const
     s.writeReal(33, m_softMuteCNR);
     s.writeReal(34, m_blendAttack);
     s.writeReal(35, m_blendRelease);
+
+    for (int i = 0; i < m_nbSCA; i++) {
+        s.writeBlob(40 + i, m_sca[i].serialize());
+    }
 
     return s.final();
 }
@@ -218,6 +279,15 @@ bool BFMDemodSettings::deserialize(const QByteArray& data)
         d.readReal(34, &m_blendAttack, m_blendAttackDefault);
         d.readReal(35, &m_blendRelease, m_blendReleaseDefault);
 
+        for (int i = 0; i < m_nbSCA; i++)
+        {
+            if (d.readBlob(40 + i, &bytetmp)) {
+                m_sca[i].deserialize(bytetmp, scaDefaultFrequency[i]);
+            } else {
+                m_sca[i].resetToDefaults(scaDefaultFrequency[i]);
+            }
+        }
+
         return true;
     }
     else
@@ -239,6 +309,13 @@ void BFMDemodSettings::resetBlendLevels()
 
 void BFMDemodSettings::applySettings(const QStringList& settingsKeys, const BFMDemodSettings& settings)
 {
+    for (int i = 0; i < m_nbSCA; i++)
+    {
+        if (settingsKeys.contains(scaKey(i))) {
+            m_sca[i] = settings.m_sca[i];
+        }
+    }
+
     if (settingsKeys.contains("inputFrequencyOffset")) {
         m_inputFrequencyOffset = settings.m_inputFrequencyOffset;
     }
@@ -394,6 +471,19 @@ QString BFMDemodSettings::getDebugString(const QStringList& settingsKeys, bool f
     }
     if (settingsKeys.contains("rdsActive") || force) {
         ostr << " m_rdsActive: " << m_rdsActive;
+    }
+
+    for (int i = 0; i < m_nbSCA; i++)
+    {
+        if (settingsKeys.contains(scaKey(i)) || force)
+        {
+            const BFMDemodSCASettings& s = m_sca[i];
+            ostr << " " << scaKey(i).toStdString() << ": " << s.m_subcarrier.m_enabled
+                << " " << s.m_subcarrier.m_frequency << " Hz +-" << s.m_subcarrier.m_deviation
+                << " bw " << s.m_subcarrier.m_audioBandwidth << " emph " << s.m_subcarrier.m_emphasis
+                << " sql " << s.m_subcarrier.m_squelch << " " << s.m_subcarrier.m_squelchOpen << "/" << s.m_subcarrier.m_squelchClose
+                << " device " << s.m_audioDeviceName.toStdString() << " channel " << s.m_audioChannel;
+        }
     }
     if (settingsKeys.contains("deEmphasis") || force) {
         ostr << " m_deEmphasis: " << m_deEmphasis;

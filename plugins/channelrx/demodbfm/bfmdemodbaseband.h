@@ -100,7 +100,21 @@ public:
     bool takeRDSStationChanged() { return m_sink.takeRDSStationChanged(); }
     void clearRDSParser() { m_sink.clearRDSParser(); }
     void setFifoLabel(const QString& label) { m_sampleFifo.setLabel(label); }
-    void setAudioFifoLabel(const QString& label) { m_sink.setAudioFifoLabel(label); }
+    void setAudioFifoLabel(const QString& label)
+    {
+        m_audioFifoLabel = label;
+        m_sink.setAudioFifoLabel(label);
+
+        for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++) {
+            m_sink.setSCAAudioFifoLabel(i, QString("%1 SCA %2").arg(label).arg(i + 1));
+        }
+    }
+    bool getSCADecoding(int i) const { return m_sink.getSCADecoding(i); }
+    bool getSCASquelchOpen(int i) const { return m_sink.getSCASquelchOpen(i); }
+    double getSCASINAD(int i) const { return m_sink.getSCASINAD(i); }
+    double getSCAInjection(int i) const { return m_sink.getSCAInjection(i); }
+    double getSCAOffset(int i) const { return m_sink.getSCAOffset(i); }
+    double getSCADeviationRms(int i) const { return m_sink.getSCADeviationRms(i); }
 
 private:
     SampleSinkFifo m_sampleFifo;
@@ -115,6 +129,11 @@ private:
     SpectrumVis *m_spectrumVis;
 
     void reportDemodSampleRate();
+
+    static const int m_scaNoDevice = -2; //!< -1 is the default device
+    int m_scaDevice[BFMDemodSettings::m_nbSCA]; //!< the device an SCA FIFO is on, or none
+    QString m_audioFifoLabel;
+    void applySCAAudio(int i, const BFMDemodSCASettings& settings);
 
     MessageQueue *getMessageQueueToGUI() { return m_messageQueueToGUI; }
 

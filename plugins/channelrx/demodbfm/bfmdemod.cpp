@@ -36,6 +36,8 @@
 #include "SWGChannelReport.h"
 #include "SWGBFMDemodReport.h"
 #include "SWGRDSReport.h"
+#include "SWGBFMDemodSCASettings.h"
+#include "SWGBFMDemodSCAReport.h"
 
 #include "dsp/dspcommands.h"
 #include "dsp/devicesamplemimo.h"
@@ -370,14 +372,23 @@ int BFMDemod::webapiSettingsPutPatch(
     (void) errorMessage;
     BFMDemodSettings settings = m_settings;
     webapiUpdateChannelSettings(settings, channelSettingsKeys, response);
+    // an SCA receiver given as sca[i] is the plugin's key "sca<i+1>"
+    QStringList keys = channelSettingsKeys;
 
-    MsgConfigureBFMDemod *msg = MsgConfigureBFMDemod::create(channelSettingsKeys, settings, force);
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        if (channelSettingsKeys.contains(QString("sca[%1]").arg(i))) {
+            keys.append(BFMDemodSettings::scaKey(i));
+        }
+    }
+
+    MsgConfigureBFMDemod *msg = MsgConfigureBFMDemod::create(keys, settings, force);
     m_inputMessageQueue.push(msg);
 
     qDebug("BFMDemod::webapiSettingsPutPatch: forward to GUI: %p", m_guiMessageQueue);
     if (m_guiMessageQueue) // forward to GUI if any
     {
-        MsgConfigureBFMDemod *msgToGUI = MsgConfigureBFMDemod::create(channelSettingsKeys, settings, force);
+        MsgConfigureBFMDemod *msgToGUI = MsgConfigureBFMDemod::create(keys, settings, force);
         m_guiMessageQueue->push(msgToGUI);
     }
 
@@ -455,6 +466,49 @@ void BFMDemod::webapiUpdateChannelSettings(
     if (channelSettingsKeys.contains("rdsActive")) {
         settings.m_rdsActive = response.getBfmDemodSettings()->getRdsActive() != 0;
     }
+
+    QList<SWGSDRangel::SWGBFMDemodSCASettings*> *scaList = response.getBfmDemodSettings()->getSca();
+
+    for (int i = 0; scaList && (i < std::min((int) scaList->size(), (int) BFMDemodSettings::m_nbSCA)); i++)
+    {
+        SWGSDRangel::SWGBFMDemodSCASettings *swg = scaList->at(i);
+        BFMDemodSCASettings& sca = settings.m_sca[i];
+        auto has = [&](const char *field) { return channelSettingsKeys.contains(QString("sca[%1].%2").arg(i).arg(field)); };
+
+        if (has("enabled")) {
+            sca.m_subcarrier.m_enabled = swg->getEnabled() != 0;
+        }
+        if (has("frequency")) {
+            sca.m_subcarrier.m_frequency = std::clamp(swg->getFrequency(), 20000.0f, 99000.0f);
+        }
+        if (has("deviation")) {
+            sca.m_subcarrier.m_deviation = std::clamp(swg->getDeviation(), 1000.0f, 15000.0f);
+        }
+        if (has("audioBandwidth")) {
+            sca.m_subcarrier.m_audioBandwidth = std::clamp(swg->getAudioBandwidth(), 1000.0f, 10000.0f);
+        }
+        if (has("emphasis")) {
+            sca.m_subcarrier.m_emphasis = std::clamp(swg->getEmphasis(), 0.0f, 300.0f);
+        }
+        if (has("squelch")) {
+            sca.m_subcarrier.m_squelch = swg->getSquelch() != 0;
+        }
+        if (has("squelchOpen")) {
+            sca.m_subcarrier.m_squelchOpen = std::clamp(swg->getSquelchOpen(), 0.0f, 40.0f);
+        }
+        if (has("squelchClose")) {
+            sca.m_subcarrier.m_squelchClose = std::clamp(swg->getSquelchClose(), 0.0f, 40.0f);
+        }
+        if (has("audioDeviceName") && swg->getAudioDeviceName()) {
+            sca.m_audioDeviceName = *swg->getAudioDeviceName();
+        }
+        if (has("audioChannel")) {
+            sca.m_audioChannel = (BFMDemodSCASettings::AudioChannel) std::clamp(swg->getAudioChannel(), 0, 2);
+        }
+
+        sca.m_subcarrier.m_squelchClose = std::min(sca.m_subcarrier.m_squelchClose, sca.m_subcarrier.m_squelchOpen);
+    }
+
     if (channelSettingsKeys.contains("rgbColor")) {
         settings.m_rgbColor = response.getBfmDemodSettings()->getRgbColor();
     }
@@ -493,6 +547,41 @@ void BFMDemod::webapiUpdateChannelSettings(
     }
 }
 
+void BFMDemod::webapiFormatSCASettings(SWGSDRangel::SWGBFMDemodSettings *swg, const BFMDemodSettings& settings)
+{
+    QList<SWGSDRangel::SWGBFMDemodSCASettings*> *list = swg->getSca();
+
+    if (list)
+    {
+        qDeleteAll(*list);
+        list->clear();
+    }
+    else
+    {
+        list = new QList<SWGSDRangel::SWGBFMDemodSCASettings*>();
+    }
+
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        const BFMDemodSCASettings& sca = settings.m_sca[i];
+        SWGSDRangel::SWGBFMDemodSCASettings *s = new SWGSDRangel::SWGBFMDemodSCASettings();
+        s->init();
+        s->setEnabled(sca.m_subcarrier.m_enabled ? 1 : 0);
+        s->setFrequency(sca.m_subcarrier.m_frequency);
+        s->setDeviation(sca.m_subcarrier.m_deviation);
+        s->setAudioBandwidth(sca.m_subcarrier.m_audioBandwidth);
+        s->setEmphasis(sca.m_subcarrier.m_emphasis);
+        s->setSquelch(sca.m_subcarrier.m_squelch ? 1 : 0);
+        s->setSquelchOpen(sca.m_subcarrier.m_squelchOpen);
+        s->setSquelchClose(sca.m_subcarrier.m_squelchClose);
+        s->setAudioDeviceName(new QString(sca.m_audioDeviceName));
+        s->setAudioChannel((int) sca.m_audioChannel);
+        list->append(s);
+    }
+
+    swg->setSca(list);
+}
+
 int BFMDemod::webapiReportGet(
         SWGSDRangel::SWGChannelReport& response,
         QString& errorMessage)
@@ -526,6 +615,7 @@ void BFMDemod::webapiFormatChannelSettings(SWGSDRangel::SWGChannelSettings& resp
     response.getBfmDemodSettings()->setBlendRelease(settings.m_blendRelease);
     response.getBfmDemodSettings()->setShowPilot(settings.m_showPilot ? 1 : 0);
     response.getBfmDemodSettings()->setRdsActive(settings.m_rdsActive ? 1 : 0);
+    webapiFormatSCASettings(response.getBfmDemodSettings(), settings);
     response.getBfmDemodSettings()->setRgbColor(settings.m_rgbColor);
 
     if (response.getBfmDemodSettings()->getTitle()) {
@@ -622,6 +712,24 @@ void BFMDemod::webapiFormatChannelReport(SWGSDRangel::SWGChannelReport& response
     {
         response.getBfmDemodReport()->setRdsReport(0);
     }
+
+    QList<SWGSDRangel::SWGBFMDemodSCAReport*> *scaReport = new QList<SWGSDRangel::SWGBFMDemodSCAReport*>();
+
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        SCAStatus st = getSCAStatus(i);
+        SWGSDRangel::SWGBFMDemodSCAReport *r = new SWGSDRangel::SWGBFMDemodSCAReport();
+        r->init();
+        r->setDecoding(st.decoding ? 1 : 0);
+        r->setSquelchOpen(st.open ? 1 : 0);
+        r->setSinad(st.sinad);
+        r->setInjection(st.injection);
+        r->setFrequencyOffset(st.offset);
+        r->setDeviationRms(st.deviationRms);
+        scaReport->append(r);
+    }
+
+    response.getBfmDemodReport()->setScaReport(scaReport);
 }
 
 void BFMDemod::webapiFormatRDSReport(SWGSDRangel::SWGRDSReport *report)
@@ -788,6 +896,16 @@ void BFMDemod::webapiFormatChannelSettings(
     }
     if (channelSettingsKeys.contains("rdsActive") || force) {
         swgBFMDemodSettings->setRdsActive(settings.m_rdsActive ? 1 : 0);
+    }
+
+    bool scaChanged = force;
+
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++) {
+        scaChanged = scaChanged || channelSettingsKeys.contains(BFMDemodSettings::scaKey(i));
+    }
+
+    if (scaChanged) {
+        webapiFormatSCASettings(swgBFMDemodSettings, settings);
     }
     if (channelSettingsKeys.contains("rgbColor") || force) {
         swgBFMDemodSettings->setRgbColor(settings.m_rgbColor);

@@ -47,6 +47,8 @@
 #include "maincore.h"
 
 #include "bfmdemodblenddialog.h"
+#include "bfmdemodscadialog.h"
+#include "gui/buttonswitch.h"
 #include "bfmdemodreport.h"
 #include "bfmdemodsettings.h"
 #include "bfmdemod.h"
@@ -418,6 +420,8 @@ BFMDemodGUI::BFMDemodGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Baseban
 	m_squelchOpen(false),
     m_audioSampleRate(-1),
 	m_blendDialog(nullptr),
+	m_scaDialog(nullptr),
+	m_scaDialogIndex(-1),
 	m_rate(625000)
 {
 	setAttribute(Qt::WA_DeleteOnClose, true);
@@ -438,6 +442,23 @@ BFMDemodGUI::BFMDemodGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, Baseban
 
     CRightClickEnabler *stereoBlendRightClickEnabler = new CRightClickEnabler(ui->stereoBlend);
     connect(stereoBlendRightClickEnabler, SIGNAL(rightClick(const QPoint &)), this, SLOT(blendOptions(const QPoint &)));
+
+    // SCA buttons after RDS: left click decodes, right click its options
+    int rdsIndex = ui->channelPowerLayout->indexOf(ui->rds);
+
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        m_scaButton[i] = new ButtonSwitch(this);
+        m_scaButton[i]->setMinimumWidth(40);
+        ui->channelPowerLayout->insertWidget(rdsIndex + 1 + i, m_scaButton[i]);
+        m_scaState[i] = -1;
+        connect(m_scaButton[i], &ButtonSwitch::toggled, this, [this, i](bool checked) {
+            m_settings.m_sca[i].m_subcarrier.m_enabled = checked;
+            applySettings(QStringList({BFMDemodSettings::scaKey(i)}));
+        });
+        CRightClickEnabler *scaRightClickEnabler = new CRightClickEnabler(m_scaButton[i]);
+        connect(scaRightClickEnabler, &CRightClickEnabler::rightClick, this, [this, i](const QPoint& p) { scaOptions(i, p); });
+    }
 
     connect(this, SIGNAL(customContextMenuRequested(const QPoint &)), this, SLOT(onMenuDialogCalled(const QPoint &)));
     connect(getInputMessageQueue(), SIGNAL(messageEnqueued()), this, SLOT(handleInputMessages()));
@@ -554,6 +575,14 @@ void BFMDemodGUI::displaySettings()
     ui->showPilot->setChecked(m_settings.m_showPilot);
     ui->rds->setChecked(m_settings.m_rdsActive);
 
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        const BFMDemodSCASettings& sca = m_settings.m_sca[i];
+        m_scaButton[i]->setChecked(sca.m_subcarrier.m_enabled);
+        m_scaButton[i]->setText(QString("%1k").arg(sca.m_subcarrier.m_frequency / 1000.0, 0, 'f', 0));
+        m_scaState[i] = -1; // colour and tooltip again at the next tick
+    }
+
     updateIndexLabel();
 
     getRollupContents()->restoreState(m_rollupState);
@@ -595,6 +624,59 @@ void BFMDemodGUI::updateBlendDialog()
     }
 }
 
+void BFMDemodGUI::scaOptions(int i, const QPoint& p)
+{
+    BFMDemodSCADialog dialog(m_settings, i, this);
+    connect(&dialog, &BFMDemodSCADialog::settingsChanged, this, [this, i](const QStringList& keys) {
+        m_scaButton[i]->setText(QString("%1k").arg(m_settings.m_sca[i].m_subcarrier.m_frequency / 1000.0, 0, 'f', 0));
+        m_scaState[i] = -1;
+        applySettings(keys);
+    });
+    dialog.move(p);
+    new DialogPositioner(&dialog, false);
+    m_scaDialog = &dialog;
+    m_scaDialogIndex = i;
+    updateSCAButtons();
+    dialog.exec();
+    m_scaDialog = nullptr;
+    m_scaDialogIndex = -1;
+}
+
+// SCA buttons: grey off, green open, yellow decoding but squelched, red cannot decode
+void BFMDemodGUI::updateSCAButtons()
+{
+    for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
+    {
+        BFMDemod::SCAStatus st = m_bfmDemod->getSCAStatus(i);
+        const FMSubcarrierSettings& sca = m_settings.m_sca[i].m_subcarrier;
+        int state = !sca.m_enabled ? 0 : !st.decoding ? 3 : st.open ? 2 : 1;
+
+        if (state != m_scaState[i])
+        {
+            static const char *styles[4] = {
+                "",
+                "QToolButton { background-color : rgb(160,140,0); }",
+                "QToolButton { background-color : green; }",
+                "QToolButton { background-color : red; }"
+            };
+            static const char *states[4] = {
+                "off",
+                "decoding, squelched",
+                "decoding",
+                "cannot decode: the subcarrier does not fit the demodulator rate"
+            };
+            m_scaButton[i]->setStyleSheet(styles[state]);
+            m_scaButton[i]->setToolTip(QString("SCA %1 at %2 kHz: %3\nLeft click: decode or not. Right click: audio device and channel, subcarrier, squelch")
+                .arg(i + 1).arg(sca.m_frequency / 1000.0, 0, 'f', 1).arg(states[state]));
+            m_scaState[i] = state;
+        }
+
+        if (m_scaDialog && (m_scaDialogIndex == i)) {
+            m_scaDialog->setStatus(st.decoding, st.open, st.sinad, st.injection, st.offset, st.deviationRms);
+        }
+    }
+}
+
 void BFMDemodGUI::audioSelect(const QPoint& p)
 {
     qDebug("BFMDemodGUI::audioSelect");
@@ -627,6 +709,7 @@ void BFMDemodGUI::tick()
 
 	Real pilotPowDb =  CalcDb::dbPower(m_bfmDemod->getPilotLevel());
     ui->pilotPower->setText(QString::number(pilotPowDb, 'f', 1));
+    updateSCAButtons();
 
     int audioSampleRate = m_bfmDemod->getAudioSampleRate();
     bool squelchOpen = m_bfmDemod->getSquelchOpen();
