@@ -491,19 +491,19 @@ void BFMMod::webapiUpdateChannelSettings(
             sca.m_subcarrier.m_enabled = swg->getEnabled() != 0;
         }
         if (has("frequency")) {
-            sca.m_subcarrier.m_frequency = std::clamp(swg->getFrequency(), 20000.0f, 99000.0f);
+            sca.m_subcarrier.m_frequency = swg->getFrequency();
         }
         if (has("deviation")) {
-            sca.m_subcarrier.m_deviation = std::clamp(swg->getDeviation(), 1000.0f, 15000.0f);
+            sca.m_subcarrier.m_deviation = swg->getDeviation();
         }
         if (has("injection")) {
-            sca.m_subcarrier.m_injection = std::clamp(swg->getInjection(), 0.5f, 30.0f);
+            sca.m_subcarrier.m_injection = swg->getInjection();
         }
         if (has("audioBandwidth")) {
-            sca.m_subcarrier.m_audioBandwidth = std::clamp(swg->getAudioBandwidth(), 1000.0f, 10000.0f);
+            sca.m_subcarrier.m_audioBandwidth = swg->getAudioBandwidth();
         }
         if (has("emphasis")) {
-            sca.m_subcarrier.m_emphasis = std::clamp(swg->getEmphasis(), 0.0f, 300.0f);
+            sca.m_subcarrier.m_emphasis = swg->getEmphasis();
         }
         if (has("audioDeviceName") && swg->getAudioDeviceName()) {
             sca.m_audioDeviceName = *swg->getAudioDeviceName();
@@ -512,11 +512,13 @@ void BFMMod::webapiUpdateChannelSettings(
             sca.m_audioChannel = (BFMModSCASettings::AudioChannel) std::clamp(swg->getAudioChannel(), 0, 2);
         }
         if (has("toneFrequency")) {
-            sca.m_toneFrequency = std::clamp(swg->getToneFrequency(), 0.0f, 10000.0f);
+            sca.m_toneFrequency = swg->getToneFrequency();
         }
         if (has("toneLevel")) {
-            sca.m_toneLevel = std::clamp(swg->getToneLevel(), -60.0f, 0.0f);
+            sca.m_toneLevel = swg->getToneLevel();
         }
+
+        sca.bound();
     }
 
     if (channelSettingsKeys.contains("rdsRadioText") && response.getBfmModSettings()->getRdsRadioText()) {

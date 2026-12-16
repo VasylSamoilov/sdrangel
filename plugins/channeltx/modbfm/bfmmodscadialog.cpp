@@ -242,9 +242,14 @@ void BFMModSCADialog::defaults()
 
 void BFMModSCADialog::reject()
 {
-    bool enabled = sca().m_subcarrier.m_enabled; // switched with the button, not here
-    sca() = m_initial;
-    sca().m_subcarrier.m_enabled = enabled;
-    emit settingsChanged(QStringList({BFMModSettings::scaKey(m_index)}));
+    BFMModSCASettings restored = m_initial;
+    restored.m_subcarrier.m_enabled = sca().m_subcarrier.m_enabled; // switched with the button, not here
+
+    if (restored.serialize() != sca().serialize()) // nothing to restore: no restart on air
+    {
+        sca() = restored;
+        emit settingsChanged(QStringList({BFMModSettings::scaKey(m_index)}));
+    }
+
     QDialog::reject();
 }

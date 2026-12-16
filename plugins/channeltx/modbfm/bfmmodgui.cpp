@@ -671,7 +671,7 @@ void BFMModGUI::scaOptions(int i, const QPoint& p)
     m_scaDialogIndex = -1;
 }
 
-// SCA buttons: grey off, green sent, red cannot be sent
+// SCA buttons: off as the other buttons, green sent, red cannot be sent
 void BFMModGUI::updateSCAButtons()
 {
     for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
@@ -682,17 +682,18 @@ void BFMModGUI::updateSCAButtons()
 
         if (state != m_scaState[i])
         {
-            static const char *styles[3] = {
-                "",
-                "QToolButton { background-color : green; }",
-                "QToolButton { background-color : red; }"
-            };
             static const char *states[3] = {
                 "off",
                 "sent",
                 "cannot be sent: the subcarrier does not fit the channel rate (raise the RF bandwidth)"
             };
-            m_scaButton[i]->setStyleSheet(styles[state]);
+
+            if (state == 0) {
+                m_scaButton[i]->resetColor();
+            } else {
+                m_scaButton[i]->setColor(state == 1 ? QColor(Qt::darkGreen) : QColor(Qt::red));
+            }
+
             m_scaButton[i]->setToolTip(QString("SCA %1 at %2 kHz, %3 % injection: %4\nLeft click: send or not. Right click: audio source, subcarrier, injection")
                 .arg(i + 1).arg(sca.m_subcarrier.m_frequency / 1000.0, 0, 'f', 1).arg(sca.m_subcarrier.m_injection, 0, 'f', 1).arg(states[state]));
             m_scaState[i] = state;

@@ -18,6 +18,8 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <cmath>
+
 #include <QColor>
 
 #include "audio/audiodevicemanager.h"
@@ -90,7 +92,24 @@ bool BFMDemodSCASettings::deserialize(const QByteArray& data, float defaultFrequ
     d.readString(9, &m_audioDeviceName, AudioDeviceManager::m_defaultDeviceName);
     d.readS32(10, &channel, (int) ChannelBoth);
     m_audioChannel = (channel >= ChannelBoth) && (channel <= ChannelRight) ? (AudioChannel) channel : ChannelBoth;
+    m_subcarrier.bound();
     return true;
+}
+
+int BFMDemodSettings::scaRFHalfBandwidth() const
+{
+    int halfBandwidth = 0;
+
+    for (int i = 0; i < m_nbSCA; i++)
+    {
+        const FMSubcarrierSettings& s = m_sca[i].m_subcarrier;
+
+        if (s.m_enabled) {
+            halfBandwidth = std::max(halfBandwidth, 75000 + (int) std::ceil(s.extent()));
+        }
+    }
+
+    return halfBandwidth;
 }
 
 BFMDemodSettings::BFMDemodSettings() :

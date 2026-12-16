@@ -642,37 +642,42 @@ void BFMDemodGUI::scaOptions(int i, const QPoint& p)
     m_scaDialogIndex = -1;
 }
 
-// SCA buttons: grey off, green open, yellow decoding but squelched, red cannot decode
+// SCA buttons: off and on as the other buttons while the channel is stopped; running: green open,
+// yellow decoding but squelched, red cannot decode
 void BFMDemodGUI::updateSCAButtons()
 {
     for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
     {
         BFMDemod::SCAStatus st = m_bfmDemod->getSCAStatus(i);
         const FMSubcarrierSettings& sca = m_settings.m_sca[i].m_subcarrier;
-        int state = !sca.m_enabled ? 0 : !st.decoding ? 3 : st.open ? 2 : 1;
+        int state = !sca.m_enabled ? 0 : !st.running ? 4 : !st.decoding ? 3 : st.open ? 2 : 1;
 
         if (state != m_scaState[i])
         {
-            static const char *styles[4] = {
-                "",
-                "QToolButton { background-color : rgb(160,140,0); }",
-                "QToolButton { background-color : green; }",
-                "QToolButton { background-color : red; }"
+            static const QColor colors[5] = {
+                QColor(), QColor(160, 140, 0), QColor(Qt::darkGreen), QColor(Qt::red), QColor()
             };
-            static const char *states[4] = {
+            static const char *states[5] = {
                 "off",
                 "decoding, squelched",
                 "decoding",
-                "cannot decode: the subcarrier does not fit the demodulator rate"
+                "cannot decode: the subcarrier does not fit the channel rate (device sample rate too low)",
+                "on, the channel is stopped"
             };
-            m_scaButton[i]->setStyleSheet(styles[state]);
+
+            if (colors[state].isValid()) {
+                m_scaButton[i]->setColor(colors[state]);
+            } else {
+                m_scaButton[i]->resetColor();
+            }
+
             m_scaButton[i]->setToolTip(QString("SCA %1 at %2 kHz: %3\nLeft click: decode or not. Right click: audio device and channel, subcarrier, squelch")
                 .arg(i + 1).arg(sca.m_frequency / 1000.0, 0, 'f', 1).arg(states[state]));
             m_scaState[i] = state;
         }
 
         if (m_scaDialog && (m_scaDialogIndex == i)) {
-            m_scaDialog->setStatus(st.decoding, st.open, st.sinad, st.injection, st.offset, st.deviationRms);
+            m_scaDialog->setStatus(st.running, st.decoding, st.open, st.sinad, st.injection, st.offset, st.deviationRms);
         }
     }
 }

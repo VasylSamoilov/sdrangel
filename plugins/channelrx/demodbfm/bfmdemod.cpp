@@ -479,25 +479,25 @@ void BFMDemod::webapiUpdateChannelSettings(
             sca.m_subcarrier.m_enabled = swg->getEnabled() != 0;
         }
         if (has("frequency")) {
-            sca.m_subcarrier.m_frequency = std::clamp(swg->getFrequency(), 20000.0f, 99000.0f);
+            sca.m_subcarrier.m_frequency = swg->getFrequency();
         }
         if (has("deviation")) {
-            sca.m_subcarrier.m_deviation = std::clamp(swg->getDeviation(), 1000.0f, 15000.0f);
+            sca.m_subcarrier.m_deviation = swg->getDeviation();
         }
         if (has("audioBandwidth")) {
-            sca.m_subcarrier.m_audioBandwidth = std::clamp(swg->getAudioBandwidth(), 1000.0f, 10000.0f);
+            sca.m_subcarrier.m_audioBandwidth = swg->getAudioBandwidth();
         }
         if (has("emphasis")) {
-            sca.m_subcarrier.m_emphasis = std::clamp(swg->getEmphasis(), 0.0f, 300.0f);
+            sca.m_subcarrier.m_emphasis = swg->getEmphasis();
         }
         if (has("squelch")) {
             sca.m_subcarrier.m_squelch = swg->getSquelch() != 0;
         }
         if (has("squelchOpen")) {
-            sca.m_subcarrier.m_squelchOpen = std::clamp(swg->getSquelchOpen(), 0.0f, 40.0f);
+            sca.m_subcarrier.m_squelchOpen = swg->getSquelchOpen();
         }
         if (has("squelchClose")) {
-            sca.m_subcarrier.m_squelchClose = std::clamp(swg->getSquelchClose(), 0.0f, 40.0f);
+            sca.m_subcarrier.m_squelchClose = swg->getSquelchClose();
         }
         if (has("audioDeviceName") && swg->getAudioDeviceName()) {
             sca.m_audioDeviceName = *swg->getAudioDeviceName();
@@ -506,7 +506,7 @@ void BFMDemod::webapiUpdateChannelSettings(
             sca.m_audioChannel = (BFMDemodSCASettings::AudioChannel) std::clamp(swg->getAudioChannel(), 0, 2);
         }
 
-        sca.m_subcarrier.m_squelchClose = std::min(sca.m_subcarrier.m_squelchClose, sca.m_subcarrier.m_squelchOpen);
+        sca.m_subcarrier.bound();
     }
 
     if (channelSettingsKeys.contains("rgbColor")) {

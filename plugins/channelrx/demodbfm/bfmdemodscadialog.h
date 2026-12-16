@@ -39,7 +39,7 @@ class BFMDemodSCADialog : public QDialog
 public:
     BFMDemodSCADialog(BFMDemodSettings& settings, int index, QWidget *parent = nullptr);
     //! the measured state, shown while the dialog is open
-    void setStatus(bool decoding, bool open, double sinadDB, double injection, double offsetHz, double deviationRmsHz);
+    void setStatus(bool running, bool decoding, bool open, double sinadDB, double injection, double offsetHz, double deviationRmsHz);
     void reject() override;
 
 signals:

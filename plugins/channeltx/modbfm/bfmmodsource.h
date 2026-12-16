@@ -88,7 +88,10 @@ private:
     std::vector<std::unique_ptr<AudioInputReader>> m_scaReader;
     int m_scaAudioRate[BFMModSettings::m_nbSCA];
     double m_scaTonePhase[BFMModSettings::m_nbSCA];
+    double m_scaToneGain[BFMModSettings::m_nbSCA];
+    Real m_scaInjection = 0.0f; //!< the share the subcarriers sent take (1.0 = the deviation)
     void applySCA(int i); //!< (re)starts SCA transmitter i from the settings and rates, or stops it
+    void updateSCAInjection();
     Real scaMultiplex(); //!< the subcarriers' next multiplex sample (1.0 = the deviation)
 
     int m_channelSampleRate;

@@ -116,16 +116,18 @@ BFMDemodSCADialog::BFMDemodSCADialog(BFMDemodSettings& settings, int index, QWid
 
     connect(m_squelch, &QCheckBox::toggled, this, [this](bool) { changed(); });
 
-    setStatus(false, false, 0.0, 0.0, 0.0, 0.0);
+    setStatus(false, false, false, 0.0, 0.0, 0.0, 0.0);
     display();
 }
 
-void BFMDemodSCADialog::setStatus(bool decoding, bool open, double sinadDB, double injection, double offsetHz, double deviationRmsHz)
+void BFMDemodSCADialog::setStatus(bool running, bool decoding, bool open, double sinadDB, double injection, double offsetHz, double deviationRmsHz)
 {
     if (!sca().m_subcarrier.m_enabled) {
         m_status->setText("Not decoding: switch it on with its button");
+    } else if (!running) {
+        m_status->setText("Not decoding: the channel is stopped");
     } else if (!decoding) {
-        m_status->setText("Not decoding: the subcarrier does not fit the demodulator rate");
+        m_status->setText("Not decoding: the subcarrier does not fit the channel rate (device sample rate too low)");
     } else {
         m_status->setText(QString("%1, SINAD %2 dB, injection %3 %, offset %4 Hz, deviation %5 kHz rms")
             .arg(open ? "Open" : "Squelched")
@@ -192,9 +194,14 @@ void BFMDemodSCADialog::defaults()
 
 void BFMDemodSCADialog::reject()
 {
-    bool enabled = sca().m_subcarrier.m_enabled; // switched with the button, not here
-    sca() = m_initial;
-    sca().m_subcarrier.m_enabled = enabled;
-    emit settingsChanged(QStringList({BFMDemodSettings::scaKey(m_index)}));
+    BFMDemodSCASettings restored = m_initial;
+    restored.m_subcarrier.m_enabled = sca().m_subcarrier.m_enabled; // switched with the button, not here
+
+    if (restored.serialize() != sca().serialize()) // nothing to restore: no restart
+    {
+        sca() = restored;
+        emit settingsChanged(QStringList({BFMDemodSettings::scaKey(m_index)}));
+    }
+
     QDialog::reject();
 }

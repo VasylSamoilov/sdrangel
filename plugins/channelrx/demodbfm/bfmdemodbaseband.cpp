@@ -240,10 +240,22 @@ bool BFMDemodBaseband::handleMessage(const Message& cmd)
 
 void BFMDemodBaseband::applySettings(const QStringList& settingsKeys, const BFMDemodSettings& settings, bool force)
 {
+    // the channel rate follows the RF bandwidth and what the SCA subcarriers that are on need
+    BFMDemodSettings next = m_settings;
+
+    if (force) {
+        next = settings;
+    } else {
+        next.applySettings(settingsKeys, settings);
+    }
+
+    const bool channelRateChanged = next.requiredChannelRate() != m_settings.requiredChannelRate();
+
     if ((settingsKeys.contains("rfBandwidth") && (settings.m_rfBandwidth != m_settings.m_rfBandwidth))
-     || (settingsKeys.contains("inputFrequencyOffset") && (settings.m_inputFrequencyOffset != m_settings.m_inputFrequencyOffset)) || force)
+     || (settingsKeys.contains("inputFrequencyOffset") && (settings.m_inputFrequencyOffset != m_settings.m_inputFrequencyOffset))
+     || channelRateChanged || force)
     {
-        m_channelizer->setChannelization(BFMDemodSettings::requiredBW(settings.m_rfBandwidth), settings.m_inputFrequencyOffset);
+        m_channelizer->setChannelization(next.requiredChannelRate(), next.m_inputFrequencyOffset);
         m_sink.applyChannelSettings(m_channelizer->getChannelSampleRate(), m_channelizer->getChannelFrequencyOffset());
 
         if (m_channelSampleRate != m_channelizer->getChannelSampleRate())
@@ -276,9 +288,10 @@ void BFMDemodBaseband::applySettings(const QStringList& settingsKeys, const BFMD
         }
     }
 
-    // demodulator rate depends on the RF bandwidth
+    // demodulator rate depends on the RF bandwidth (and the channel rate)
     if ((settingsKeys.contains("rfBandwidth") && (settings.m_rfBandwidth != m_settings.m_rfBandwidth))
-     || (settingsKeys.contains("inputFrequencyOffset") && (settings.m_inputFrequencyOffset != m_settings.m_inputFrequencyOffset)) || force)
+     || (settingsKeys.contains("inputFrequencyOffset") && (settings.m_inputFrequencyOffset != m_settings.m_inputFrequencyOffset))
+     || channelRateChanged || force)
     {
         reportDemodSampleRate();
     }

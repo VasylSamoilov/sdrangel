@@ -298,12 +298,12 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 		Complex c(it->real() / SDR_RX_SCALEF, it->imag() / SDR_RX_SCALEF);
 		c *= m_nco.nextIQ();
 
-		if ((m_decimator.getDecim() > 1) && !m_decimator.decimate(c, c)) {
-			continue; // half-band decimation to the demodulator's rate
+		if (m_scaRx[0].ready() || m_scaRx[1].ready()) {
+			processSCA(c); // at the channel rate: the FM signal with its subcarriers is wider than the programme's
 		}
 
-		if (m_scaRx[0].ready() || m_scaRx[1].ready()) {
-			processSCA(c);
+		if ((m_decimator.getDecim() > 1) && !m_decimator.decimate(c, c)) {
+			continue; // half-band decimation to the demodulator's rate
 		}
 
 		rf_out = m_rfFilter->runFilt(c, &rf); // filter RF before demod
@@ -520,11 +520,15 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
     }
 }
 
+// The FM signal with the subcarriers that are on (Carson: deviation + highest modulating frequency), at the
+// channel rate
 void BFMDemodSink::createSCARFFilter()
 {
-    double cut = std::min(150000.0, 0.48 * m_channelSampleRate) / m_channelSampleRate;
+    int halfBandwidth = m_settings.scaRFHalfBandwidth();
+    halfBandwidth = halfBandwidth > 0 ? halfBandwidth : 150000; // none on: not run, any valid filter
+    double cut = std::min((double) halfBandwidth, 0.48 * m_inputSampleRate) / m_inputSampleRate;
     m_scaRfFilter->create_filter(-cut, cut);
-    m_scaDiscri.setFMScaling(m_channelSampleRate / m_fmExcursion);
+    m_scaDiscri.setFMScaling(m_inputSampleRate / m_fmExcursion);
 }
 
 // The SCA receivers on their own wide RF filter and discriminator (no RF squelch: each has its own)
@@ -568,21 +572,22 @@ void BFMDemodSink::applySCA(int i)
 
     if (s.m_enabled)
     {
-        if (!m_scaRx[i].init(m_channelSampleRate, m_scaAudioRate[i], s)) {
-            qWarning("BFMDemodSink::applySCA: SCA %d at %.0f Hz does not fit the demodulator rate %d", i + 1, s.m_frequency, m_channelSampleRate);
+        if (!m_scaRx[i].init(m_inputSampleRate, m_scaAudioRate[i], s)) {
+            qWarning("BFMDemodSink::applySCA: SCA %d at %.0f Hz does not fit the channel rate %d", i + 1, s.m_frequency, m_inputSampleRate);
         }
     }
     else
     {
         m_scaRx[i].stop(); // nothing runs
         m_scaWriter[i]->discard();
+        m_scaFifo[i].clear(); // its audio would be played at the next start
     }
 }
 
 void BFMDemodSink::applySCAAudioSampleRate(int i, int sampleRate)
 {
-    if (sampleRate <= 0) {
-        return;
+    if ((sampleRate <= 0) || (sampleRate == m_scaAudioRate[i])) {
+        return; // running at this rate already
     }
 
     m_scaWriter[i]->setSampleRate(sampleRate);
@@ -610,6 +615,7 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
     }
 
     int demodSampleRate = channelSampleRate >> log2Decim;
+    const bool inputRateChanged = channelSampleRate != m_inputSampleRate;
     m_inputSampleRate = channelSampleRate;
 
     if ((1u << log2Decim) != m_decimator.getDecim()) {
@@ -644,11 +650,10 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
         m_diffGain = 2.0 * x / std::sin(x);
     }
 
-    bool rateChanged = channelSampleRate != m_channelSampleRate;
     m_channelSampleRate = channelSampleRate;
     m_channelFrequencyOffset = channelFrequencyOffset;
 
-    if (rateChanged || force)
+    if (inputRateChanged || force) // the SCA receivers run at the channel rate
     {
         createSCARFFilter();
 
@@ -702,6 +707,7 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
     }
 
     bool rfBandwidthChanged = settingsKeys.contains("rfBandwidth") && (settings.m_rfBandwidth != m_settings.m_rfBandwidth);
+    int scaRFHalfBandwidth = m_settings.scaRFHalfBandwidth();
 
     if (force) {
         m_settings = settings;
@@ -714,6 +720,10 @@ void BFMDemodSink::applySettings(const QStringList& settingsKeys, const BFMDemod
     }
     else
     {
+        if (scaRFHalfBandwidth != m_settings.scaRFHalfBandwidth()) {
+            createSCARFFilter(); // the subcarriers that are on need another width
+        }
+
         for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++)
         {
             if (settingsKeys.contains(BFMDemodSettings::scaKey(i))) {

@@ -54,6 +54,8 @@ struct SDRBASE_API FMSubcarrierSettings
     FMSubcarrierSettings();
     //! the defaults at a frequency: above 75 kHz +-5 kHz, so the sidebands end before 99 kHz
     void resetToDefaults(float frequency);
+    //! keeps every value in its range (settings from presets and the API)
+    void bound();
     //! a subcarrier below 75 kHz deviating more than this puts RDS (57 kHz) into its channel
     static const float m_rdsDeviation;
     bool rdsTooClose() const { return (m_frequency < 75000.0f) && (m_deviation > m_rdsDeviation); }
@@ -73,6 +75,7 @@ public:
     //! disc: the discriminator (rated deviation units), power: |iq|^2 of its input
     void process(double disc, double power);
     bool open() const { return m_open; }
+    bool ok() const { return m_ok; } //!< false: no noise band fits, no squelch
     double sinadDB() const { return m_sinadDB; }
     void reset();
 
@@ -89,7 +92,7 @@ private:
         }
         double h2(double w) const;
     };
-    static const int m_nbSections = 4;
+    static constexpr int m_nbSections = 4;
     Biquad m_hp[m_nbSections], m_lp[m_nbSections];
     double m_fs;
     double m_kAudio;
@@ -97,7 +100,7 @@ private:
     double m_openDB, m_closeDB;
     int m_blockLen, m_blockCount;
     double m_blockSum, m_blockPower;
-    static const int m_window = 4;
+    static constexpr int m_window = 4;
     double m_win[m_window];
     int m_winPos, m_winCount;
     double m_aboveS, m_belowS;
@@ -117,7 +120,8 @@ public:
     void stop() { m_ready = false; }
     //! x: the multiplex (1.0 = 75 kHz); true with an audio sample in *audio
     bool process(Real x, Real *audio);
-    bool squelchOpen() const { return m_squelch.open() || !m_settings.m_squelch; }
+    //! open also with the squelch off or when it cannot work (no noise band beside the audio)
+    bool squelchOpen() const { return !m_settings.m_squelch || !m_squelch.ok() || m_squelch.open(); }
     double sinadDB() const { return m_squelch.sinadDB(); }
     //! measured over the last second: frequency error (Hz), deviation rms (Hz), injection (%)
     double offsetHz() const { return m_offsetHz; }
@@ -159,7 +163,10 @@ public:
     bool init(int fa, int fs, const FMSubcarrierSettings& settings);
     bool ready() const { return m_ready; }
     void stop() { m_ready = false; }
-    void setInjection(float percent) { m_inj = percent / 100.0; }
+    //! a new injection without a restart
+    void setInjection(float percent) { m_settings.m_injection = percent; m_inj = percent / 100.0; }
+    //! the share of the multiplex it takes (1.0 = 75 kHz), 0 while not sent
+    double injection() const { return m_ready ? m_inj : 0.0; }
     //! true when an audio sample is wanted before the next modulate()
     bool needAudio() const { return m_dist >= 1.0f; }
     void pushAudio(Real audio);

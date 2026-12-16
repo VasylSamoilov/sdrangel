@@ -17,6 +17,8 @@
 // along with this program. If not, see <http://www.gnu.org/licenses/>.          //
 ///////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+
 #include <QColor>
 #include <QDebug>
 
@@ -46,6 +48,13 @@ void BFMModSCASettings::resetToDefaults(float frequency)
     m_audioChannel = ChannelMono;
     m_toneFrequency = 0.0f;
     m_toneLevel = -6.0f;
+}
+
+void BFMModSCASettings::bound()
+{
+    m_subcarrier.bound();
+    m_toneFrequency = std::clamp(m_toneFrequency, 0.0f, 10000.0f);
+    m_toneLevel = std::clamp(m_toneLevel, -60.0f, 0.0f);
 }
 
 QByteArray BFMModSCASettings::serialize() const
@@ -87,21 +96,8 @@ bool BFMModSCASettings::deserialize(const QByteArray& data, float defaultFrequen
     m_audioChannel = (channel >= ChannelMono) && (channel <= ChannelRight) ? (AudioChannel) channel : ChannelMono;
     d.readFloat(9, &m_toneFrequency, 0.0f);
     d.readFloat(10, &m_toneLevel, -6.0f);
+    bound();
     return true;
-}
-
-float BFMModSettings::scaInjection() const
-{
-    float sum = 0.0f;
-
-    for (int i = 0; i < m_nbSCA; i++)
-    {
-        if (m_sca[i].m_subcarrier.m_enabled) {
-            sum += m_sca[i].m_subcarrier.m_injection / 100.0f;
-        }
-    }
-
-    return sum;
 }
 
 BFMModSettings::BFMModSettings() :

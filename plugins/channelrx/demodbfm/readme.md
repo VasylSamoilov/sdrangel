@@ -57,11 +57,11 @@ Two buttons after RDS decode SCA subcarriers: narrow FM channels in the multiple
   - **Deviation**: the rated deviation of the subcarrier, which comes out at -6 dBFS: +-6 kHz at 67 kHz (+-4 kHz on stations that also send RDS), +-5 kHz at 92 kHz in practice
   - **Audio bandwidth**: 5 kHz in practice
   - **De-emphasis**: flat by default; there is no standard (stations from flat to about 150 us)
-  - **Squelch**: mutes the audio while the subcarrier is missing or weak, by its SINAD (opens at 12 dB, closes below 8 dB by default)
+  - **Squelch**: mutes the audio while the subcarrier is missing or weak, by its SINAD (opens at 12 dB, closes below 8 dB by default). It measures the noise between the audio band and the edge of the subcarrier's channel: when no room is left there (a small deviation with a wide audio bandwidth) it stays open.
 
-The top line of the options shows the subcarrier measured now: squelch, SINAD, injection (its share of the 75 kHz deviation, about 10 % in practice), frequency error and deviation. The button is green while the squelch is open, yellow while it is closed and red when the subcarrier does not fit the demodulator rate.
+The top line of the options shows the subcarrier measured now: squelch, SINAD, injection (its share of the 75 kHz deviation, about 10 % in practice), frequency error and deviation. While the channel runs, the button is green while the squelch is open, yellow while it is closed and red when the subcarrier does not fit the channel rate (the device sample rate is too low).
 
-The subcarriers are taken from the whole FM signal (+-150 kHz), not from the RF bandwidth set for the main programme, so a narrow RF bandwidth does not cut them.
+The subcarriers are taken from the whole FM signal before the filter set by the RF bandwidth of the main programme, so a narrow RF bandwidth does not cut them. The FM signal with a subcarrier is wider than the programme's (by Carson's rule +-177 kHz with 92 kHz at +-5 kHz, +-153 kHz with 67 kHz at +-6 kHz): while a subcarrier is on, the channel is wide enough for it.
 
 <h3>A.8: Audio mute</h3>
 

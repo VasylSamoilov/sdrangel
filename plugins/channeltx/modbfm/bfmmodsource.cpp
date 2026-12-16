@@ -69,6 +69,7 @@ BFMModSource::BFMModSource() :
         m_scaReader.push_back(std::make_unique<AudioInputReader>(&m_scaFifo[i]));
         m_scaAudioRate[i] = 48000;
         m_scaTonePhase[i] = 0.0;
+        m_scaToneGain[i] = 0.5;
         // a full read buffer (the transmitter stopped) drops the oldest
         connect(&m_scaFifo[i], &AudioFifo::dataReady, this, [this, i]() { m_scaReader[i]->readFifo(); });
     }
@@ -135,7 +136,7 @@ void BFMModSource::pullOne(Sample& sample)
     const Real pilotLevel = pilotActive ? m_settings.m_pilotLevel : 0.0f;
     const Real rdsLevel = m_settings.m_rdsActive ? m_settings.m_rdsLevel : 0.0f;
     // the subcarriers' injection comes out of the programme's share
-    const Real programLevel = std::max(0.0f, 1.0f - pilotLevel - rdsLevel - m_settings.scaInjection());
+    const Real programLevel = std::max(0.0f, 1.0f - pilotLevel - rdsLevel - m_scaInjection);
     t = programLevel * mono + scaMultiplex();
 
     if (pilotActive)
@@ -268,7 +269,7 @@ Real BFMModSource::scaMultiplex()
 
             if (sca.m_toneFrequency > 0.0f)
             {
-                x = (Real) (std::pow(10.0, sca.m_toneLevel / 20.0) * std::sin(m_scaTonePhase[i]));
+                x = (Real) (m_scaToneGain[i] * std::sin(m_scaTonePhase[i]));
                 m_scaTonePhase[i] += 2.0 * M_PI * sca.m_toneFrequency / m_scaAudioRate[i];
 
                 if (m_scaTonePhase[i] > 2.0 * M_PI) {
@@ -316,12 +317,24 @@ void BFMModSource::applySCA(int i)
     {
         m_scaTx[i].stop(); // nothing runs
     }
+
+    updateSCAInjection();
+}
+
+void BFMModSource::updateSCAInjection()
+{
+    // only the subcarriers sent take their share from the programme
+    m_scaInjection = 0.0f;
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++) {
+        m_scaInjection += (Real) m_scaTx[i].injection();
+    }
 }
 
 void BFMModSource::applySCAAudioSampleRate(int i, int sampleRate)
 {
-    if (sampleRate <= 0) {
-        return;
+    if ((sampleRate <= 0) || (sampleRate == m_scaAudioRate[i])) {
+        return; // running at this rate already
     }
 
     m_scaReader[i]->setInputSampleRate(sampleRate);
@@ -589,6 +602,9 @@ void BFMModSource::applySettings(const QStringList& settingsKeys, const BFMModSe
         m_feedbackWriter.discard(); // a partial block would be played at the next enable
     }
 
+    BFMModSCASettings oldSCA[BFMModSettings::m_nbSCA];
+    std::copy(m_settings.m_sca, m_settings.m_sca + BFMModSettings::m_nbSCA, oldSCA);
+
     if (force) {
         m_settings = settings;
     } else {
@@ -597,10 +613,33 @@ void BFMModSource::applySettings(const QStringList& settingsKeys, const BFMModSe
 
     for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
     {
-        if (settingsKeys.contains(BFMModSettings::scaKey(i)) || force)
-        {
-            m_scaReader[i]->clear(); // no audio of another device or channel
+        if (!settingsKeys.contains(BFMModSettings::scaKey(i)) && !force) {
+            continue;
+        }
+
+        // a subcarrier on air restarts (a gap) only when what it sends changes
+        const BFMModSCASettings& o = oldSCA[i];
+        const BFMModSCASettings& n = m_settings.m_sca[i];
+        const FMSubcarrierSettings& os = o.m_subcarrier;
+        const FMSubcarrierSettings& ns = n.m_subcarrier;
+        bool restart = force || (os.m_enabled != ns.m_enabled) || (os.m_frequency != ns.m_frequency)
+            || (os.m_deviation != ns.m_deviation) || (os.m_audioBandwidth != ns.m_audioBandwidth)
+            || (os.m_emphasis != ns.m_emphasis);
+        bool newSource = (o.m_audioDeviceName != n.m_audioDeviceName) || (o.m_audioChannel != n.m_audioChannel)
+            || ((o.m_toneFrequency > 0.0f) != (n.m_toneFrequency > 0.0f));
+        m_scaToneGain[i] = std::pow(10.0, n.m_toneLevel / 20.0);
+
+        if (restart || newSource) {
+            m_scaReader[i]->clear(); // no audio of another device, channel or of before
+        }
+
+        if (restart) {
             applySCA(i);
+        }
+        else if (os.m_injection != ns.m_injection)
+        {
+            m_scaTx[i].setInjection(ns.m_injection);
+            updateSCAInjection();
         }
     }
 }

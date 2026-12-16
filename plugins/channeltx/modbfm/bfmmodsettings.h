@@ -46,6 +46,8 @@ struct BFMModSCASettings
 
     BFMModSCASettings() : m_audioChannel(ChannelMono), m_toneFrequency(0.0f), m_toneLevel(-6.0f) {}
     void resetToDefaults(float frequency);
+    //! keeps every value in its range (settings from presets and the API)
+    void bound();
     QByteArray serialize() const;
     bool deserialize(const QByteArray& data, float defaultFrequency);
 };
@@ -56,8 +58,6 @@ struct BFMModSettings
     BFMModSCASettings m_sca[m_nbSCA];
     //! the settings key of SCA transmitter i ("sca1", "sca2")
     static QString scaKey(int i) { return QString("sca%1").arg(i + 1); }
-    //! the injection of the subcarriers that are on (fraction of the deviation)
-    float scaInjection() const;
 
     typedef enum
     {

@@ -56,6 +56,17 @@ void FMSubcarrierSettings::resetToDefaults(float frequency)
     m_squelchClose = 8.0f;
 }
 
+void FMSubcarrierSettings::bound()
+{
+    m_frequency = std::clamp(m_frequency, 20000.0f, 99000.0f);
+    m_deviation = std::clamp(m_deviation, 1000.0f, 15000.0f);
+    m_injection = std::clamp(m_injection, 0.5f, 30.0f);
+    m_audioBandwidth = std::clamp(m_audioBandwidth, 1000.0f, 10000.0f);
+    m_emphasis = std::clamp(m_emphasis, 0.0f, 300.0f);
+    m_squelchOpen = std::clamp(m_squelchOpen, 0.0f, 40.0f);
+    m_squelchClose = std::clamp(m_squelchClose, 0.0f, m_squelchOpen);
+}
+
 float FMSubcarrierSettings::extent() const
 {
     return m_frequency + m_deviation + txStopGuard;
@@ -183,6 +194,7 @@ bool FMSubcarrierSquelch::init(double fs, double audioBandwidth, double channelF
     double hi = std::min(channelFlat, 0.45 * fs);
     m_fs = fs;
     m_ok = (hi - lo >= sqlMinBand) && (audioBandwidth > sqlAudioLow);
+    reset();
 
     if (!m_ok) {
         return false;
@@ -327,13 +339,15 @@ bool FMSubcarrierRx::init(int fs, int fa, const FMSubcarrierSettings& settings)
     double pass = settings.m_deviation + rxPassGuard;
     double stopEdge = settings.m_deviation + (settings.m_frequency > 75000.0f ? rxStopGuardHigh : rxStopGuard);
 
-    if ((settings.m_frequency + stopEdge >= fs / 2.0) || (stopEdge >= fa / 2.0)) {
+    if ((fs <= 0) || (fa <= 0) || (settings.m_deviation <= 0.0f) || (settings.m_audioBandwidth <= 0.0f)
+        || (fa > fs) || (settings.m_frequency + stopEdge >= fs / 2.0) || (stopEdge >= fa / 2.0)) {
         return false;
     }
 
-    // stage 1: an integer decimation down to about 64 kHz, only keeping the channel clear of
-    // aliases; stage 2: the channel filter, down to the audio rate
-    int d = std::max(1, (int) std::floor(fs / intermediateRate));
+    // stage 1: an integer decimation down to about 64 kHz (not below the audio rate: stage 2
+    // only decimates), only keeping the channel clear of aliases; stage 2: the channel filter,
+    // down to the audio rate
+    int d = std::max(1, (int) std::floor(fs / std::max(intermediateRate, (double) fa)));
     double fi = (double) fs / d;
 
     if (fi - stopEdge <= pass)
@@ -480,7 +494,8 @@ bool FMSubcarrierTx::init(int fa, int fs, const FMSubcarrierSettings& settings)
     double pass = settings.m_deviation + txPassGuard;
     double stopEdge = settings.m_deviation + txStopGuard;
 
-    if ((settings.m_frequency + stopEdge >= fs / 2.0) || (stopEdge >= fa / 2.0)) {
+    if ((fs <= 0) || (fa <= 0) || (settings.m_deviation <= 0.0f) || (settings.m_audioBandwidth <= 0.0f)
+        || (fa > fs) || (settings.m_frequency + stopEdge >= fs / 2.0) || (stopEdge >= fa / 2.0)) {
         return false;
     }
 

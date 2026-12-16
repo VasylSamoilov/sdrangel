@@ -21,6 +21,8 @@
 #ifndef PLUGINS_CHANNELRX_DEMODBFM_BFMDEMODSETTINGS_H_
 #define PLUGINS_CHANNELRX_DEMODBFM_BFMDEMODSETTINGS_H_
 
+#include <algorithm>
+
 #include <QByteArray>
 #include <QString>
 
@@ -130,6 +132,13 @@ struct BFMDemodSettings
             return (3*rfBW)/2;
         }
     }
+
+    //! half the RF bandwidth of the FM signal with the SCA subcarriers that are on (Carson's rule: 75 kHz deviation
+    //! plus the highest multiplex frequency), 0 with none on
+    int scaRFHalfBandwidth() const;
+    //! the channel rate: 1.5 x the RF bandwidth, more when an SCA subcarrier needs it (its RF bandwidth within
+    //! 0.9 x the rate)
+    int requiredChannelRate() const { return std::max(requiredBW((int) m_rfBandwidth), (int) (scaRFHalfBandwidth() / 0.45)); }
 
     double getDeEmphasisTimeConstant() const
     {

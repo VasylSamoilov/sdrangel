@@ -141,6 +141,7 @@ public:
 	//! SCA receiver i's state, read together
 	struct SCAStatus
 	{
+		bool running = false; //!< false: the channel is stopped, nothing else is known
 		bool decoding = false;
 		bool open = false;
 		double sinad = 0.0, injection = 0.0, offset = 0.0, deviationRms = 0.0;
@@ -149,6 +150,7 @@ public:
 	{
 		return fromSink(SCAStatus(), [i](const BFMDemodBaseband *sink) {
 			SCAStatus s;
+			s.running = true;
 			s.decoding = sink->getSCADecoding(i);
 			s.open = sink->getSCASquelchOpen(i);
 			s.sinad = sink->getSCASINAD(i);
