@@ -257,6 +257,7 @@ BFMDemodSink::BFMDemodSink() :
     m_m1Arg = 0;
 
     m_rfFilter = new fftfilt(-50000.0 / 384000.0, 50000.0 / 384000.0, filtFftLen);
+    m_scaRfFilter = new fftfilt(-150000.0 / 384000.0, 150000.0 / 384000.0, filtFftLen);
 
 	m_deemphasisFilterX.configure(m_settings.getDeEmphasisTimeConstant() * m_channelSampleRate);
 	m_deemphasisFilterY.configure(m_settings.getDeEmphasisTimeConstant() * m_channelSampleRate);
@@ -279,6 +280,7 @@ BFMDemodSink::BFMDemodSink() :
 BFMDemodSink::~BFMDemodSink()
 {
     delete m_rfFilter;
+    delete m_scaRfFilter;
 }
 
 void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleVector::const_iterator& end)
@@ -298,6 +300,10 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 
 		if ((m_decimator.getDecim() > 1) && !m_decimator.decimate(c, c)) {
 			continue; // half-band decimation to the demodulator's rate
+		}
+
+		if (m_scaRx[0].ready() || m_scaRx[1].ready()) {
+			processSCA(c);
 		}
 
 		rf_out = m_rfFilter->runFilt(c, &rf); // filter RF before demod
@@ -340,28 +346,6 @@ void BFMDemodSink::feed(const SampleVector::const_iterator& begin, const SampleV
 				m_sampleBuffer.push_back(Sample(demod * SDR_RX_SCALEF, 0.0));
 			}
 
-			for (int k = 0; k < BFMDemodSettings::m_nbSCA; k++)
-			{
-				Real scaAudio;
-
-				if (m_scaRx[k].ready() && m_scaRx[k].process(demod * 5.0f, &scaAudio)) // 1.0 = 75 kHz
-				{
-					qint16 s = (qint16) std::clamp(scaAudio * 32768.0f, -32768.0f, 32767.0f);
-
-					switch (m_settings.m_sca[k].m_audioChannel)
-					{
-					case BFMDemodSCASettings::ChannelLeft:
-						m_scaWriter[k]->push(AudioSample{s, 0});
-						break;
-					case BFMDemodSCASettings::ChannelRight:
-						m_scaWriter[k]->push(AudioSample{0, s});
-						break;
-					default:
-						m_scaWriter[k]->push(AudioSample{s, s});
-						break;
-					}
-				}
-			}
 
 			// RDS also uses the pilot PLL's third harmonic. Keep the reference
 			// running when mono audio is selected so RDS is independent of the
@@ -536,6 +520,48 @@ void BFMDemodSink::applyAudioSampleRate(int sampleRate)
     }
 }
 
+void BFMDemodSink::createSCARFFilter()
+{
+    double cut = std::min(150000.0, 0.48 * m_channelSampleRate) / m_channelSampleRate;
+    m_scaRfFilter->create_filter(-cut, cut);
+    m_scaDiscri.setFMScaling(m_channelSampleRate / m_fmExcursion);
+}
+
+// The SCA receivers on their own wide RF filter and discriminator (no RF squelch: each has its own)
+void BFMDemodSink::processSCA(const Complex& c)
+{
+    fftfilt::cmplx *rf;
+    int n = m_scaRfFilter->runFilt(c, &rf);
+
+    for (int j = 0; j < n; j++)
+    {
+        Real mpx = m_scaDiscri.phaseDiscriminator(rf[j]) * 5.0f; // 1.0 = 75 kHz
+
+        for (int k = 0; k < BFMDemodSettings::m_nbSCA; k++)
+        {
+            Real scaAudio;
+
+            if (m_scaRx[k].ready() && m_scaRx[k].process(mpx, &scaAudio))
+            {
+                qint16 s = (qint16) std::clamp(scaAudio * 32768.0f, -32768.0f, 32767.0f);
+
+                switch (m_settings.m_sca[k].m_audioChannel)
+                {
+                case BFMDemodSCASettings::ChannelLeft:
+                    m_scaWriter[k]->push(AudioSample{s, 0});
+                    break;
+                case BFMDemodSCASettings::ChannelRight:
+                    m_scaWriter[k]->push(AudioSample{0, s});
+                    break;
+                default:
+                    m_scaWriter[k]->push(AudioSample{s, s});
+                    break;
+                }
+            }
+        }
+    }
+}
+
 void BFMDemodSink::applySCA(int i)
 {
     const FMSubcarrierSettings& s = m_settings.m_sca[i].m_subcarrier;
@@ -624,6 +650,8 @@ void BFMDemodSink::applyChannelSettings(int channelSampleRate, int channelFreque
 
     if (rateChanged || force)
     {
+        createSCARFFilter();
+
         for (int i = 0; i < BFMDemodSettings::m_nbSCA; i++) {
             applySCA(i);
         }

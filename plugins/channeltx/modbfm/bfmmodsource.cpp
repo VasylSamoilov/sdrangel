@@ -63,6 +63,16 @@ BFMModSource::BFMModSource() :
     m_demodBuffer.resize(1<<12);
     m_demodBufferFill = 0;
 
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        m_scaFifo[i].setLabel(QString("BFMModSource.m_scaFifo[%1]").arg(i));
+        m_scaReader.push_back(std::make_unique<AudioInputReader>(&m_scaFifo[i]));
+        m_scaAudioRate[i] = 48000;
+        m_scaTonePhase[i] = 0.0;
+        // a full read buffer (the transmitter stopped) drops the oldest
+        connect(&m_scaFifo[i], &AudioFifo::dataReady, this, [this, i]() { m_scaReader[i]->readFifo(); });
+    }
+
     applySettings(QStringList(), m_settings, true);
     applyChannelSettings(m_channelSampleRate, m_channelFrequencyOffset, true);
     applyAudioSampleRate(m_audioSampleRate);
@@ -124,8 +134,9 @@ void BFMModSource::pullOne(Sample& sample)
     const bool pilotActive = m_settings.m_audioStereo || m_settings.m_rdsActive;
     const Real pilotLevel = pilotActive ? m_settings.m_pilotLevel : 0.0f;
     const Real rdsLevel = m_settings.m_rdsActive ? m_settings.m_rdsLevel : 0.0f;
-    const Real programLevel = std::max(0.0f, 1.0f - pilotLevel - rdsLevel);
-    t = programLevel * mono;
+    // the subcarriers' injection comes out of the programme's share
+    const Real programLevel = std::max(0.0f, 1.0f - pilotLevel - rdsLevel - m_settings.scaInjection());
+    t = programLevel * mono + scaMultiplex();
 
     if (pilotActive)
     {
@@ -238,8 +249,95 @@ void BFMModSource::modulateAudio()
     }
 }
 
+Real BFMModSource::scaMultiplex()
+{
+    Real t = 0.0f;
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        FMSubcarrierTx& tx = m_scaTx[i];
+
+        if (!tx.ready()) {
+            continue;
+        }
+
+        if (tx.needAudio())
+        {
+            const BFMModSCASettings& sca = m_settings.m_sca[i];
+            Real x;
+
+            if (sca.m_toneFrequency > 0.0f)
+            {
+                x = (Real) (std::pow(10.0, sca.m_toneLevel / 20.0) * std::sin(m_scaTonePhase[i]));
+                m_scaTonePhase[i] += 2.0 * M_PI * sca.m_toneFrequency / m_scaAudioRate[i];
+
+                if (m_scaTonePhase[i] > 2.0 * M_PI) {
+                    m_scaTonePhase[i] -= 2.0 * M_PI;
+                }
+            }
+            else
+            {
+                AudioSample a = m_scaReader[i]->next(); // 0 dBFS = the rated deviation
+
+                switch (sca.m_audioChannel)
+                {
+                case BFMModSCASettings::ChannelLeft:
+                    x = a.l / 32768.0f;
+                    break;
+                case BFMModSCASettings::ChannelRight:
+                    x = a.r / 32768.0f;
+                    break;
+                default:
+                    x = (a.l + a.r) / 65536.0f;
+                    break;
+                }
+            }
+
+            tx.pushAudio(x);
+        }
+
+        t += tx.modulate();
+    }
+
+    return t;
+}
+
+void BFMModSource::applySCA(int i)
+{
+    const FMSubcarrierSettings& s = m_settings.m_sca[i].m_subcarrier;
+
+    if (s.m_enabled)
+    {
+        if (!m_scaTx[i].init(m_scaAudioRate[i], m_channelSampleRate, s)) {
+            qWarning("BFMModSource::applySCA: SCA %d at %.0f Hz does not fit the channel rate %d", i + 1, s.m_frequency, m_channelSampleRate);
+        }
+    }
+    else
+    {
+        m_scaTx[i].stop(); // nothing runs
+    }
+}
+
+void BFMModSource::applySCAAudioSampleRate(int i, int sampleRate)
+{
+    if (sampleRate <= 0) {
+        return;
+    }
+
+    m_scaReader[i]->setInputSampleRate(sampleRate);
+    m_scaAudioRate[i] = sampleRate;
+    applySCA(i);
+}
+
 void BFMModSource::prefetch(unsigned int nbSamples)
 {
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        if (m_scaTx[i].ready() && (m_settings.m_sca[i].m_toneFrequency <= 0.0f)) {
+            m_scaReader[i]->prefetch((unsigned int) std::ceil(nbSamples * ((double) m_scaAudioRate[i] / m_channelSampleRate)) + 1);
+        }
+    }
+
     if (m_settings.m_modAFInput != BFMModSettings::BFMModInputAudio) {
         return;
     }
@@ -496,6 +594,15 @@ void BFMModSource::applySettings(const QStringList& settingsKeys, const BFMModSe
     } else {
         m_settings.applySettings(settingsKeys, settings);
     }
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        if (settingsKeys.contains(BFMModSettings::scaKey(i)) || force)
+        {
+            m_scaReader[i]->clear(); // no audio of another device or channel
+            applySCA(i);
+        }
+    }
 }
 
 void BFMModSource::applyChannelSettings(int channelSampleRate, int channelFrequencyOffset, bool force)
@@ -530,6 +637,10 @@ void BFMModSource::applyChannelSettings(int channelSampleRate, int channelFreque
         {
             MessageQueue* messageQueue = qobject_cast<MessageQueue*>(pipe->m_element);
             messageQueue->push(MainCore::MsgChannelDemodReport::create(m_channel, m_channelSampleRate));
+        }
+
+        for (int i = 0; i < BFMModSettings::m_nbSCA; i++) {
+            applySCA(i); // at the new channel rate
         }
     }
 }

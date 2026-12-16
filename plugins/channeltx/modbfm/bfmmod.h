@@ -30,6 +30,10 @@
 
 #include "bfmmodsettings.h"
 
+namespace SWGSDRangel {
+    class SWGBFMModSettings;
+}
+
 class QNetworkAccessManager;
 class QNetworkReply;
 class QThread;
@@ -240,6 +244,7 @@ private:
     void openFileStream(const QString& fileName);
     void seekFileStream(int seekPercentage);
     void webapiFormatChannelReport(SWGSDRangel::SWGChannelReport& response);
+    static void webapiFormatSCASettings(SWGSDRangel::SWGBFMModSettings *swg, const BFMModSettings& settings);
     void webapiReverseSendSettings(const QList<QString>& channelSettingsKeys, const BFMModSettings& settings, bool force);
     void webapiReverseSendCWSettings(const CWKeyerSettings& settings);
     void sendChannelSettings(

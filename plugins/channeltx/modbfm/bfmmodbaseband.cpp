@@ -47,13 +47,49 @@ BFMModBaseband::BFMModBaseband() :
     m_source.applyFeedbackAudioSampleRate(DSPEngine::instance()->getAudioDeviceManager()->getOutputSampleRate());
 
     connect(&m_inputMessageQueue, SIGNAL(messageEnqueued()), this, SLOT(handleInputMessages()));
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++) {
+        m_scaDevice[i] = m_scaNoDevice;
+    }
 }
 
 BFMModBaseband::~BFMModBaseband()
 {
     DSPEngine::instance()->getAudioDeviceManager()->removeAudioSink(m_source.getFeedbackAudioFifo());
     DSPEngine::instance()->getAudioDeviceManager()->removeAudioSource(m_source.getAudioFifo());
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        if (m_scaDevice[i] != m_scaNoDevice) {
+            DSPEngine::instance()->getAudioDeviceManager()->removeAudioSource(m_source.getSCAAudioFifo(i));
+        }
+    }
+
     delete m_channelizer;
+}
+
+// An SCA transmitter's FIFO is on its input device only while it sends that device's audio
+void BFMModBaseband::applySCAAudio(int i, const BFMModSCASettings& settings)
+{
+    AudioDeviceManager *audioDeviceManager = DSPEngine::instance()->getAudioDeviceManager();
+    bool wanted = settings.m_subcarrier.m_enabled && (settings.m_toneFrequency <= 0.0f);
+    int deviceIndex = wanted ? audioDeviceManager->getInputDeviceIndex(settings.m_audioDeviceName) : m_scaNoDevice;
+
+    if (deviceIndex == m_scaDevice[i]) {
+        return;
+    }
+
+    if (m_scaDevice[i] != m_scaNoDevice) {
+        audioDeviceManager->removeAudioSource(m_source.getSCAAudioFifo(i));
+    }
+
+    m_scaDevice[i] = deviceIndex;
+
+    if (deviceIndex != m_scaNoDevice)
+    {
+        audioDeviceManager->addAudioSource(m_source.getSCAAudioFifo(i), getInputMessageQueue(), deviceIndex);
+        m_source.applySCAAudioSampleRate(i, audioDeviceManager->getInputSampleRate(deviceIndex));
+    }
 }
 
 void BFMModBaseband::reset()
@@ -209,6 +245,20 @@ bool BFMModBaseband::handleMessage(const Message& cmd)
                 m_source.applyAudioSampleRate(audioSampleRate);
             }
         }
+
+        for (int i = 0; (i < BFMModSettings::m_nbSCA) && (cfg.getAudioType() == DSPConfigureAudio::AudioInput); i++)
+        {
+            if (m_scaDevice[i] == m_scaNoDevice) {
+                continue;
+            }
+
+            int scaRate = DSPEngine::instance()->getAudioDeviceManager()->getInputSampleRate(m_scaDevice[i]);
+
+            if ((scaRate > 0) && (scaRate != m_source.getSCAAudioSampleRate(i))) {
+                m_source.applySCAAudioSampleRate(i, scaRate);
+            }
+        }
+
         return true;
     }
     else if (CWKeyer::MsgConfigureCWKeyer::match(cmd))
@@ -274,6 +324,13 @@ void BFMModBaseband::applySettings(const QStringList& settingsKeys, const BFMMod
     }
 
     m_source.applySettings(settingsKeys, settings, force);
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        if (settingsKeys.contains(BFMModSettings::scaKey(i)) || force) {
+            applySCAAudio(i, settings.m_sca[i]); // after the source: it modulates at the device's rate
+        }
+    }
 
     if (force) {
         m_settings = settings;

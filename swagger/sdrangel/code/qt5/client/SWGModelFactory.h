@@ -80,6 +80,8 @@
 #include "SWGBFMDemodSCASettings.h"
 #include "SWGBFMDemodSettings.h"
 #include "SWGBFMModReport.h"
+#include "SWGBFMModSCAReport.h"
+#include "SWGBFMModSCASettings.h"
 #include "SWGBFMModSettings.h"
 #include "SWGBandwidth.h"
 #include "SWGBase64Blob.h"
@@ -836,6 +838,16 @@ namespace SWGSDRangel {
     }
     if(QString("SWGBFMModReport").compare(type) == 0) {
       SWGBFMModReport *obj = new SWGBFMModReport();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGBFMModSCAReport").compare(type) == 0) {
+      SWGBFMModSCAReport *obj = new SWGBFMModSCAReport();
+      obj->init();
+      return obj;
+    }
+    if(QString("SWGBFMModSCASettings").compare(type) == 0) {
+      SWGBFMModSCASettings *obj = new SWGBFMModSCASettings();
       obj->init();
       return obj;
     }

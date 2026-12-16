@@ -193,6 +193,11 @@ private:
 
 	Lowpass<Real> m_lowpass;
 	fftfilt* m_rfFilter;
+	// SCA path: the subcarriers need the whole FM spectrum, wider than the main audio's RF filter
+	fftfilt* m_scaRfFilter;     //!< +-150 kHz (or the demodulator rate's limit)
+	PhaseDiscriminators m_scaDiscri;
+	void createSCARFFilter();
+	void processSCA(const Complex& c);
 	static const int filtFftLen = 1024;
 
 	Real m_squelchLevel;

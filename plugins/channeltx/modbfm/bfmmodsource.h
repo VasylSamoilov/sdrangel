@@ -20,6 +20,9 @@
 #ifndef INCLUDE_BFMMODSOURCE_H
 #define INCLUDE_BFMMODSOURCE_H
 
+#include <memory>
+#include <vector>
+
 #include <QObject>
 #include <QVector>
 
@@ -72,7 +75,22 @@ public:
     void applySettings(const QStringList& settingsKeys, const BFMModSettings& settings, bool force = false);
     void applyChannelSettings(int channelSampleRate, int channelFrequencyOffset, bool force = false);
 
+    // SCA subcarrier transmitters: each has its own audio input FIFO on its own device
+    AudioFifo *getSCAAudioFifo(int i) { return &m_scaFifo[i]; }
+    void applySCAAudioSampleRate(int i, int sampleRate);
+    int getSCAAudioSampleRate(int i) const { return m_scaAudioRate[i]; }
+    bool getSCATransmitting(int i) const { return m_scaTx[i].ready(); }
+    double getSCAPeak(int i) const { return m_scaTx[i].peak(); } //!< highest deviation sent, rated units
+
 private:
+    FMSubcarrierTx m_scaTx[BFMModSettings::m_nbSCA];
+    AudioFifo m_scaFifo[BFMModSettings::m_nbSCA];
+    std::vector<std::unique_ptr<AudioInputReader>> m_scaReader;
+    int m_scaAudioRate[BFMModSettings::m_nbSCA];
+    double m_scaTonePhase[BFMModSettings::m_nbSCA];
+    void applySCA(int i); //!< (re)starts SCA transmitter i from the settings and rates, or stops it
+    Real scaMultiplex(); //!< the subcarriers' next multiplex sample (1.0 = the deviation)
+
     int m_channelSampleRate;
     int m_channelFrequencyOffset;
     BFMModSettings m_settings;

@@ -70,6 +70,11 @@ BFMModSettings:
       type: string
       maxLength: 64
       description: "RDS RadioText, up to 64 characters."
+    sca:
+      description: "SCA subcarrier transmitters (2: 67 kHz and 92 kHz by default). A PATCH may give fewer: the first ones are set."
+      type: array
+      items:
+        $ref: "/doc/swagger/include/BFMMod.yaml#/BFMModSCASettings"
     channelMute:
       type: integer
       description: "Mute the channel output (1 muted, 0 unmuted)."
@@ -152,3 +157,64 @@ BFMModReport:
     channelSampleRate:
       type: integer
       description: "Effective sample rate delivered to the channel in samples per second."
+    scaReport:
+      description: "SCA subcarrier transmitters, in the order of the settings."
+      type: array
+      items:
+        $ref: "/doc/swagger/include/BFMMod.yaml#/BFMModSCAReport"
+
+BFMModSCASettings:
+  description: "An SCA subcarrier transmitter: a narrow FM channel in the multiplex, mono audio from its own device"
+  properties:
+    enabled:
+      type: integer
+      description: "Transmit it (1) or not (0, default)."
+      minimum: 0
+      maximum: 1
+    frequency:
+      type: number
+      format: float
+      description: "Subcarrier frequency (Hz): 67000 or 92000 in practice; 20000 to 99000."
+    deviation:
+      type: number
+      format: float
+      description: "Rated deviation (Hz): reached by audio at 0 dBFS. Practice +-6 kHz at 67 kHz (+-4 kHz beside RDS), +-5 kHz at 92 kHz."
+    injection:
+      type: number
+      format: float
+      description: "Injection: the subcarrier's modulation of the carrier, % of the deviation (10 in practice). Taken from the programme's share."
+    audioBandwidth:
+      type: number
+      format: float
+      description: "Audio bandwidth (Hz), 5000 in practice."
+    emphasis:
+      type: number
+      format: float
+      description: "Pre-emphasis time constant (us), 0 flat (default): there is no standard."
+    audioDeviceName:
+      type: string
+      description: "Audio input device."
+    audioChannel:
+      type: integer
+      description: "Audio input channel: 0 left and right mixed (default), 1 left, 2 right."
+      minimum: 0
+      maximum: 2
+    toneFrequency:
+      type: number
+      format: float
+      description: "A test tone instead of the audio (Hz), 0 none (default)."
+    toneLevel:
+      type: number
+      format: float
+      description: "The test tone's level (dB of the rated deviation), -6 by default."
+
+BFMModSCAReport:
+  description: "An SCA subcarrier transmitter's state"
+  properties:
+    transmitting:
+      type: integer
+      description: "1 when it is sent (enabled and the subcarrier fits the channel rate)."
+    peak:
+      type: number
+      format: float
+      description: "Highest deviation sent so far, in units of the rated deviation."

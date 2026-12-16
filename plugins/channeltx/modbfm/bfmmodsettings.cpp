@@ -36,6 +36,74 @@ const int BFMModSettings::m_nbRfBW = 8;
 const Real BFMModSettings::m_minAFBandwidth = 1000.0f;
 const Real BFMModSettings::m_maxAFBandwidth = 15000.0f;
 
+// SCA subcarriers: the first at 67 kHz, the second at 92 kHz
+static const float scaDefaultFrequency[BFMModSettings::m_nbSCA] = { 67000.0f, 92000.0f };
+
+void BFMModSCASettings::resetToDefaults(float frequency)
+{
+    m_subcarrier.resetToDefaults(frequency);
+    m_audioDeviceName = AudioDeviceManager::m_defaultDeviceName;
+    m_audioChannel = ChannelMono;
+    m_toneFrequency = 0.0f;
+    m_toneLevel = -6.0f;
+}
+
+QByteArray BFMModSCASettings::serialize() const
+{
+    SimpleSerializer s(1);
+    s.writeBool(1, m_subcarrier.m_enabled);
+    s.writeFloat(2, m_subcarrier.m_frequency);
+    s.writeFloat(3, m_subcarrier.m_deviation);
+    s.writeFloat(4, m_subcarrier.m_injection);
+    s.writeFloat(5, m_subcarrier.m_audioBandwidth);
+    s.writeFloat(6, m_subcarrier.m_emphasis);
+    s.writeString(7, m_audioDeviceName);
+    s.writeS32(8, (int) m_audioChannel);
+    s.writeFloat(9, m_toneFrequency);
+    s.writeFloat(10, m_toneLevel);
+    return s.final();
+}
+
+bool BFMModSCASettings::deserialize(const QByteArray& data, float defaultFrequency)
+{
+    SimpleDeserializer d(data);
+    resetToDefaults(defaultFrequency);
+
+    if (!d.isValid() || (d.getVersion() != 1)) {
+        return false;
+    }
+
+    FMSubcarrierSettings defaults;
+    defaults.resetToDefaults(defaultFrequency);
+    int channel;
+    d.readBool(1, &m_subcarrier.m_enabled, false);
+    d.readFloat(2, &m_subcarrier.m_frequency, defaults.m_frequency);
+    d.readFloat(3, &m_subcarrier.m_deviation, defaults.m_deviation);
+    d.readFloat(4, &m_subcarrier.m_injection, defaults.m_injection);
+    d.readFloat(5, &m_subcarrier.m_audioBandwidth, defaults.m_audioBandwidth);
+    d.readFloat(6, &m_subcarrier.m_emphasis, defaults.m_emphasis);
+    d.readString(7, &m_audioDeviceName, AudioDeviceManager::m_defaultDeviceName);
+    d.readS32(8, &channel, (int) ChannelMono);
+    m_audioChannel = (channel >= ChannelMono) && (channel <= ChannelRight) ? (AudioChannel) channel : ChannelMono;
+    d.readFloat(9, &m_toneFrequency, 0.0f);
+    d.readFloat(10, &m_toneLevel, -6.0f);
+    return true;
+}
+
+float BFMModSettings::scaInjection() const
+{
+    float sum = 0.0f;
+
+    for (int i = 0; i < m_nbSCA; i++)
+    {
+        if (m_sca[i].m_subcarrier.m_enabled) {
+            sum += m_sca[i].m_subcarrier.m_injection / 100.0f;
+        }
+    }
+
+    return sum;
+}
+
 BFMModSettings::BFMModSettings() :
     m_channelMarker(nullptr),
     m_cwKeyerGUI(nullptr),
@@ -67,6 +135,11 @@ void BFMModSettings::resetToDefaults()
     m_rgbColor = QColor(0, 96, 255).rgb();
     m_title = "Broadcast FM Modulator";
     m_modAFInput = BFMModInputNone;
+
+    for (int i = 0; i < m_nbSCA; i++) {
+        m_sca[i].resetToDefaults(scaDefaultFrequency[i]);
+    }
+
     m_audioDeviceName = AudioDeviceManager::m_defaultDeviceName;
     m_feedbackAudioDeviceName = AudioDeviceManager::m_defaultDeviceName;
     m_feedbackVolumeFactor = 0.5f;
@@ -133,6 +206,10 @@ QByteArray BFMModSettings::serialize() const
     s.writeString(33, m_rdsPS);
     s.writeString(34, m_rdsRadioText);
     s.writeString(35, m_fileName);
+
+    for (int i = 0; i < m_nbSCA; i++) {
+        s.writeBlob(40 + i, m_sca[i].serialize());
+    }
 
     return s.final();
 }
@@ -237,6 +314,17 @@ bool BFMModSettings::deserialize(const QByteArray& data)
         m_rdsRadioText = m_rdsRadioText.left(64);
         d.readString(35, &m_fileName, "");
 
+        for (int i = 0; i < m_nbSCA; i++)
+        {
+            QByteArray scaBytes;
+
+            if (d.readBlob(40 + i, &scaBytes)) {
+                m_sca[i].deserialize(scaBytes, scaDefaultFrequency[i]);
+            } else {
+                m_sca[i].resetToDefaults(scaDefaultFrequency[i]);
+            }
+        }
+
         return true;
     }
     else
@@ -249,6 +337,13 @@ bool BFMModSettings::deserialize(const QByteArray& data)
 
 void BFMModSettings::applySettings(const QStringList& settingsKeys, const BFMModSettings& settings)
 {
+    for (int i = 0; i < m_nbSCA; i++)
+    {
+        if (settingsKeys.contains(scaKey(i))) {
+            m_sca[i] = settings.m_sca[i];
+        }
+    }
+
     if (settingsKeys.contains("inputFrequencyOffset")) {
         m_inputFrequencyOffset = settings.m_inputFrequencyOffset;
     }

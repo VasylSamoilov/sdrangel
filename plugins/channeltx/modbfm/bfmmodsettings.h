@@ -24,11 +24,41 @@
 
 #include "dsp/cwkeyersettings.h"
 #include "dsp/dsptypes.h"
+#include "dsp/fmsubcarrier.h"
 
 class Serializable;
 
+//! One SCA subcarrier transmitter: what it sends and where its (mono) audio comes from
+struct BFMModSCASettings
+{
+    enum AudioChannel
+    {
+        ChannelMono,  //!< left and right mixed
+        ChannelLeft,
+        ChannelRight
+    };
+
+    FMSubcarrierSettings m_subcarrier;
+    QString m_audioDeviceName; //!< input device
+    AudioChannel m_audioChannel;
+    float m_toneFrequency;     //!< a test tone instead of the audio (Hz), 0 none
+    float m_toneLevel;         //!< its level (dB of the rated deviation)
+
+    BFMModSCASettings() : m_audioChannel(ChannelMono), m_toneFrequency(0.0f), m_toneLevel(-6.0f) {}
+    void resetToDefaults(float frequency);
+    QByteArray serialize() const;
+    bool deserialize(const QByteArray& data, float defaultFrequency);
+};
+
 struct BFMModSettings
 {
+    static const int m_nbSCA = 2; //!< SCA subcarrier transmitters (67 kHz and 92 kHz by default)
+    BFMModSCASettings m_sca[m_nbSCA];
+    //! the settings key of SCA transmitter i ("sca1", "sca2")
+    static QString scaKey(int i) { return QString("sca%1").arg(i + 1); }
+    //! the injection of the subcarriers that are on (fraction of the deviation)
+    float scaInjection() const;
+
     typedef enum
     {
         BFMModInputNone,
