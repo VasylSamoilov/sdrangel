@@ -1004,6 +1004,16 @@ int BFMMod::getAudioSampleRate() const
     return m_basebandSource->getAudioSampleRate();
 }
 
+bool BFMMod::getSCATransmitting(int i) const
+{
+    return m_basebandSource->getSCATransmitting(i);
+}
+
+double BFMMod::getSCAPeak(int i) const
+{
+    return m_basebandSource->getSCAPeak(i);
+}
+
 int BFMMod::getFeedbackAudioSampleRate() const
 {
     return m_basebandSource->getFeedbackAudioSampleRate();

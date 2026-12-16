@@ -367,7 +367,7 @@ bool FMSubcarrierRx::init(int fs, int fa, const FMSubcarrierSettings& settings)
     }
 
     m_sum = m_sum2 = m_mag = 0.0;
-    m_count = 0;
+    m_count = -fa / 10; // the first 100 ms (filters filling) not measured
     m_measLen = fa;
     m_offsetHz = m_devRmsHz = m_injection = 0.0;
     m_ready = true;
@@ -420,9 +420,12 @@ bool FMSubcarrierRx::process(Real x, Real *audio)
     double d = (p.real() == 0.0f && p.imag() == 0.0f) ? 0.0 : std::atan2(p.imag(), p.real()) * m_k;
     double power = std::norm(c2);
 
-    m_sum += d;
-    m_sum2 += d * d;
-    m_mag += std::sqrt(power);
+    if (m_count >= 0)
+    {
+        m_sum += d;
+        m_sum2 += d * d;
+        m_mag += std::sqrt(power);
+    }
 
     if (++m_count >= m_measLen)
     {

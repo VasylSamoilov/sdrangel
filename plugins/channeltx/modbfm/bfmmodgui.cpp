@@ -39,8 +39,10 @@
 #include "maincore.h"
 #include "util/rds.h"
 
+#include "gui/buttonswitch.h"
 #include "ui_bfmmodgui.h"
 #include "bfmmodgui.h"
+#include "bfmmodscadialog.h"
 
 BFMModGUI* BFMModGUI::create(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, BasebandSampleSource *channelTx)
 {
@@ -502,6 +504,26 @@ BFMModGUI::BFMModGUI(PluginAPI* pluginAPI, DeviceUISet *deviceUISet, BasebandSam
     CRightClickEnabler *feedbackRightClickEnabler = new CRightClickEnabler(ui->feedbackEnable);
     connect(feedbackRightClickEnabler, SIGNAL(rightClick(const QPoint &)), this, SLOT(audioFeedbackSelect(const QPoint &)));
 
+    // SCA buttons after RDS: left click sends, right click its options
+    m_scaDialog = nullptr;
+    m_scaDialogIndex = -1;
+    int rdsIndex = ui->broadcastLevelsLayout->indexOf(ui->rdsActive);
+
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        m_scaButton[i] = new ButtonSwitch(this);
+        m_scaButton[i]->setMinimumWidth(40);
+        ui->broadcastLevelsLayout->insertWidget(rdsIndex + 1 + i, m_scaButton[i]);
+        m_scaState[i] = -1;
+        connect(m_scaButton[i], &ButtonSwitch::toggled, this, [this, i](bool checked) {
+            m_settings.m_sca[i].m_subcarrier.m_enabled = checked;
+            m_scaState[i] = -1;
+            applySettings(QStringList({BFMModSettings::scaKey(i)}));
+        });
+        CRightClickEnabler *scaRightClickEnabler = new CRightClickEnabler(m_scaButton[i]);
+        connect(scaRightClickEnabler, &CRightClickEnabler::rightClick, this, [this, i](const QPoint& p) { scaOptions(i, p); });
+    }
+
     ui->deltaFrequencyLabel->setText(QString("%1f").arg(QChar(0x94, 0x03)));
     ui->deltaFrequency->setColorMapper(ColorMapper(ColorMapper::GrayGold));
     ui->deltaFrequency->setValueRange(false, 8, -99999999, 99999999);
@@ -592,6 +614,14 @@ void BFMModGUI::displaySettings()
     ui->rdsPS->setText(m_settings.m_rdsPS);
     ui->rdsRadioText->setText(m_settings.m_rdsRadioText);
 
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        const BFMModSCASettings& sca = m_settings.m_sca[i];
+        m_scaButton[i]->setChecked(sca.m_subcarrier.m_enabled);
+        m_scaButton[i]->setText(QString("%1k").arg(sca.m_subcarrier.m_frequency / 1000.0, 0, 'f', 0));
+        m_scaState[i] = -1; // colour and tooltip again at the next tick
+    }
+
     ui->toneFrequencyText->setText(QString("%1k").arg(m_settings.m_toneFrequency / 1000.0, 0, 'f', 2));
     ui->toneFrequency->setValue(m_settings.m_toneFrequency / 10.0);
 
@@ -621,6 +651,57 @@ void BFMModGUI::enterEvent(EnterEventType* event)
 {
 	m_channelMarker.setHighlighted(true);
     ChannelGUI::enterEvent(event);
+}
+
+void BFMModGUI::scaOptions(int i, const QPoint& p)
+{
+    BFMModSCADialog dialog(m_settings, i, this);
+    connect(&dialog, &BFMModSCADialog::settingsChanged, this, [this, i](const QStringList& keys) {
+        m_scaButton[i]->setText(QString("%1k").arg(m_settings.m_sca[i].m_subcarrier.m_frequency / 1000.0, 0, 'f', 0));
+        m_scaState[i] = -1;
+        applySettings(keys);
+    });
+    dialog.move(p);
+    new DialogPositioner(&dialog, false);
+    m_scaDialog = &dialog;
+    m_scaDialogIndex = i;
+    updateSCAButtons();
+    dialog.exec();
+    m_scaDialog = nullptr;
+    m_scaDialogIndex = -1;
+}
+
+// SCA buttons: grey off, green sent, red cannot be sent
+void BFMModGUI::updateSCAButtons()
+{
+    for (int i = 0; i < BFMModSettings::m_nbSCA; i++)
+    {
+        const BFMModSCASettings& sca = m_settings.m_sca[i];
+        bool transmitting = m_bfmMod->getSCATransmitting(i);
+        int state = !sca.m_subcarrier.m_enabled ? 0 : transmitting ? 1 : 2;
+
+        if (state != m_scaState[i])
+        {
+            static const char *styles[3] = {
+                "",
+                "QToolButton { background-color : green; }",
+                "QToolButton { background-color : red; }"
+            };
+            static const char *states[3] = {
+                "off",
+                "sent",
+                "cannot be sent: the subcarrier does not fit the channel rate (raise the RF bandwidth)"
+            };
+            m_scaButton[i]->setStyleSheet(styles[state]);
+            m_scaButton[i]->setToolTip(QString("SCA %1 at %2 kHz, %3 % injection: %4\nLeft click: send or not. Right click: audio source, subcarrier, injection")
+                .arg(i + 1).arg(sca.m_subcarrier.m_frequency / 1000.0, 0, 'f', 1).arg(sca.m_subcarrier.m_injection, 0, 'f', 1).arg(states[state]));
+            m_scaState[i] = state;
+        }
+
+        if (m_scaDialog && (m_scaDialogIndex == i)) {
+            m_scaDialog->setStatus(transmitting, m_bfmMod->getSCAPeak(i));
+        }
+    }
 }
 
 void BFMModGUI::audioSelect(const QPoint& p)
@@ -658,6 +739,7 @@ void BFMModGUI::tick()
     double powDb = CalcDb::dbPower(m_bfmMod->getMagSq());
 	m_channelPowerDbAvg(powDb);
 	ui->channelPower->setText(tr("%1 dB").arg(m_channelPowerDbAvg.asDouble(), 0, 'f', 1));
+    updateSCAButtons();
 
     int audioSampleRate = m_bfmMod->getAudioSampleRate();
 

@@ -32,6 +32,8 @@
 class PluginAPI;
 class DeviceUISet;
 class BasebandSampleSource;
+class ButtonSwitch;
+class BFMModSCADialog;
 
 namespace Ui {
     class BFMModGUI;
@@ -75,6 +77,12 @@ private:
     bool m_doApplySettings;
 
     BFMMod* m_bfmMod;
+    ButtonSwitch *m_scaButton[BFMModSettings::m_nbSCA]; //!< on: sent; right click: its options
+    BFMModSCADialog *m_scaDialog; //!< while open
+    int m_scaDialogIndex;
+    int m_scaState[BFMModSettings::m_nbSCA]; //!< button colour shown: -1 unknown, 0 off, 1 sent, 2 cannot send
+    void scaOptions(int i, const QPoint& p);
+    void updateSCAButtons();
     MovingAverageUtil<double, double, 20> m_channelPowerDbAvg;
 
     quint32 m_recordLength;

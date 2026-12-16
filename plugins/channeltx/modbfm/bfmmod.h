@@ -220,6 +220,8 @@ public:
     void setLevelMeter(QObject *levelMeter);
     uint32_t getNumberOfDeviceStreams() const;
     int getAudioSampleRate() const;
+    bool getSCATransmitting(int i) const;
+    double getSCAPeak(int i) const; //!< highest deviation sent, rated units
     int getFeedbackAudioSampleRate() const;
 
     static const char* const m_channelIdURI;

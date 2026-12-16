@@ -30,8 +30,9 @@ if(NOT SERVER_MODE)
     list(APPEND modbfm_SOURCES
         bfmmodgui.cpp
         bfmmodgui.ui
+        bfmmodscadialog.cpp
     )
-    list(APPEND modbfm_HEADERS bfmmodgui.h)
+    list(APPEND modbfm_HEADERS bfmmodgui.h bfmmodscadialog.h)
     set(TARGET_NAME ${PLUGINS_PREFIX}modbfm)
     set(TARGET_LIB "Qt::Widgets")
     set(TARGET_LIB_GUI "sdrgui")
